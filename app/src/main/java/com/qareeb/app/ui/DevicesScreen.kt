@@ -64,7 +64,8 @@ fun DevicesScreen(
     onOpenChat: (String) -> Unit,
     onRefresh: () -> Unit,
     onShowDistanceInfo: (Boolean) -> Unit,
-    onSettings: (AppSettings) -> Unit
+    onSettings: (AppSettings) -> Unit,
+    onVoiceCall: (String) -> Unit
 ) {
     var chooserFor by remember { mutableStateOf<DeviceRow?>(null) }
     var showSettings by remember { mutableStateOf(false) }
@@ -243,9 +244,13 @@ fun DevicesScreen(
                 ChooserRow(
                     icon = Icons.Rounded.Call,
                     label = stringResource(R.string.chooser_voice),
-                    badge = stringResource(R.string.chooser_soon),
-                    enabled = false,
-                    onClick = {}
+                    badge = null,
+                    enabled = true,
+                    onClick = {
+                        val id = peer.peer.deviceId
+                        chooserFor = null
+                        onVoiceCall(id)
+                    }
                 )
                 ChooserRow(
                     icon = Icons.Rounded.Videocam,

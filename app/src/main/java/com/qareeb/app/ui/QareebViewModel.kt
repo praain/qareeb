@@ -5,9 +5,11 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.qareeb.app.core.AudioCall
 import com.qareeb.app.core.Discovery
 import com.qareeb.app.core.Lan
 import com.qareeb.app.core.LanEvent
+import com.qareeb.app.core.FrameType
 import com.qareeb.app.core.Peer
 import com.qareeb.app.data.AppSettings
 import com.qareeb.app.data.ChatItem
@@ -20,6 +22,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONObject
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
@@ -31,6 +34,17 @@ data class DeviceRow(
     val rttMs: Long?
 )
 
+enum class CallState { Idle, Outgoing, Incoming, Active }
+
+data class CallUi(
+    val state: CallState = CallState.Idle,
+    val peerId: String? = null,
+    val peerName: String = "",
+    val startedAt: Long = 0L,
+    val muted: Boolean = false,
+    val failed: Boolean = false
+)
+
 data class UiState(
     val profile: Profile? = null,
     val devices: List<DeviceRow> = emptyList(),
@@ -39,7 +53,8 @@ data class UiState(
     val chats: Map<String, List<ChatItem>> = emptyMap(),
     val showDistanceInfo: Boolean = false,
     val notice: String? = null,
-    val settings: AppSettings = AppSettings()
+    val settings: AppSettings = AppSettings(),
+    val call: CallUi = CallUi()
 )
 
 class QareebViewModel(app: Application) : AndroidViewModel(app) {
@@ -48,6 +63,8 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
     private val settingsStore = SettingsStore(app)
     private var settings: AppSettings = settingsStore.load()
     private var appVisible = false
+    private var audioCall: AudioCall? = null
+    private var invitedPort = 0
     val deviceId: String = store.deviceId
 
     private var profile: Profile? = store.load()
@@ -179,6 +196,78 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun startCall(peerId: String) {
+        val peer = peers[peerId] ?: return
+        val audio = AudioCall(peer.host)
+        val port = audio.open()
+        if (port == 0) {
+            _state.value = _state.value.copy(call = CallUi(peerId = peerId, peerName = peer.name, failed = true))
+            return
+        }
+        audioCall = audio
+        val sent = lan.sendControl(peerId, FrameType.CALL_INVITE, JSONObject().put("port", port))
+        if (!sent) {
+            audio.stop()
+            audioCall = null
+            _state.value = _state.value.copy(call = CallUi(peerId = peerId, peerName = peer.name, failed = true))
+            return
+        }
+        _state.value = _state.value.copy(
+            call = CallUi(state = CallState.Outgoing, peerId = peerId, peerName = peer.name)
+        )
+    }
+
+    fun acceptCall() {
+        val current = _state.value.call
+        val peerId = current.peerId ?: return
+        val peer = peers[peerId] ?: return
+        val audio = audioCall ?: AudioCall(peer.host).also { audioCall = it }
+        val port = audio.open()
+        lan.sendControl(peerId, FrameType.CALL_ACCEPT, JSONObject().put("port", port))
+        val started = audio.begin(invitedPort)
+        Notifications.cancel(getApplication(), peerId.hashCode() + 1)
+        _state.value = _state.value.copy(
+            call = CallUi(
+                state = if (started) CallState.Active else CallState.Idle,
+                peerId = peerId,
+                peerName = peer.name,
+                startedAt = System.currentTimeMillis(),
+                failed = !started
+            )
+        )
+        if (!started) {
+            audio.stop()
+            audioCall = null
+        }
+    }
+
+    fun declineCall() {
+        val peerId = _state.value.call.peerId ?: return
+        lan.sendControl(peerId, FrameType.CALL_DECLINE)
+        finishCall(peerId)
+    }
+
+    fun endCall() {
+        val peerId = _state.value.call.peerId ?: return
+        lan.sendControl(peerId, FrameType.CALL_END)
+        finishCall(peerId)
+    }
+
+    fun toggleMute() {
+        val audio = audioCall ?: return
+        val muted = !_state.value.call.muted
+        audio.setMuted(muted)
+        _state.value = _state.value.copy(call = _state.value.call.copy(muted = muted))
+    }
+
+    private fun finishCall(peerId: String) {
+        audioCall?.stop()
+        audioCall = null
+        invitedPort = 0
+        Notifications.cancel(getApplication(), peerId.hashCode() + 1)
+        _state.value = _state.value.copy(call = CallUi())
+    }
+
     fun updateSettings(updated: AppSettings) {
         settings = updated
         settingsStore.save(updated)
@@ -255,6 +344,36 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
             is LanEvent.FileSent -> finishProgress(event.peerId, event.transferId)
 
             is LanEvent.Failed -> markFailed(event.peerId, event.transferId)
+
+            is LanEvent.CallInvite -> {
+                invitedPort = event.udpPort
+                val name = peers[event.peerId]?.name ?: ""
+                _state.value = _state.value.copy(
+                    call = CallUi(state = CallState.Incoming, peerId = event.peerId, peerName = name)
+                )
+                Notifications.incomingCall(getApplication(), event.peerId, name)
+            }
+
+            is LanEvent.CallAccepted -> {
+                if (_state.value.call.state == CallState.Outgoing) {
+                    val started = audioCall?.begin(event.udpPort) == true
+                    _state.value = _state.value.copy(
+                        call = _state.value.call.copy(
+                            state = if (started) CallState.Active else CallState.Idle,
+                            startedAt = System.currentTimeMillis(),
+                            failed = !started
+                        )
+                    )
+                    if (!started) {
+                        audioCall?.stop()
+                        audioCall = null
+                    }
+                }
+            }
+
+            is LanEvent.CallDeclined -> finishCall(event.peerId)
+
+            is LanEvent.CallEnded -> finishCall(event.peerId)
         }
     }
 
@@ -340,6 +459,8 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
+        audioCall?.stop()
+        audioCall = null
         discovery.stop()
         lan.stop()
         super.onCleared()

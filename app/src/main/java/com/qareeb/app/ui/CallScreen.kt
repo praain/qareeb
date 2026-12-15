@@ -1,0 +1,180 @@
+package com.qareeb.app.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Call
+import androidx.compose.material.icons.rounded.CallEnd
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.MicOff
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.qareeb.app.R
+import kotlinx.coroutines.delay
+import java.util.Locale
+
+@Composable
+fun CallScreen(
+    call: CallUi,
+    onAccept: () -> Unit,
+    onDecline: () -> Unit,
+    onHangup: () -> Unit,
+    onToggleMute: () -> Unit
+) {
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(call.state) {
+        while (true) {
+            now = System.currentTimeMillis()
+            delay(1000)
+        }
+    }
+
+    val elapsed = if (call.state == CallState.Active && call.startedAt > 0L) {
+        ((now - call.startedAt) / 1000L).coerceAtLeast(0L)
+    } else {
+        0L
+    }
+
+    val status = when {
+        call.failed -> stringResource(R.string.call_ended)
+        call.state == CallState.Incoming -> stringResource(R.string.call_incoming_from, call.peerName)
+        call.state == CallState.Outgoing -> stringResource(R.string.call_connecting)
+        call.state == CallState.Active -> formatDuration(elapsed)
+        else -> ""
+    }
+
+    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 28.dp, vertical = 40.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Spacer(modifier = Modifier.height(48.dp))
+                Box(
+                    modifier = Modifier
+                        .size(112.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primaryContainer),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Person,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(56.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.height(20.dp))
+                Text(
+                    text = call.peerName,
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = status,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
+                when (call.state) {
+                    CallState.Incoming -> {
+                        CallButton(
+                            icon = Icons.Rounded.CallEnd,
+                            label = stringResource(R.string.call_decline),
+                            background = MaterialTheme.colorScheme.error,
+                            onClick = onDecline
+                        )
+                        CallButton(
+                            icon = Icons.Rounded.Call,
+                            label = stringResource(R.string.call_accept),
+                            background = OnlineGreen,
+                            onClick = onAccept
+                        )
+                    }
+
+                    CallState.Active -> {
+                        CallButton(
+                            icon = if (call.muted) Icons.Rounded.MicOff else Icons.Rounded.Mic,
+                            label = "",
+                            background = MaterialTheme.colorScheme.surfaceVariant,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            onClick = onToggleMute
+                        )
+                        CallButton(
+                            icon = Icons.Rounded.CallEnd,
+                            label = stringResource(R.string.call_hangup),
+                            background = MaterialTheme.colorScheme.error,
+                            onClick = onHangup
+                        )
+                    }
+
+                    else -> CallButton(
+                        icon = Icons.Rounded.CallEnd,
+                        label = stringResource(R.string.call_hangup),
+                        background = MaterialTheme.colorScheme.error,
+                        onClick = onHangup
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CallButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    background: Color,
+    tint: Color = Color.White,
+    onClick: () -> Unit
+) {
+    FilledIconButton(
+        onClick = onClick,
+        modifier = Modifier.size(72.dp),
+        colors = IconButtonDefaults.filledIconButtonColors(
+            containerColor = background,
+            contentColor = tint
+        )
+    ) {
+        Icon(imageVector = icon, contentDescription = label, modifier = Modifier.size(30.dp))
+    }
+}
+
+private fun formatDuration(seconds: Long): String {
+    val minutes = seconds / 60
+    val rest = seconds % 60
+    return String.format(Locale.US, "%02d:%02d", minutes, rest)
+}

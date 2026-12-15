@@ -42,6 +42,10 @@ sealed interface LanEvent {
         val mime: String
     ) : LanEvent
     data class Failed(val peerId: String, val reason: String) : LanEvent
+    data class CallInvite(val peerId: String, val udpPort: Int) : LanEvent
+    data class CallAccepted(val peerId: String, val udpPort: Int) : LanEvent
+    data class CallDeclined(val peerId: String) : LanEvent
+    data class CallEnded(val peerId: String) : LanEvent
 }
 
 private class Session(
@@ -166,6 +170,17 @@ class Lan(
                 .put("ts", System.currentTimeMillis())
                 .toString()
             session.writer.write(FrameType.TEXT, payload.toByteArray(Charsets.UTF_8))
+            true
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    /** Sends a control frame (call signalling) over the existing link. */
+    fun sendControl(peerId: String, type: FrameType, payload: JSONObject = JSONObject()): Boolean {
+        val session = sessions[peerId] ?: return false
+        return try {
+            session.writer.write(type, payload.toString().toByteArray(Charsets.UTF_8))
             true
         } catch (e: Exception) {
             false
@@ -304,9 +319,21 @@ class Lan(
                             )
                         }
 
-                        FrameType.HELLO, FrameType.BYE -> Unit
+                        FrameType.CALL_INVITE -> {
+                            val json = JSONObject(frame.text())
+                            _events.tryEmit(LanEvent.CallInvite(session.peerId, json.optInt("port", 0)))
+                        }
 
-                        FrameType.RECEIPT -> Unit
+                        FrameType.CALL_ACCEPT -> {
+                            val json = JSONObject(frame.text())
+                            _events.tryEmit(LanEvent.CallAccepted(session.peerId, json.optInt("port", 0)))
+                        }
+
+                        FrameType.CALL_DECLINE -> _events.tryEmit(LanEvent.CallDeclined(session.peerId))
+
+                        FrameType.CALL_END -> _events.tryEmit(LanEvent.CallEnded(session.peerId))
+
+                        FrameType.HELLO, FrameType.BYE, FrameType.RECEIPT -> Unit
                     }
                 }
             } catch (e: Exception) {

@@ -45,7 +45,11 @@ enum class FrameType(val code: Int) {
     FILE_CHUNK(4),
     FILE_END(5),
     RECEIPT(6),
-    BYE(7);
+    BYE(7),
+    CALL_INVITE(8),
+    CALL_ACCEPT(9),
+    CALL_DECLINE(10),
+    CALL_END(11);
 
     companion object {
         fun fromCode(code: Int): FrameType? = entries.firstOrNull { it.code == code }

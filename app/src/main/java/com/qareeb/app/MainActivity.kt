@@ -20,6 +20,8 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.core.content.ContextCompat
 import com.qareeb.app.data.ThemeMode
+import com.qareeb.app.ui.CallScreen
+import com.qareeb.app.ui.CallState
 import com.qareeb.app.notify.Notifications
 import com.qareeb.app.ui.ChatScreen
 import com.qareeb.app.ui.DevicesScreen
@@ -69,6 +71,10 @@ private fun QareebRoot(viewModel: QareebViewModel, state: UiState) {
         ActivityResultContracts.RequestPermission()
     ) { }
 
+    val micLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { }
+
     LaunchedEffect(Unit) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val granted = ContextCompat.checkSelfPermission(
@@ -77,6 +83,22 @@ private fun QareebRoot(viewModel: QareebViewModel, state: UiState) {
             ) == PackageManager.PERMISSION_GRANTED
             if (!granted) permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
+        val micGranted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!micGranted) micLauncher.launch(Manifest.permission.RECORD_AUDIO)
+    }
+
+    if (state.call.state != CallState.Idle || state.call.failed) {
+        CallScreen(
+            call = state.call,
+            onAccept = viewModel::acceptCall,
+            onDecline = viewModel::declineCall,
+            onHangup = viewModel::endCall,
+            onToggleMute = viewModel::toggleMute
+        )
+        return
     }
 
     if (state.profile == null) {
@@ -88,7 +110,8 @@ private fun QareebRoot(viewModel: QareebViewModel, state: UiState) {
             onOpenChat = viewModel::openChat,
             onRefresh = viewModel::refresh,
             onShowDistanceInfo = viewModel::showDistanceInfo,
-            onSettings = viewModel::updateSettings
+            onSettings = viewModel::updateSettings,
+            onVoiceCall = viewModel::startCall
         )
     } else {
         ChatScreen(
