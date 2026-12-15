@@ -222,7 +222,7 @@ class AudioCall(private val remoteHost: String) {
             }
             if (filled < FRAME_BYTES) continue
             if (muted.get()) {
-                java.util.Arrays.fill(frame, 0)
+                java.util.Arrays.fill(frame, 0.toByte())
             }
             val stamp = System.currentTimeMillis()
             packetBytes[0] = (sequence ushr 24).toByte()
