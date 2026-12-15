@@ -67,27 +67,30 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun QareebRoot(viewModel: QareebViewModel, state: UiState) {
     val context = LocalContext.current
-    val permissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { }
-
     val micLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { }
 
+    // Notifications first on Android 13+, then the microphone, one system dialog at a time.
+    val notificationLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { micLauncher.launch(Manifest.permission.RECORD_AUDIO) }
+
     LaunchedEffect(Unit) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            val granted = ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.POST_NOTIFICATIONS
-            ) == PackageManager.PERMISSION_GRANTED
-            if (!granted) permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-        }
         val micGranted = ContextCompat.checkSelfPermission(
             context,
             Manifest.permission.RECORD_AUDIO
         ) == PackageManager.PERMISSION_GRANTED
-        if (!micGranted) micLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        val needsNotifications = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) != PackageManager.PERMISSION_GRANTED
+        if (needsNotifications) {
+            notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else if (!micGranted) {
+            micLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
     }
 
     if (state.call.state != CallState.Idle || state.call.failed) {
