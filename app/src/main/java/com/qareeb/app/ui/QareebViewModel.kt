@@ -1,0 +1,319 @@
+package com.qareeb.app.ui
+
+import android.app.Application
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.qareeb.app.core.Discovery
+import com.qareeb.app.core.Lan
+import com.qareeb.app.core.LanEvent
+import com.qareeb.app.core.Peer
+import com.qareeb.app.data.ChatItem
+import com.qareeb.app.data.Profile
+import com.qareeb.app.data.ProfileStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import java.io.File
+
+data class DeviceRow(
+    val peer: Peer,
+    val online: Boolean,
+    val connected: Boolean,
+    val rttMs: Long?
+)
+
+data class UiState(
+    val profile: Profile? = null,
+    val devices: List<DeviceRow> = emptyList(),
+    val scanning: Boolean = true,
+    val activePeerId: String? = null,
+    val chats: Map<String, List<ChatItem>> = emptyMap(),
+    val showDistanceInfo: Boolean = false,
+    val notice: String? = null
+)
+
+class QareebViewModel(app: Application) : AndroidViewModel(app) {
+
+    private val store = ProfileStore(app)
+    val deviceId: String = store.deviceId
+
+    private var profile: Profile? = store.load()
+
+    private val lan = Lan(app, deviceId) { profile?.name ?: "Qareeb" }
+
+    private val peers = LinkedHashMap<String, Peer>()
+    private val connectedPeers = mutableSetOf<String>()
+    private val latencies = HashMap<String, Long>()
+
+    private val discovery = Discovery(
+        context = app,
+        selfId = { deviceId },
+        selfName = { profile?.name ?: "Qareeb" },
+        selfPort = { lan.port },
+        onPeer = { peer ->
+            peers[peer.deviceId] = peer
+            publish()
+        },
+        onPeerGone = { goneId ->
+            peers.remove(goneId)
+            publish()
+        }
+    )
+
+    private val _state = MutableStateFlow(UiState(profile = profile))
+    val state: StateFlow<UiState> = _state.asStateFlow()
+
+    init {
+        viewModelScope.launch(Dispatchers.IO) {
+            lan.start()
+            discovery.start()
+        }
+        viewModelScope.launch {
+            lan.events.collect { event -> handle(event) }
+        }
+        viewModelScope.launch {
+            while (isActive) {
+                delay(3000)
+                publish()
+            }
+        }
+    }
+
+    fun saveProfile(name: String, photoUri: Uri?) {
+        val clean = name.trim()
+        if (clean.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val photo = if (photoUri != null) copyPhoto(photoUri) else profile?.photoPath
+            val updated = Profile(clean, photo)
+            profile = updated
+            store.save(updated)
+            _state.value = _state.value.copy(profile = updated)
+        }
+    }
+
+    fun refresh() {
+        _state.value = _state.value.copy(scanning = true)
+        viewModelScope.launch(Dispatchers.IO) {
+            discovery.stop()
+            delay(300)
+            discovery.start()
+            delay(1200)
+            _state.value = _state.value.copy(scanning = false)
+        }
+    }
+
+    fun openChat(peerId: String) {
+        val peer = peers[peerId] ?: return
+        _state.value = _state.value.copy(activePeerId = peerId)
+        viewModelScope.launch(Dispatchers.IO) { lan.connect(peer) }
+    }
+
+    fun closeChat() {
+        _state.value = _state.value.copy(activePeerId = null)
+    }
+
+    fun retryConnection() {
+        val peerId = _state.value.activePeerId ?: return
+        val peer = peers[peerId] ?: return
+        viewModelScope.launch(Dispatchers.IO) { lan.connect(peer) }
+    }
+
+    fun sendText(text: String) {
+        val peerId = _state.value.activePeerId ?: return
+        val clean = text.trim()
+        if (clean.isEmpty()) return
+        val item = ChatItem(
+            id = "m${System.currentTimeMillis()}",
+            mine = true,
+            ts = System.currentTimeMillis(),
+            text = clean
+        )
+        addItem(peerId, item)
+        if (!lan.sendText(peerId, clean)) markFailed(peerId, item.id)
+    }
+
+    fun sendAttachment(uri: Uri) {
+        val peerId = _state.value.activePeerId ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            val app = getApplication<Application>()
+            val resolver = app.contentResolver
+            val name = displayName(uri) ?: "file"
+            val mime = resolver.getType(uri) ?: "application/octet-stream"
+            val dir = File(app.cacheDir, "outgoing").apply { mkdirs() }
+            val local = File(dir, "${System.currentTimeMillis()}-$name")
+            try {
+                resolver.openInputStream(uri)?.use { input ->
+                    local.outputStream().use { output -> input.copyTo(output) }
+                } ?: return@launch
+            } catch (e: Exception) {
+                return@launch
+            }
+            val itemId = "f${System.currentTimeMillis()}"
+            addItem(
+                peerId,
+                ChatItem(
+                    id = itemId,
+                    mine = true,
+                    ts = System.currentTimeMillis(),
+                    fileName = name,
+                    filePath = local.absolutePath,
+                    mime = mime,
+                    size = local.length(),
+                    progress = 0f
+                )
+            )
+            lan.sendFile(peerId, itemId, local, name, mime)
+        }
+    }
+
+    fun showDistanceInfo(show: Boolean) {
+        _state.value = _state.value.copy(showDistanceInfo = show)
+    }
+
+    fun clearNotice() {
+        _state.value = _state.value.copy(notice = null)
+    }
+
+    private fun handle(event: LanEvent) {
+        when (event) {
+            is LanEvent.Connected -> {
+                connectedPeers.add(event.peerId)
+                latencies[event.peerId] = event.rttMs
+                publish()
+            }
+
+            is LanEvent.Disconnected -> {
+                connectedPeers.remove(event.peerId)
+                latencies.remove(event.peerId)
+                publish()
+            }
+
+            is LanEvent.TextReceived -> addItem(
+                event.peerId,
+                ChatItem(
+                    id = "in${event.ts}${event.text.length}",
+                    mine = false,
+                    ts = event.ts,
+                    text = event.text
+                )
+            )
+
+            is LanEvent.FileProgress -> updateProgress(
+                event.peerId,
+                event.transferId,
+                event.transferred,
+                event.total
+            )
+
+            is LanEvent.FileReceived -> addItem(
+                event.peerId,
+                ChatItem(
+                    id = "r${event.transferId}",
+                    mine = false,
+                    ts = System.currentTimeMillis(),
+                    fileName = event.name,
+                    filePath = event.path,
+                    mime = event.mime,
+                    size = event.size
+                )
+            )
+
+            is LanEvent.FileSent -> finishProgress(event.peerId, event.transferId)
+
+            is LanEvent.Failed -> markFailed(event.peerId, event.transferId)
+        }
+    }
+
+    private fun publish() {
+        val now = System.currentTimeMillis()
+        val rows = peers.values
+            .map { peer ->
+                val fresh = now - peer.lastSeen < 25_000
+                val connected = connectedPeers.contains(peer.deviceId)
+                DeviceRow(
+                    peer = peer,
+                    online = fresh || connected,
+                    connected = connected,
+                    rttMs = latencies[peer.deviceId]
+                )
+            }
+            .sortedWith(compareByDescending<DeviceRow> { it.connected }.thenByDescending { it.online })
+        _state.value = _state.value.copy(devices = rows)
+    }
+
+    private fun addItem(peerId: String, item: ChatItem) {
+        val chats = _state.value.chats.toMutableMap()
+        val list = (chats[peerId] ?: emptyList()) + item
+        chats[peerId] = list
+        _state.value = _state.value.copy(chats = chats)
+    }
+
+    private fun updateProgress(peerId: String, transferId: String, transferred: Long, total: Long) {
+        val chats = _state.value.chats.toMutableMap()
+        val list = chats[peerId] ?: return
+        chats[peerId] = list.map { item ->
+            if (item.id == transferId) {
+                item.copy(progress = if (total > 0) (transferred.toFloat() / total.toFloat()) else null)
+            } else {
+                item
+            }
+        }
+        _state.value = _state.value.copy(chats = chats)
+    }
+
+    private fun finishProgress(peerId: String, transferId: String) {
+        val chats = _state.value.chats.toMutableMap()
+        val list = chats[peerId] ?: return
+        chats[peerId] = list.map { item ->
+            if (item.id == transferId) item.copy(progress = null) else item
+        }
+        _state.value = _state.value.copy(chats = chats)
+    }
+
+    private fun markFailed(peerId: String, itemId: String) {
+        val chats = _state.value.chats.toMutableMap()
+        val list = chats[peerId] ?: return
+        chats[peerId] = list.map { item ->
+            if (item.id == itemId) item.copy(failed = true, progress = null) else item
+        }
+        _state.value = _state.value.copy(chats = chats, notice = "send_failed")
+    }
+
+    private fun displayName(uri: Uri): String? {
+        val app = getApplication<Application>()
+        return try {
+            app.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                ?.use { cursor ->
+                    if (cursor.moveToFirst()) cursor.getString(0) else null
+                }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    private fun copyPhoto(uri: Uri): String? {
+        val app = getApplication<Application>()
+        return try {
+            val dir = File(app.filesDir, "profile").apply { mkdirs() }
+            val target = File(dir, "avatar.jpg")
+            app.contentResolver.openInputStream(uri)?.use { input ->
+                target.outputStream().use { output -> input.copyTo(output) }
+            }
+            target.absolutePath
+        } catch (e: Exception) {
+            profile?.photoPath
+        }
+    }
+
+    override fun onCleared() {
+        discovery.stop()
+        lan.stop()
+        super.onCleared()
+    }
+}

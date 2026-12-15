@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Qareeb" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/qareeb_background</item>
+        <item name="android:statusBarColor">@color/qareeb_primary</item>
+        <item name="android:navigationBarColor">@color/qareeb_background</item>
+    </style>
+</resources>
