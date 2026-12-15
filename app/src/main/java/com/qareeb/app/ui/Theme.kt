@@ -1,17 +1,15 @@
 package com.qareeb.app.ui
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import com.qareeb.app.data.Accent
 
-private val LightColors = lightColorScheme(
-    primary = Color(0xFF0B6B5B),
-    onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFC8E8DF),
-    onPrimaryContainer = Color(0xFF00201A),
+private val BaseLight = lightColorScheme(
     secondary = Color(0xFF4A635C),
     onSecondary = Color(0xFFFFFFFF),
     secondaryContainer = Color(0xFFCDE8DF),
@@ -26,11 +24,7 @@ private val LightColors = lightColorScheme(
     error = Color(0xFFB3261E)
 )
 
-private val DarkColors = darkColorScheme(
-    primary = Color(0xFF6FD3BC),
-    onPrimary = Color(0xFF00382F),
-    primaryContainer = Color(0xFF005046),
-    onPrimaryContainer = Color(0xFF8BF0D8),
+private val BaseDark = darkColorScheme(
     secondary = Color(0xFFB1CCC4),
     onSecondary = Color(0xFF1C3530),
     secondaryContainer = Color(0xFF324B45),
@@ -45,13 +39,51 @@ private val DarkColors = darkColorScheme(
     error = Color(0xFFF2B8B5)
 )
 
+private fun accentColors(accent: Accent, dark: Boolean): Triple<Color, Color, Color> = when (accent) {
+    Accent.Teal -> if (dark) {
+        Triple(Color(0xFF6FD3BC), Color(0xFF005046), Color(0xFF8BF0D8))
+    } else {
+        Triple(Color(0xFF0B6B5B), Color(0xFFC8E8DF), Color(0xFF00201A))
+    }
+
+    Accent.Indigo -> if (dark) {
+        Triple(Color(0xFFAFC6FF), Color(0xFF1B3A78), Color(0xFFD9E2FF))
+    } else {
+        Triple(Color(0xFF2C4B8F), Color(0xFFD9E2FF), Color(0xFF001A42))
+    }
+
+    Accent.Amber -> if (dark) {
+        Triple(Color(0xFFF2C069), Color(0xFF5C4200), Color(0xFFFFDFA0))
+    } else {
+        Triple(Color(0xFF8A5A00), Color(0xFFFFDFA0), Color(0xFF2B1B00))
+    }
+
+    Accent.Rose -> if (dark) {
+        Triple(Color(0xFFFFB1C4), Color(0xFF6E243A), Color(0xFFFFD9E1))
+    } else {
+        Triple(Color(0xFF8C2F49), Color(0xFFFFD9E1), Color(0xFF3A0418))
+    }
+}
+
+fun schemeFor(accent: Accent, dark: Boolean): ColorScheme {
+    val (primary, container, onContainer) = accentColors(accent, dark)
+    val base = if (dark) BaseDark else BaseLight
+    return base.copy(
+        primary = primary,
+        onPrimary = if (dark) Color(0xFF00382F) else Color(0xFFFFFFFF),
+        primaryContainer = container,
+        onPrimaryContainer = onContainer
+    )
+}
+
 @Composable
 fun QareebTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
+    accent: Accent = Accent.Teal,
     content: @Composable () -> Unit
 ) {
     MaterialTheme(
-        colorScheme = if (darkTheme) DarkColors else LightColors,
+        colorScheme = schemeFor(accent, darkTheme),
         content = content
     )
 }

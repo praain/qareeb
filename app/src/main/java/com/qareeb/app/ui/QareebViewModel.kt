@@ -9,9 +9,12 @@ import com.qareeb.app.core.Discovery
 import com.qareeb.app.core.Lan
 import com.qareeb.app.core.LanEvent
 import com.qareeb.app.core.Peer
+import com.qareeb.app.data.AppSettings
 import com.qareeb.app.data.ChatItem
 import com.qareeb.app.data.Profile
 import com.qareeb.app.data.ProfileStore
+import com.qareeb.app.data.SettingsStore
+import com.qareeb.app.notify.Notifications
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -35,12 +38,16 @@ data class UiState(
     val activePeerId: String? = null,
     val chats: Map<String, List<ChatItem>> = emptyMap(),
     val showDistanceInfo: Boolean = false,
-    val notice: String? = null
+    val notice: String? = null,
+    val settings: AppSettings = AppSettings()
 )
 
 class QareebViewModel(app: Application) : AndroidViewModel(app) {
 
     private val store = ProfileStore(app)
+    private val settingsStore = SettingsStore(app)
+    private var settings: AppSettings = settingsStore.load()
+    private var appVisible = false
     val deviceId: String = store.deviceId
 
     private var profile: Profile? = store.load()
@@ -66,7 +73,7 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
         }
     )
 
-    private val _state = MutableStateFlow(UiState(profile = profile))
+    private val _state = MutableStateFlow(UiState(profile = profile, settings = settings))
     val state: StateFlow<UiState> = _state.asStateFlow()
 
     init {
@@ -172,6 +179,16 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun updateSettings(updated: AppSettings) {
+        settings = updated
+        settingsStore.save(updated)
+        _state.value = _state.value.copy(settings = updated)
+    }
+
+    fun setAppVisible(visible: Boolean) {
+        appVisible = visible
+    }
+
     fun showDistanceInfo(show: Boolean) {
         _state.value = _state.value.copy(showDistanceInfo = show)
     }
@@ -194,15 +211,26 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
                 publish()
             }
 
-            is LanEvent.TextReceived -> addItem(
-                event.peerId,
-                ChatItem(
-                    id = "in${event.ts}${event.text.length}",
-                    mine = false,
-                    ts = event.ts,
-                    text = event.text
+            is LanEvent.TextReceived -> {
+                addItem(
+                    event.peerId,
+                    ChatItem(
+                        id = "in${event.ts}${event.text.length}",
+                        mine = false,
+                        ts = event.ts,
+                        text = event.text
+                    )
                 )
-            )
+                val showingThisChat = appVisible && _state.value.activePeerId == event.peerId
+                if (!showingThisChat) {
+                    Notifications.message(
+                        getApplication<Application>(),
+                        event.peerId,
+                        peers[event.peerId]?.name ?: getApplication<Application>().getString(com.qareeb.app.R.string.app_name),
+                        event.text
+                    )
+                }
+            }
 
             is LanEvent.FileProgress -> updateProgress(
                 event.peerId,

@@ -1,0 +1,94 @@
+package com.qareeb.app.notify
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import com.qareeb.app.MainActivity
+import com.qareeb.app.R
+
+/** Message and call notifications. */
+object Notifications {
+    private const val CHANNEL_MESSAGES = "qareeb_messages"
+    private const val CHANNEL_CALLS = "qareeb_calls"
+
+    fun ensureChannels(context: Context) {
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        val messages = NotificationChannel(
+            CHANNEL_MESSAGES,
+            context.getString(R.string.channel_messages),
+            NotificationManager.IMPORTANCE_DEFAULT
+        ).apply {
+            description = context.getString(R.string.channel_messages_desc)
+        }
+        val calls = NotificationChannel(
+            CHANNEL_CALLS,
+            context.getString(R.string.channel_calls),
+            NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            description = context.getString(R.string.channel_calls_desc)
+            enableVibration(true)
+        }
+        manager.createNotificationChannels(listOf(messages, calls))
+    }
+
+    fun message(context: Context, peerId: String, name: String, text: String) {
+        val notification = NotificationCompat.Builder(context, CHANNEL_MESSAGES)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(name)
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setAutoCancel(true)
+            .setContentIntent(openApp(context, peerId.hashCode()))
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .build()
+        post(context, peerId.hashCode(), notification)
+    }
+
+    fun incomingCall(context: Context, peerId: String, name: String) {
+        val notification = NotificationCompat.Builder(context, CHANNEL_CALLS)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(context.getString(R.string.call_incoming_title))
+            .setContentText(name)
+            .setAutoCancel(true)
+            .setOngoing(true)
+            .setContentIntent(openApp(context, peerId.hashCode() + 1))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .build()
+        post(context, peerId.hashCode() + 1, notification)
+    }
+
+    fun cancel(context: Context, id: Int) {
+        try {
+            NotificationManagerCompat.from(context).cancel(id)
+        } catch (e: Exception) {
+            // Nothing to cancel.
+        }
+    }
+
+    private fun post(context: Context, id: Int, notification: Notification) {
+        val manager = NotificationManagerCompat.from(context)
+        if (!manager.areNotificationsEnabled()) return
+        try {
+            manager.notify(id, notification)
+        } catch (e: SecurityException) {
+            // The user has not granted the notification permission.
+        }
+    }
+
+    private fun openApp(context: Context, requestCode: Int): PendingIntent {
+        val intent = Intent(context, MainActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        }
+        return PendingIntent.getActivity(
+            context,
+            requestCode,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+}
