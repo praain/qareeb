@@ -225,7 +225,7 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
         val port = audio.open()
         lan.sendControl(peerId, FrameType.CALL_ACCEPT, JSONObject().put("port", port))
         val started = audio.begin(invitedPort)
-        Notifications.cancel(getApplication(), peerId.hashCode() + 1)
+        Notifications.cancel(getApplication<Application>(), peerId.hashCode() + 1)
         _state.value = _state.value.copy(
             call = CallUi(
                 state = if (started) CallState.Active else CallState.Idle,
@@ -264,7 +264,7 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
         audioCall?.stop()
         audioCall = null
         invitedPort = 0
-        Notifications.cancel(getApplication(), peerId.hashCode() + 1)
+        Notifications.cancel(getApplication<Application>(), peerId.hashCode() + 1)
         _state.value = _state.value.copy(call = CallUi())
     }
 
@@ -351,7 +351,7 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
                 _state.value = _state.value.copy(
                     call = CallUi(state = CallState.Incoming, peerId = event.peerId, peerName = name)
                 )
-                Notifications.incomingCall(getApplication(), event.peerId, name)
+                Notifications.incomingCall(getApplication<Application>(), event.peerId, name)
             }
 
             is LanEvent.CallAccepted -> {
