@@ -142,10 +142,13 @@ private fun QareebRoot(viewModel: QareebViewModel, state: UiState) {
     if (state.call.state != CallState.Idle || state.call.failed) {
         CallScreen(
             call = state.call,
+            rtc = viewModel.currentRtc(),
             onAccept = viewModel::acceptCall,
             onDecline = viewModel::declineCall,
             onHangup = viewModel::endCall,
-            onToggleMute = viewModel::toggleMute
+            onToggleMute = viewModel::toggleMute,
+            onToggleVideo = viewModel::toggleVideo,
+            onSwitchCamera = viewModel::switchCamera
         )
         return
     }
@@ -185,6 +188,7 @@ private fun QareebRoot(viewModel: QareebViewModel, state: UiState) {
             onRefresh = viewModel::refresh,
             onShowDistanceInfo = viewModel::showDistanceInfo,
             onVoiceCall = viewModel::startCall,
+            onVideoCall = viewModel::startVideoCall,
             onTab = viewModel::selectTab
         )
 

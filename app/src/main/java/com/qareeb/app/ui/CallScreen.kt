@@ -1,22 +1,29 @@
 package com.qareeb.app.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.CallEnd
+import androidx.compose.material.icons.rounded.Cameraswitch
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MicOff
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Videocam
+import androidx.compose.material.icons.rounded.VideocamOff
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
@@ -36,17 +43,24 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import com.qareeb.app.R
+import com.qareeb.app.core.WebRtcCall
 import kotlinx.coroutines.delay
+import org.webrtc.RendererCommon
+import org.webrtc.SurfaceViewRenderer
 import java.util.Locale
 
 @Composable
 fun CallScreen(
     call: CallUi,
+    rtc: WebRtcCall?,
     onAccept: () -> Unit,
     onDecline: () -> Unit,
     onHangup: () -> Unit,
-    onToggleMute: () -> Unit
+    onToggleMute: () -> Unit,
+    onToggleVideo: () -> Unit,
+    onSwitchCamera: () -> Unit
 ) {
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
     LaunchedEffect(call.state) {
@@ -56,7 +70,7 @@ fun CallScreen(
         }
     }
 
-    val elapsed = if (call.state == CallState.Active && call.startedAt > 0L) {
+    val elapsed = if (call.connected && call.startedAt > 0L) {
         ((now - call.startedAt) / 1000L).coerceAtLeast(0L)
     } else {
         0L
@@ -64,51 +78,90 @@ fun CallScreen(
 
     val status = when {
         call.failed -> stringResource(R.string.call_ended)
-        call.state == CallState.Incoming -> stringResource(R.string.call_incoming_from, call.peerName)
-        call.state == CallState.Outgoing -> stringResource(R.string.call_connecting)
-        call.state == CallState.Active -> formatDuration(elapsed)
-        else -> ""
+        call.state == CallState.Incoming ->
+            stringResource(
+                if (call.video) R.string.call_video_incoming_from else R.string.call_incoming_from,
+                call.peerName
+            )
+
+        call.state == CallState.Outgoing || (call.state == CallState.Active && !call.connected) ->
+            stringResource(R.string.call_connecting)
+
+        else -> formatDuration(elapsed)
     }
 
-    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+    val showVideo = call.video && call.state == CallState.Active && rtc != null
+    val remoteVisible = showVideo && call.connected
+
+    Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
+        if (showVideo && rtc != null) {
+            // The other phone fills the screen once media flows.
+            if (remoteVisible) {
+                VideoView(rtc = rtc, local = false, modifier = Modifier.fillMaxSize())
+            } else {
+                StarfieldBackground()
+            }
+        } else {
+            StarfieldBackground()
+        }
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 28.dp, vertical = 40.dp),
+                .padding(horizontal = 24.dp, vertical = 28.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Spacer(modifier = Modifier.height(48.dp))
-                Box(
-                    modifier = Modifier
-                        .size(112.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primaryContainer),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Person,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(56.dp)
-                    )
+                Spacer(modifier = Modifier.height(28.dp))
+                if (!showVideo || !remoteVisible) {
+                    Box(
+                        modifier = Modifier
+                            .size(112.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Person,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(56.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(20.dp))
                 }
-                Spacer(modifier = Modifier.height(20.dp))
                 Text(
                     text = call.peerName,
                     style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White
                 )
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(8.dp))
                 Text(
                     text = status,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = Color.White.copy(alpha = 0.75f)
                 )
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
+            if (showVideo && rtc != null && call.videoEnabled) {
+                // Own camera, small and mirrored, so he can see what the other side sees.
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.End)
+                        .size(width = 104.dp, height = 148.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f), RoundedCornerShape(18.dp))
+                ) {
+                    VideoView(rtc = rtc, local = true, modifier = Modifier.fillMaxSize())
+                }
+            }
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(20.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 when (call.state) {
                     CallState.Incoming -> {
                         CallButton(
@@ -128,11 +181,29 @@ fun CallScreen(
                     CallState.Active -> {
                         CallButton(
                             icon = if (call.muted) Icons.Rounded.MicOff else Icons.Rounded.Mic,
-                            label = "",
-                            background = MaterialTheme.colorScheme.surfaceVariant,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            label = stringResource(R.string.call_mute),
+                            background = Color.White.copy(alpha = 0.12f),
+                            tint = Color.White,
                             onClick = onToggleMute
                         )
+                        if (call.video) {
+                            CallButton(
+                                icon = if (call.videoEnabled) Icons.Rounded.Videocam else Icons.Rounded.VideocamOff,
+                                label = stringResource(R.string.call_video_toggle),
+                                background = glassButton(),
+                                tint = Color.White,
+                                onClick = onToggleVideo
+                            )
+                            if (call.videoEnabled) {
+                                CallButton(
+                                    icon = Icons.Rounded.Cameraswitch,
+                                    label = stringResource(R.string.call_camera_flip),
+                                    background = glassButton(),
+                                    tint = Color.White,
+                                    onClick = onSwitchCamera
+                                )
+                            }
+                        }
                         CallButton(
                             icon = Icons.Rounded.CallEnd,
                             label = stringResource(R.string.call_hangup),
@@ -154,6 +225,26 @@ fun CallScreen(
 }
 
 @Composable
+private fun VideoView(rtc: WebRtcCall, local: Boolean, modifier: Modifier) {
+    AndroidView(
+        modifier = modifier,
+        factory = { context ->
+            SurfaceViewRenderer(context).apply {
+                init(rtc.eglContext, null)
+                setEnableHardwareScaler(true)
+                setScalingType(RendererCommon.ScalingType.SCALING_TYPE_ASPECT_FILL)
+                setMirror(local)
+                if (local) rtc.attachLocalRenderer(this) else rtc.attachRemoteRenderer(this)
+            }
+        },
+        onRelease = { view ->
+            if (local) rtc.detachLocalRenderer(view) else rtc.detachRemoteRenderer(view)
+            view.release()
+        }
+    )
+}
+
+@Composable
 private fun CallButton(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
@@ -163,13 +254,13 @@ private fun CallButton(
 ) {
     FilledIconButton(
         onClick = onClick,
-        modifier = Modifier.size(72.dp),
+        modifier = Modifier.size(64.dp),
         colors = IconButtonDefaults.filledIconButtonColors(
             containerColor = background,
             contentColor = tint
         )
     ) {
-        Icon(imageVector = icon, contentDescription = label, modifier = Modifier.size(30.dp))
+        Icon(imageVector = icon, contentDescription = label, modifier = Modifier.size(28.dp))
     }
 }
 

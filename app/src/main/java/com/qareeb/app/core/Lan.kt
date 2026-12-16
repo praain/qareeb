@@ -46,7 +46,9 @@ sealed interface LanEvent {
         val mime: String
     ) : LanEvent
     data class Failed(val peerId: String, val reason: String) : LanEvent
-    data class CallInvite(val peerId: String, val udpPort: Int) : LanEvent
+    data class CallInvite(val peerId: String, val udpPort: Int, val video: Boolean = false) : LanEvent
+    data class CallSdp(val peerId: String, val type: String, val sdp: String) : LanEvent
+    data class CallIce(val peerId: String, val sdpMid: String, val sdpMLineIndex: Int, val candidate: String) : LanEvent
     data class CallAccepted(val peerId: String, val udpPort: Int) : LanEvent
     data class CallDeclined(val peerId: String) : LanEvent
     data class CallEnded(val peerId: String) : LanEvent
@@ -355,7 +357,36 @@ class Lan(
 
                         FrameType.CALL_INVITE -> {
                             val json = JSONObject(frame.text())
-                            _events.tryEmit(LanEvent.CallInvite(session.peerId, json.optInt("port", 0)))
+                            _events.tryEmit(
+                                LanEvent.CallInvite(
+                                    session.peerId,
+                                    json.optInt("port", 0),
+                                    json.optBoolean("video", false)
+                                )
+                            )
+                        }
+
+                        FrameType.CALL_SDP -> {
+                            val json = JSONObject(frame.text())
+                            _events.tryEmit(
+                                LanEvent.CallSdp(
+                                    session.peerId,
+                                    json.optString("type", "offer"),
+                                    json.optString("sdp")
+                                )
+                            )
+                        }
+
+                        FrameType.CALL_ICE -> {
+                            val json = JSONObject(frame.text())
+                            _events.tryEmit(
+                                LanEvent.CallIce(
+                                    session.peerId,
+                                    json.optString("mid"),
+                                    json.optInt("index", 0),
+                                    json.optString("candidate")
+                                )
+                            )
                         }
 
                         FrameType.CALL_ACCEPT -> {

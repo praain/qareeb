@@ -41,6 +41,7 @@ import com.qareeb.app.R
 /** Everything the app asks for at first launch. Without all of it the app stays closed. */
 val REQUIRED_PERMISSIONS: List<String> = buildList {
     add(Manifest.permission.RECORD_AUDIO)
+    add(Manifest.permission.CAMERA)
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         add(Manifest.permission.POST_NOTIFICATIONS)
     }

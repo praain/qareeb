@@ -1,0 +1,468 @@
+package com.qareeb.app.core
+
+import android.content.Context
+import android.media.AudioAttributes
+import android.util.Log
+import org.json.JSONObject
+import org.webrtc.AudioSource
+import org.webrtc.AudioTrack
+import org.webrtc.Camera1Enumerator
+import org.webrtc.Camera2Enumerator
+import org.webrtc.CameraEnumerator
+import org.webrtc.CameraVideoCapturer
+import org.webrtc.DataChannel
+import org.webrtc.DefaultVideoDecoderFactory
+import org.webrtc.DefaultVideoEncoderFactory
+import org.webrtc.EglBase
+import org.webrtc.IceCandidate
+import org.webrtc.IceCandidateErrorEvent
+import org.webrtc.IceServer
+import org.webrtc.MediaConstraints
+import org.webrtc.MediaStream
+import org.webrtc.PeerConnection
+import org.webrtc.PeerConnectionFactory
+import org.webrtc.RtpParameters
+import org.webrtc.RtpReceiver
+import org.webrtc.RtpTransceiver
+import org.webrtc.SdpObserver
+import org.webrtc.SessionDescription
+import org.webrtc.SurfaceTextureHelper
+import org.webrtc.SurfaceViewRenderer
+import org.webrtc.VideoSource
+import org.webrtc.VideoTrack
+import org.webrtc.audio.JavaAudioDeviceModule
+import java.util.concurrent.atomic.AtomicBoolean
+
+/** What the call engine reports back to the app. */
+enum class RtcState { Connecting, Connected, Disconnected, Failed }
+
+/**
+ * One WebRTC call between two phones on the same network.
+ *
+ * Signalling rides on the Qareeb TCP link that is already open: SDP and ICE travel as frames, so a
+ * call never touches the internet. No STUN or TURN server is configured, which means the only
+ * candidates are the phones' own addresses on the Wi-Fi network, exactly what a same-network call
+ * needs. Both sides are on the same subnet, so host candidates connect directly.
+ *
+ * The inviter always creates the offer; the answerer creates its peer connection when the user
+ * accepts, before the offer can arrive.
+ */
+class WebRtcCall(
+    private val context: Context,
+    val peerId: String,
+    val video: Boolean,
+    private val signal: (FrameType, JSONObject) -> Unit,
+    private val onState: (RtcState) -> Unit
+) {
+    val eglBase: EglBase = EglBase.create()
+    val eglContext: EglBase.Context
+        get() = eglBase.eglBaseContext
+
+    private var factory: PeerConnectionFactory? = null
+    private var audioModule: JavaAudioDeviceModule? = null
+    private var peer: PeerConnection? = null
+    private var audioSource: AudioSource? = null
+    private var audioTrack: AudioTrack? = null
+    private var videoSource: VideoSource? = null
+    private var videoTrack: VideoTrack? = null
+    private var capturer: CameraVideoCapturer? = null
+    private var textureHelper: SurfaceTextureHelper? = null
+    private var localRenderer: SurfaceViewRenderer? = null
+    private var remoteRenderer: SurfaceViewRenderer? = null
+    private var remoteVideo: VideoTrack? = null
+    private val queuedIce = mutableListOf<IceCandidate>()
+    private var remoteDescriptionSet = false
+    private val closed = AtomicBoolean(false)
+
+    var muted: Boolean = false
+        private set
+
+    var videoEnabled: Boolean = true
+        private set
+
+    val isVideo: Boolean
+        get() = video
+
+    /** Builds the factory, the peer connection and the local tracks. Call on the main thread. */
+    fun prepare(): Boolean {
+        if (factory != null) return true
+        return try {
+            PeerConnectionFactory.initialize(
+                PeerConnectionFactory.InitializationOptions.builder(context)
+                    .setEnableInternalTracer(false)
+                    .createInitializationOptions()
+            )
+            val audio = JavaAudioDeviceModule.builder(context)
+                .setUseHardwareAcousticEchoCanceler(
+                    JavaAudioDeviceModule.isBuiltInAcousticEchoCancelerSupported()
+                )
+                .setUseHardwareNoiseSuppressor(
+                    JavaAudioDeviceModule.isBuiltInNoiseSuppressorSupported()
+                )
+                .setUseLowLatency(true)
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build()
+                )
+                .createAudioDeviceModule()
+            audioModule = audio
+
+            val built = PeerConnectionFactory.builder()
+                .setOptions(PeerConnectionFactory.Options())
+                .setAudioDeviceModule(audio)
+                .setVideoEncoderFactory(DefaultVideoEncoderFactory(eglContext, true, true))
+                .setVideoDecoderFactory(DefaultVideoDecoderFactory(eglContext))
+                .createPeerConnectionFactory()
+            factory = built
+
+            val connection = built.createPeerConnection(configuration(), observer) ?: return false
+            peer = connection
+
+            val source = built.createAudioSource(MediaConstraints())
+            audioSource = source
+            val track = built.createAudioTrack("qareeb-audio", source)
+            audioTrack = track
+            connection.addTrack(track, listOf(STREAM_ID))
+
+            if (video) startCamera(built, connection)
+            onState(RtcState.Connecting)
+            true
+        } catch (e: Exception) {
+            Log.w(TAG, "could not prepare the call", e)
+            release()
+            false
+        }
+    }
+
+    private fun configuration(): PeerConnection.RTCConfiguration =
+        PeerConnection.RTCConfiguration(emptyList<IceServer>()).apply {
+            sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
+            bundlePolicy = PeerConnection.BundlePolicy.MAXBUNDLE
+            rtcpMuxPolicy = PeerConnection.RtcpMuxPolicy.REQUIRE
+            // UDP only: the phones are on one Wi-Fi network, so TCP candidates only add delay.
+            tcpCandidatePolicy = PeerConnection.TcpCandidatePolicy.DISABLED
+            continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_ONCE
+            iceCandidatePoolSize = 0
+            enableCpuOveruseDetection = true
+            audioJitterBufferMaxPackets = 50
+            audioJitterBufferFastAccelerate = true
+        }
+
+    private fun startCamera(built: PeerConnectionFactory, connection: PeerConnection) {
+        val enumerator: CameraEnumerator =
+            if (Camera2Enumerator.isSupported(context)) Camera2Enumerator(context)
+            else Camera1Enumerator(true)
+        val names = enumerator.deviceNames
+        if (names.isEmpty()) {
+            Log.w(TAG, "no camera available")
+            return
+        }
+        val front = names.firstOrNull { enumerator.isFrontFacing(it) } ?: names[0]
+        val camera = enumerator.createCapturer(front, object : CameraVideoCapturer.CameraEventsHandler {
+            override fun onCameraError(errorDescription: String?) {
+                Log.w(TAG, "camera error: $errorDescription")
+            }
+
+            override fun onCameraDisconnected() = Unit
+            override fun onCameraFreezed(errorDescription: String?) = Unit
+            override fun onCameraOpening(cameraId: String?) = Unit
+            override fun onFirstFrameAvailable() = Unit
+            override fun onCameraClosed() = Unit
+        }) ?: return
+        capturer = camera
+        val helper = SurfaceTextureHelper.create("QareebCamera", eglContext)
+        textureHelper = helper
+        val source = built.createVideoSource(camera.isScreencast)
+        videoSource = source
+        camera.initialize(helper, context, source.capturerObserver)
+        camera.startCapture(CAPTURE_WIDTH, CAPTURE_HEIGHT, CAPTURE_FPS)
+        val track = built.createVideoTrack("qareeb-video", source)
+        videoTrack = track
+        connection.addTrack(track, listOf(STREAM_ID))
+        applyVideoQuality()
+    }
+
+    /** The inviter's side: build the offer and send it. */
+    fun createOffer() {
+        val connection = peer ?: return
+        connection.createOffer(object : SdpObserver {
+            override fun onCreateSuccess(description: SessionDescription?) {
+                if (description == null) return
+                connection.setLocalDescription(object : NoopSdpObserver() {
+                    override fun onSetSuccess() {
+                        sendDescription(description)
+                        applyVideoQuality()
+                    }
+
+                    override fun onSetFailure(error: String?) {
+                        onState(RtcState.Failed)
+                    }
+                }, description)
+            }
+
+            override fun onSetSuccess() = Unit
+            override fun onCreateFailure(error: String?) {
+                Log.w(TAG, "createOffer failed: $error")
+                onState(RtcState.Failed)
+            }
+
+            override fun onSetFailure(error: String?) = Unit
+        }, OFFER_CONSTRAINTS)
+    }
+
+    private fun createAnswer() {
+        val connection = peer ?: return
+        connection.createAnswer(object : SdpObserver {
+            override fun onCreateSuccess(description: SessionDescription?) {
+                if (description == null) return
+                connection.setLocalDescription(object : NoopSdpObserver() {
+                    override fun onSetSuccess() {
+                        sendDescription(description)
+                        applyVideoQuality()
+                    }
+
+                    override fun onSetFailure(error: String?) {
+                        onState(RtcState.Failed)
+                    }
+                }, description)
+            }
+
+            override fun onSetSuccess() = Unit
+            override fun onCreateFailure(error: String?) {
+                Log.w(TAG, "createAnswer failed: $error")
+                onState(RtcState.Failed)
+            }
+
+            override fun onSetFailure(error: String?) = Unit
+        }, ANSWER_CONSTRAINTS)
+    }
+
+    private fun sendDescription(description: SessionDescription) {
+        signal(
+            FrameType.CALL_SDP,
+            JSONObject()
+                .put("type", description.type.canonicalForm())
+                .put("sdp", description.description)
+        )
+    }
+
+    /** The answerer's side: apply the offer, then answer. */
+    fun setRemoteDescription(type: String, sdp: String) {
+        val connection = peer ?: return
+        val parsed = SessionDescription(
+            if (type == "offer") SessionDescription.Type.OFFER else SessionDescription.Type.ANSWER,
+            sdp
+        )
+        connection.setRemoteDescription(object : NoopSdpObserver() {
+            override fun onSetSuccess() {
+                remoteDescriptionSet = true
+                flushQueuedIce()
+                applyVideoQuality()
+                if (type == "offer") createAnswer()
+            }
+
+            override fun onSetFailure(error: String?) {
+                Log.w(TAG, "setRemoteDescription failed: $error")
+                onState(RtcState.Failed)
+            }
+        }, parsed)
+    }
+
+    fun addRemoteIce(sdpMid: String, sdpMLineIndex: Int, candidate: String) {
+        if (candidate.isEmpty()) return
+        val ice = IceCandidate(sdpMid.ifEmpty { null }, sdpMLineIndex, candidate)
+        if (!remoteDescriptionSet) {
+            queuedIce.add(ice)
+            return
+        }
+        try {
+            peer?.addIceCandidate(ice)
+        } catch (e: Exception) {
+            Log.w(TAG, "could not add a candidate", e)
+        }
+    }
+
+    private fun flushQueuedIce() {
+        val pending = queuedIce.toList()
+        queuedIce.clear()
+        pending.forEach { ice ->
+            try {
+                peer?.addIceCandidate(ice)
+            } catch (e: Exception) {
+                Log.w(TAG, "could not add a queued candidate", e)
+            }
+        }
+    }
+
+    /**
+     * Highest quality the link will hold: 720p at 30 frames, up to 3 Mbit/s, and the encoder drops
+     * resolution before it drops frames so the picture stays smooth.
+     */
+    private fun applyVideoQuality() {
+        if (!video) return
+        val connection = peer ?: return
+        val sender = connection.senders.firstOrNull { it.track()?.kind() == "video" } ?: return
+        val parameters = sender.parameters ?: return
+        parameters.degradationPreference = RtpParameters.DegradationPreference.MAINTAIN_FRAMERATE
+        parameters.encodings?.forEach { encoding ->
+            encoding.maxBitrateBps = VIDEO_MAX_BITRATE
+            encoding.minBitrateBps = VIDEO_MIN_BITRATE
+            encoding.maxFramerate = CAPTURE_FPS
+        }
+        sender.setParameters(parameters)
+    }
+
+    fun attachLocalRenderer(view: SurfaceViewRenderer) {
+        localRenderer = view
+        videoTrack?.addSink(view)
+    }
+
+    fun detachLocalRenderer(view: SurfaceViewRenderer) {
+        if (localRenderer === view) localRenderer = null
+        videoTrack?.removeSink(view)
+    }
+
+    fun attachRemoteRenderer(view: SurfaceViewRenderer) {
+        remoteRenderer = view
+        remoteVideo?.addSink(view)
+    }
+
+    fun detachRemoteRenderer(view: SurfaceViewRenderer) {
+        if (remoteRenderer === view) remoteRenderer = null
+        remoteVideo?.removeSink(view)
+    }
+
+    fun setMuted(value: Boolean) {
+        muted = value
+        audioTrack?.setEnabled(!value)
+    }
+
+    fun setVideoEnabled(value: Boolean) {
+        videoEnabled = value
+        videoTrack?.setEnabled(value)
+    }
+
+    fun switchCamera() {
+        try {
+            capturer?.switchCamera(null)
+        } catch (e: Exception) {
+            Log.w(TAG, "could not switch the camera", e)
+        }
+    }
+
+    fun release() {
+        if (!closed.compareAndSet(false, true)) return
+        try {
+            capturer?.stopCapture()
+        } catch (e: Exception) {
+            // The camera may already be gone.
+        }
+        capturer?.dispose()
+        capturer = null
+        textureHelper?.dispose()
+        textureHelper = null
+        localRenderer?.let { videoTrack?.removeSink(it) }
+        remoteRenderer?.let { remoteVideo?.removeSink(it) }
+        localRenderer = null
+        remoteRenderer = null
+        remoteVideo = null
+        videoTrack?.dispose()
+        videoTrack = null
+        videoSource?.dispose()
+        videoSource = null
+        audioTrack?.dispose()
+        audioTrack = null
+        audioSource?.dispose()
+        audioSource = null
+        peer?.close()
+        peer?.dispose()
+        peer = null
+        factory?.dispose()
+        factory = null
+        audioModule?.release()
+        audioModule = null
+        try {
+            eglBase.release()
+        } catch (e: Exception) {
+            // Already released.
+        }
+    }
+
+    private val observer = object : PeerConnection.Observer {
+        override fun onSignalingChange(state: PeerConnection.SignalingState?) = Unit
+
+        override fun onIceConnectionChange(state: PeerConnection.IceConnectionState?) {
+            when (state) {
+                PeerConnection.IceConnectionState.CONNECTED,
+                PeerConnection.IceConnectionState.COMPLETED -> onState(RtcState.Connected)
+
+                PeerConnection.IceConnectionState.FAILED -> onState(RtcState.Failed)
+                PeerConnection.IceConnectionState.DISCONNECTED -> onState(RtcState.Disconnected)
+                else -> Unit
+            }
+        }
+
+        override fun onStandardizedIceConnectionChange(state: PeerConnection.IceConnectionState?) = Unit
+        override fun onConnectionChange(state: PeerConnection.PeerConnectionState?) = Unit
+        override fun onIceConnectionReceivingChange(receiving: Boolean) = Unit
+        override fun onIceGatheringChange(state: PeerConnection.IceGatheringState?) = Unit
+
+        override fun onIceCandidate(candidate: IceCandidate?) {
+            val ice = candidate ?: return
+            signal(
+                FrameType.CALL_ICE,
+                JSONObject()
+                    .put("mid", ice.sdpMid ?: "")
+                    .put("index", ice.sdpMLineIndex)
+                    .put("candidate", ice.sdp)
+            )
+        }
+
+        override fun onIceCandidateError(event: IceCandidateErrorEvent?) = Unit
+        override fun onIceCandidatesRemoved(candidates: Array<out IceCandidate>?) = Unit
+        override fun onSelectedCandidatePairChanged(event: CandidatePairChangeEvent?) = Unit
+        override fun onAddStream(stream: MediaStream?) = Unit
+        override fun onRemoveStream(stream: MediaStream?) = Unit
+        override fun onDataChannel(channel: DataChannel?) = Unit
+        override fun onRenegotiationNeeded() = Unit
+        override fun onAddTrack(receiver: RtpReceiver?, streams: Array<out MediaStream>?) = Unit
+        override fun onRemoveTrack(receiver: RtpReceiver?) = Unit
+
+        override fun onTrack(transceiver: RtpTransceiver?) {
+            val track = transceiver?.receiver?.track()
+            if (track is VideoTrack) {
+                remoteVideo = track
+                remoteRenderer?.let { track.addSink(it) }
+            }
+        }
+    }
+
+    private open class NoopSdpObserver : SdpObserver {
+        override fun onCreateSuccess(description: SessionDescription?) = Unit
+        override fun onSetSuccess() = Unit
+        override fun onCreateFailure(error: String?) = Unit
+        override fun onSetFailure(error: String?) = Unit
+    }
+
+    companion object {
+        private const val TAG = "WebRtcCall"
+        private const val STREAM_ID = "qareeb"
+        private const val CAPTURE_WIDTH = 1280
+        private const val CAPTURE_HEIGHT = 720
+        private const val CAPTURE_FPS = 30
+        private const val VIDEO_MAX_BITRATE = 3_000_000
+        private const val VIDEO_MIN_BITRATE = 250_000
+
+        private val OFFER_CONSTRAINTS = MediaConstraints().apply {
+            mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveAudio", "true"))
+            mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveVideo", "true"))
+        }
+
+        private val ANSWER_CONSTRAINTS = MediaConstraints().apply {
+            mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveAudio", "true"))
+            mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveVideo", "true"))
+        }
+    }
+}

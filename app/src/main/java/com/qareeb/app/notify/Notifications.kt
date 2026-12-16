@@ -65,12 +65,17 @@ object Notifications {
         name: String,
         enabled: Boolean = true,
         sound: Boolean = true,
-        vibrate: Boolean = true
+        vibrate: Boolean = true,
+        video: Boolean = false
     ) {
         if (!enabled) return
         val builder = NotificationCompat.Builder(context, CHANNEL_CALLS)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle(context.getString(R.string.call_incoming_title))
+            .setContentTitle(
+                context.getString(
+                    if (video) R.string.call_video_incoming_title else R.string.call_incoming_title
+                )
+            )
             .setContentText(name)
             .setAutoCancel(true)
             .setOngoing(true)

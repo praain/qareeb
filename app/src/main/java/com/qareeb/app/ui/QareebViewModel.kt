@@ -2,10 +2,11 @@ package com.qareeb.app.ui
 
 import android.app.Application
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.qareeb.app.core.AudioCall
 import com.qareeb.app.core.Discovery
 import com.qareeb.app.core.Lan
 import com.qareeb.app.core.LanEvent
@@ -13,6 +14,8 @@ import com.qareeb.app.core.FileDecision
 import com.qareeb.app.core.FrameType
 import com.qareeb.app.core.FtpServer
 import com.qareeb.app.core.Peer
+import com.qareeb.app.core.RtcState
+import com.qareeb.app.core.WebRtcCall
 import com.qareeb.app.data.AppSettings
 import com.qareeb.app.data.ChatItem
 import com.qareeb.app.data.ChatStore
@@ -28,6 +31,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONObject
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.net.Inet4Address
 import java.net.NetworkInterface
@@ -48,7 +52,10 @@ data class CallUi(
     val peerName: String = "",
     val startedAt: Long = 0L,
     val muted: Boolean = false,
-    val failed: Boolean = false
+    val failed: Boolean = false,
+    val video: Boolean = false,
+    val videoEnabled: Boolean = true,
+    val connected: Boolean = false
 )
 
 data class UiState(
@@ -77,8 +84,8 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
     private var ftpServer: FtpServer? = null
     private var ftpIp: String = ""
     private var cachedIp: String = ""
-    private var audioCall: AudioCall? = null
-    private var invitedPort = 0
+    private var rtc: WebRtcCall? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
     val deviceId: String = store.deviceId
 
     private var profile: Profile? = store.load()
@@ -237,49 +244,67 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun startCall(peerId: String) {
-        val peer = peers[peerId] ?: return
-        val audio = AudioCall(peer.host)
-        val port = audio.open()
-        if (port == 0) {
-            _state.value = _state.value.copy(call = CallUi(peerId = peerId, peerName = peer.name, failed = true))
+    /** Voice call: WebRTC audio only. */
+    fun startCall(peerId: String) = beginCall(peerId, video = false)
+
+    /** Video call: WebRTC audio and video, camera on from the start. */
+    fun startVideoCall(peerId: String) = beginCall(peerId, video = true)
+
+    fun currentRtc(): WebRtcCall? = rtc
+
+    private fun beginCall(peerId: String, video: Boolean) {
+        if (_state.value.call.state != CallState.Idle) return
+        val peer = peers[peerId]
+        val call = newEngine(peerId, video) ?: run {
+            _state.value = _state.value.copy(
+                call = CallUi(peerId = peerId, peerName = peer?.name ?: "", video = video, failed = true)
+            )
             return
         }
-        audioCall = audio
-        val sent = lan.sendControl(peerId, FrameType.CALL_INVITE, JSONObject().put("port", port))
-        if (!sent) {
-            audio.stop()
-            audioCall = null
-            _state.value = _state.value.copy(call = CallUi(peerId = peerId, peerName = peer.name, failed = true))
+        if (!call.prepare()) {
+            call.release()
+            _state.value = _state.value.copy(
+                call = CallUi(peerId = peerId, peerName = peer?.name ?: "", video = video, failed = true)
+            )
             return
         }
+        rtc = call
         _state.value = _state.value.copy(
-            call = CallUi(state = CallState.Outgoing, peerId = peerId, peerName = peer.name)
+            call = CallUi(state = CallState.Outgoing, peerId = peerId, peerName = peer?.name ?: "", video = video)
         )
+        viewModelScope.launch(Dispatchers.IO) {
+            if (!lan.isConnected(peerId) && peer != null) lan.connect(peer)
+            val sent = lan.sendControl(peerId, FrameType.CALL_INVITE, JSONObject().put("video", video))
+            if (!sent) withContext(Dispatchers.Main) { failCall(peerId) }
+        }
+    }
+
+    private fun newEngine(peerId: String, video: Boolean): WebRtcCall? = try {
+        WebRtcCall(
+            context = getApplication<Application>(),
+            peerId = peerId,
+            video = video,
+            signal = { type, payload -> lan.sendControl(peerId, type, payload) },
+            onState = { state -> onRtcState(peerId, state) }
+        )
+    } catch (e: Exception) {
+        null
     }
 
     fun acceptCall() {
         val current = _state.value.call
         val peerId = current.peerId ?: return
-        val peer = peers[peerId] ?: return
-        val audio = audioCall ?: AudioCall(peer.host).also { audioCall = it }
-        val port = audio.open()
-        lan.sendControl(peerId, FrameType.CALL_ACCEPT, JSONObject().put("port", port))
-        val started = audio.begin(invitedPort)
-        Notifications.cancel(getApplication<Application>(), peerId.hashCode() + 1)
-        _state.value = _state.value.copy(
-            call = CallUi(
-                state = if (started) CallState.Active else CallState.Idle,
-                peerId = peerId,
-                peerName = peer.name,
-                startedAt = System.currentTimeMillis(),
-                failed = !started
-            )
-        )
-        if (!started) {
-            audio.stop()
-            audioCall = null
+        val call = newEngine(peerId, current.video)
+        if (call == null || !call.prepare()) {
+            call?.release()
+            lan.sendControl(peerId, FrameType.CALL_DECLINE)
+            _state.value = _state.value.copy(call = current.copy(failed = true))
+            return
         }
+        rtc = call
+        lan.sendControl(peerId, FrameType.CALL_ACCEPT)
+        Notifications.cancel(getApplication<Application>(), peerId.hashCode() + 1)
+        _state.value = _state.value.copy(call = current.copy(state = CallState.Active))
     }
 
     fun declineCall() {
@@ -295,18 +320,61 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun toggleMute() {
-        val audio = audioCall ?: return
+        val call = rtc ?: return
         val muted = !_state.value.call.muted
-        audio.setMuted(muted)
+        call.setMuted(muted)
         _state.value = _state.value.copy(call = _state.value.call.copy(muted = muted))
     }
 
+    fun toggleVideo() {
+        val call = rtc ?: return
+        val enabled = !_state.value.call.videoEnabled
+        call.setVideoEnabled(enabled)
+        _state.value = _state.value.copy(call = _state.value.call.copy(videoEnabled = enabled))
+    }
+
+    fun switchCamera() {
+        rtc?.switchCamera()
+    }
+
+    private fun onRtcState(peerId: String, state: RtcState) {
+        val current = _state.value.call
+        if (current.peerId != peerId) return
+        when (state) {
+            RtcState.Connected -> {
+                if (!current.connected) {
+                    _state.value = _state.value.copy(
+                        call = current.copy(
+                            state = CallState.Active,
+                            connected = true,
+                            startedAt = System.currentTimeMillis()
+                        )
+                    )
+                }
+            }
+
+            RtcState.Failed -> {
+                _state.value = _state.value.copy(
+                    call = _state.value.call.copy(failed = true, connected = false)
+                )
+            }
+
+            else -> Unit
+        }
+    }
+
+    private fun failCall(peerId: String) {
+        if (_state.value.call.peerId != peerId) return
+        _state.value = _state.value.copy(call = _state.value.call.copy(failed = true))
+    }
+
     private fun finishCall(peerId: String) {
-        audioCall?.stop()
-        audioCall = null
-        invitedPort = 0
+        val engine = rtc
+        rtc = null
         Notifications.cancel(getApplication<Application>(), peerId.hashCode() + 1)
         _state.value = _state.value.copy(call = CallUi())
+        // Let the call screen leave the composition before the EGL context and camera go away.
+        mainHandler.postDelayed({ engine?.release() }, 500L)
     }
 
     val downloadFolder: String
@@ -525,28 +593,43 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
             is LanEvent.FileRejected -> markFailed(event.peerId, event.transferId)
 
             is LanEvent.CallInvite -> {
-                invitedPort = event.udpPort
-                val name = peers[event.peerId]?.name ?: ""
-                _state.value = _state.value.copy(
-                    call = CallUi(state = CallState.Incoming, peerId = event.peerId, peerName = name)
-                )
-                Notifications.incomingCall(getApplication<Application>(), event.peerId, name)
+                if (_state.value.call.state != CallState.Idle) {
+                    lan.sendControl(event.peerId, FrameType.CALL_DECLINE)
+                } else {
+                    val name = peers[event.peerId]?.name ?: ""
+                    _state.value = _state.value.copy(
+                        call = CallUi(
+                            state = CallState.Incoming,
+                            peerId = event.peerId,
+                            peerName = name,
+                            video = event.video
+                        )
+                    )
+                    Notifications.incomingCall(
+                        getApplication<Application>(),
+                        event.peerId,
+                        name,
+                        video = event.video
+                    )
+                }
             }
 
             is LanEvent.CallAccepted -> {
                 if (_state.value.call.state == CallState.Outgoing) {
-                    val started = audioCall?.begin(event.udpPort) == true
-                    _state.value = _state.value.copy(
-                        call = _state.value.call.copy(
-                            state = if (started) CallState.Active else CallState.Idle,
-                            startedAt = System.currentTimeMillis(),
-                            failed = !started
-                        )
-                    )
-                    if (!started) {
-                        audioCall?.stop()
-                        audioCall = null
-                    }
+                    // The inviter makes the offer, so there is never a glare.
+                    rtc?.createOffer()
+                }
+            }
+
+            is LanEvent.CallSdp -> {
+                if (_state.value.call.peerId == event.peerId) {
+                    rtc?.setRemoteDescription(event.type, event.sdp)
+                }
+            }
+
+            is LanEvent.CallIce -> {
+                if (_state.value.call.peerId == event.peerId) {
+                    rtc?.addRemoteIce(event.sdpMid, event.sdpMLineIndex, event.candidate)
                 }
             }
 
@@ -658,8 +741,8 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
     override fun onCleared() {
         ftpServer?.stop()
         ftpServer = null
-        audioCall?.stop()
-        audioCall = null
+        rtc?.release()
+        rtc = null
         discovery.stop()
         lan.stop()
         super.onCleared()
