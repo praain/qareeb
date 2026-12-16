@@ -37,7 +37,8 @@ class FtpServer(
     private val user: String,
     private val pass: String,
     private val localIp: String,
-    private val port: Int = DEFAULT_PORT
+    private val port: Int = DEFAULT_PORT,
+    private val requirePin: Boolean = true
 ) {
     companion object {
         const val DEFAULT_PORT = 2221
@@ -140,7 +141,7 @@ class FtpServer(
                 }
 
                 "PASS" -> {
-                    if (argument == pass) {
+                    if (!requirePin || argument == pass) {
                         loggedIn = true
                         reply(out, "230 Logged in")
                     } else {

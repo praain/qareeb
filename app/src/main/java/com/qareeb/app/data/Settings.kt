@@ -15,7 +15,8 @@ data class AppSettings(
     val autoAcceptFiles: Boolean = true,
     val maxFileSizeMb: Int = 200,
     val showNameToDevices: Boolean = true,
-    val ftpEnabled: Boolean = false
+    val ftpEnabled: Boolean = false,
+    val adminMode: Boolean = false
 ) {
     val maxFileSizeBytes: Long get() = maxFileSizeMb.toLong() * 1024L * 1024L
 }
@@ -35,7 +36,8 @@ class SettingsStore(context: Context) {
             autoAcceptFiles = prefs.getBoolean(KEY_AUTO_ACCEPT, defaults.autoAcceptFiles),
             maxFileSizeMb = prefs.getInt(KEY_MAX_SIZE, defaults.maxFileSizeMb),
             showNameToDevices = prefs.getBoolean(KEY_SHOW_NAME, defaults.showNameToDevices),
-            ftpEnabled = prefs.getBoolean(KEY_FTP, defaults.ftpEnabled)
+            ftpEnabled = prefs.getBoolean(KEY_FTP, defaults.ftpEnabled),
+            adminMode = prefs.getBoolean(KEY_ADMIN, defaults.adminMode)
         )
     }
 
@@ -50,6 +52,7 @@ class SettingsStore(context: Context) {
             .putInt(KEY_MAX_SIZE, settings.maxFileSizeMb)
             .putBoolean(KEY_SHOW_NAME, settings.showNameToDevices)
             .putBoolean(KEY_FTP, settings.ftpEnabled)
+            .putBoolean(KEY_ADMIN, settings.adminMode)
             .apply()
     }
 
@@ -79,5 +82,6 @@ class SettingsStore(context: Context) {
         const val KEY_SHOW_NAME = "show_name"
         const val KEY_FTP = "ftp_enabled"
         const val KEY_FTP_PIN = "ftp_pin"
+        const val KEY_ADMIN = "admin_mode"
     }
 }

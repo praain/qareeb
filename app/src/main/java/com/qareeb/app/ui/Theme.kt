@@ -25,18 +25,19 @@ private val BaseLight = lightColorScheme(
     error = Color(0xFFB3261E)
 )
 
+/** True black, for OLED screens: surfaces stay black so unlit pixels stay off. */
 private val BaseDark = darkColorScheme(
     secondary = Color(0xFFB1CCC4),
     onSecondary = Color(0xFF1C3530),
-    secondaryContainer = Color(0xFF324B45),
+    secondaryContainer = Color(0xFF12312B),
     onSecondaryContainer = Color(0xFFCDE8DF),
-    background = Color(0xFF0F1513),
-    onBackground = Color(0xFFE1E3E0),
-    surface = Color(0xFF151C1A),
-    onSurface = Color(0xFFE1E3E0),
-    surfaceVariant = Color(0xFF3F4946),
-    onSurfaceVariant = Color(0xFFBFC9C5),
-    outline = Color(0xFF899390),
+    background = Color(0xFF000000),
+    onBackground = Color(0xFFEDEDED),
+    surface = Color(0xFF000000),
+    onSurface = Color(0xFFEDEDED),
+    surfaceVariant = Color(0xFF141414),
+    onSurfaceVariant = Color(0xFFB5B5B5),
+    outline = Color(0xFF3A3A3A),
     error = Color(0xFFF2B8B5)
 )
 

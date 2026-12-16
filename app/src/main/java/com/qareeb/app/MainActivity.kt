@@ -14,17 +14,23 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.LayoutDirection
-import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import com.qareeb.app.data.ThemeMode
 import com.qareeb.app.ui.CallScreen
 import com.qareeb.app.ui.CallState
@@ -33,6 +39,9 @@ import com.qareeb.app.ui.ChatScreen
 import com.qareeb.app.ui.DevicesScreen
 import com.qareeb.app.ui.DistanceInfoDialog
 import com.qareeb.app.ui.OnboardingScreen
+import com.qareeb.app.ui.PermissionsScreen
+import com.qareeb.app.ui.REQUIRED_PERMISSIONS
+import com.qareeb.app.ui.missingPermissions
 import com.qareeb.app.ui.QareebTheme
 import com.qareeb.app.ui.QareebViewModel
 import com.qareeb.app.ui.SettingsScreen
@@ -88,30 +97,39 @@ private fun ApplySystemBars(mode: ThemeMode) {
 @Composable
 private fun QareebRoot(viewModel: QareebViewModel, state: UiState) {
     val context = LocalContext.current
-    val micLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { }
+    var missing by remember { mutableStateOf(missingPermissions(context)) }
+    var asked by remember { mutableStateOf(false) }
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { missing = missingPermissions(context) }
 
-    // Notifications first on Android 13+, then the microphone, one system dialog at a time.
-    val notificationLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { micLauncher.launch(Manifest.permission.RECORD_AUDIO) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) missing = missingPermissions(context)
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     LaunchedEffect(Unit) {
-        val micGranted = ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.RECORD_AUDIO
-        ) == PackageManager.PERMISSION_GRANTED
-        val needsNotifications = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.POST_NOTIFICATIONS
-            ) != PackageManager.PERMISSION_GRANTED
-        if (needsNotifications) {
-            notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-        } else if (!micGranted) {
-            micLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        if (missing.isNotEmpty()) {
+            asked = true
+            permissionLauncher.launch(REQUIRED_PERMISSIONS.toTypedArray())
         }
+    }
+
+    // The app does not open until every permission it needs is granted.
+    if (missing.isNotEmpty()) {
+        PermissionsScreen(
+            deniedBefore = asked,
+            onRequest = {
+                asked = true
+                permissionLauncher.launch(REQUIRED_PERMISSIONS.toTypedArray())
+            },
+            onOpenSettings = {}
+        )
+        return
     }
 
     if (state.call.state != CallState.Idle || state.call.failed) {

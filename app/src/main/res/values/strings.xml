@@ -110,4 +110,12 @@
     <string name="file_accept">قبول</string>
     <string name="file_decline">رفض</string>
     <string name="file_waiting">ملف في انتظار قرارك</string>
+    <string name="perm_title">الصلاحيات مطلوبة</string>
+    <string name="perm_body">قريب يحتاج الميكروفون للمكالمات، والإشعارات للرسائل والملفات. لن يفتح التطبيق قبل منحها كلها.</string>
+    <string name="perm_grant">منح الصلاحيات</string>
+    <string name="perm_open_settings">فتح إعدادات التطبيق</string>
+    <string name="perm_denied">تم رفض صلاحية. افتح إعدادات التطبيق وامنحها من هناك، ثم ارجع.</string>
+    <string name="settings_admin">وضع الأدمن</string>
+    <string name="settings_admin_desc">يتجاهل كلمة مرور FTP تمامًا: أي جهاز على نفس الشبكة يستطيع فتح ملفات الهاتف وتنزيلها بدون كلمة مرور. اتركه مغلقًا إلا لو كنت وحدك على الشبكة.</string>
+    <string name="settings_admin_on">تحذير: كلمة المرور معطّلة الآن.</string>
 </resources>

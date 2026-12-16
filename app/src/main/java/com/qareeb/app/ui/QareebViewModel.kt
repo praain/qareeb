@@ -337,7 +337,8 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
             user = ftpUser,
             pass = settingsStore.ftpPin,
             localIp = ip,
-            port = FtpServer.DEFAULT_PORT
+            port = FtpServer.DEFAULT_PORT,
+            requirePin = !settings.adminMode
         )
         val started = server.start()
         ftpServer = if (started) server else null
@@ -411,9 +412,16 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun updateSettings(updated: AppSettings) {
+        val ftpRuleChanged = updated.adminMode != settings.adminMode
         settings = updated
         settingsStore.save(updated)
         _state.value = _state.value.copy(settings = updated)
+        if (ftpRuleChanged && settings.ftpEnabled) {
+            viewModelScope.launch(Dispatchers.IO) {
+                stopFtpServer()
+                startFtpServer()
+            }
+        }
     }
 
     fun setAppVisible(visible: Boolean) {

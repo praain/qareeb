@@ -218,6 +218,19 @@ fun SettingsScreen(
                     Spacer(modifier = Modifier.height(8.dp))
                     InfoRow(stringResource(R.string.settings_ftp_pin), ftpPin)
                 }
+                Spacer(modifier = Modifier.height(12.dp))
+                SwitchRow(
+                    title = stringResource(R.string.settings_admin),
+                    description = stringResource(R.string.settings_admin_desc),
+                    checked = settings.adminMode
+                ) { onChange(settings.copy(adminMode = it)) }
+                if (settings.adminMode) {
+                    Text(
+                        text = stringResource(R.string.settings_admin_on),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
             }
 
             SettingsSection(stringResource(R.string.settings_privacy)) {
