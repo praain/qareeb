@@ -9,6 +9,7 @@ import com.qareeb.app.core.AudioCall
 import com.qareeb.app.core.Discovery
 import com.qareeb.app.core.Lan
 import com.qareeb.app.core.LanEvent
+import com.qareeb.app.core.FileDecision
 import com.qareeb.app.core.FrameType
 import com.qareeb.app.core.FtpServer
 import com.qareeb.app.core.Peer
@@ -73,6 +74,7 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
     private var settings: AppSettings = settingsStore.load()
     private var appVisible = false
     private var ftpServer: FtpServer? = null
+    private var ftpIp: String = ""
     private var audioCall: AudioCall? = null
     private var invitedPort = 0
     val deviceId: String = store.deviceId
@@ -110,7 +112,11 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
             viewModelScope.launch(Dispatchers.IO) { startFtpServer() }
         }
         lan.filePolicy = { _, _, size ->
-            settings.autoAcceptFiles && size <= settings.maxFileSizeBytes
+            when {
+                size > settings.maxFileSizeBytes -> FileDecision.Reject
+                settings.autoAcceptFiles -> FileDecision.Accept
+                else -> FileDecision.Ask
+            }
         }
         viewModelScope.launch(Dispatchers.IO) {
             lan.start()
@@ -123,6 +129,19 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
             while (isActive) {
                 delay(3000)
                 publish()
+            }
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            // Follow the network: a new address means the FTP server must be re-bound.
+            while (isActive) {
+                delay(10_000)
+                if (settings.ftpEnabled) {
+                    val current = localIpAddress()
+                    if (current != ftpIp) {
+                        stopFtpServer()
+                        if (current.isNotEmpty()) startFtpServer()
+                    }
+                }
             }
         }
     }
@@ -322,6 +341,7 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
         )
         val started = server.start()
         ftpServer = if (started) server else null
+        ftpIp = ip
         _state.value = _state.value.copy(
             ftpRunning = started,
             ftpAddress = if (started) "ftp://$ip:${FtpServer.DEFAULT_PORT}" else ""
@@ -345,6 +365,36 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
         } catch (e: Exception) {
             ""
         }
+    }
+
+    fun acceptFile(peerId: String, itemId: String) {
+        val chats = _state.value.chats.toMutableMap()
+        val list = chats[peerId] ?: return
+        val updated = list.map { item ->
+            if (item.id == itemId) item.copy(pending = false) else item
+        }
+        chats[peerId] = updated
+        _state.value = _state.value.copy(chats = chats)
+        chatStore.save(peerId, updated)
+    }
+
+    fun declineFile(peerId: String, itemId: String) {
+        val chats = _state.value.chats.toMutableMap()
+        val list = chats[peerId] ?: return
+        val target = list.firstOrNull { it.id == itemId } ?: return
+        target.filePath?.let { path ->
+            runCatching { File(path).delete() }
+        }
+        val updated = list.map { item ->
+            if (item.id == itemId) {
+                item.copy(pending = false, failed = true, filePath = null)
+            } else {
+                item
+            }
+        }
+        chats[peerId] = updated
+        _state.value = _state.value.copy(chats = chats)
+        chatStore.save(peerId, updated)
     }
 
     fun openSettings() {
@@ -433,7 +483,8 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
                     fileName = event.name,
                     filePath = event.path,
                     mime = event.mime,
-                    size = event.size
+                    size = event.size,
+                    pending = event.pending
                 )
             )
 
@@ -510,7 +561,7 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
         val list = (chats[peerId] ?: emptyList()) + item
         chats[peerId] = list
         _state.value = _state.value.copy(chats = chats)
-        chatStore.append(peerId, item)
+        if (!item.pending) chatStore.append(peerId, item)
     }
 
     private fun updateProgress(peerId: String, transferId: String, transferred: Long, total: Long) {

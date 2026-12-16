@@ -159,7 +159,9 @@ private fun QareebRoot(viewModel: QareebViewModel, state: UiState) {
             onBack = viewModel::closeChat,
             onSend = viewModel::sendText,
             onAttach = viewModel::sendAttachment,
-            onRetry = viewModel::retryConnection
+            onRetry = viewModel::retryConnection,
+            onAcceptFile = viewModel::acceptFile,
+            onDeclineFile = viewModel::declineFile
         )
     }
 

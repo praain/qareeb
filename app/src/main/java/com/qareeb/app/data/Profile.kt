@@ -19,7 +19,8 @@ data class ChatItem(
     val mime: String? = null,
     val size: Long = 0L,
     val progress: Float? = null,
-    val failed: Boolean = false
+    val failed: Boolean = false,
+    val pending: Boolean = false
 )
 
 /** Stores the profile and the stable device id that other phones see in their device list. */

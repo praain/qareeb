@@ -20,6 +20,9 @@ import java.net.Socket
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
+/** What the app does with an incoming file. */
+enum class FileDecision { Accept, Ask, Reject }
+
 sealed interface LanEvent {
     data class Connected(val peerId: String, val peerName: String, val rttMs: Long) : LanEvent
     data class Disconnected(val peerId: String) : LanEvent
@@ -31,7 +34,8 @@ sealed interface LanEvent {
         val name: String,
         val path: String,
         val size: Long,
-        val mime: String
+        val mime: String,
+        val pending: Boolean = false
     ) : LanEvent
     data class FileSent(
         val peerId: String,
@@ -84,9 +88,9 @@ class Lan(
     var port: Int = 0
         private set
 
-    /** Decides whether an incoming file is accepted. Null accepts everything. */
+    /** Decides what to do with an incoming file. Null accepts everything. */
     @Volatile
-    var filePolicy: ((peerId: String, name: String, size: Long) -> Boolean)? = null
+    var filePolicy: ((peerId: String, name: String, size: Long) -> FileDecision)? = null
 
     /** Where received files are written, shown in the storage settings. */
     val receivedFolder: String
@@ -274,6 +278,7 @@ class Lan(
             var fileId = ""
             var received = 0L
             var rejecting = false
+            var awaitingDecision = false
             try {
                 while (isActive) {
                     val frame = session.reader.read() ?: break
@@ -297,8 +302,10 @@ class Lan(
                             fileSize = json.optLong("size", 0L)
                             received = 0L
                             rejecting = false
-                            val accepted = filePolicy?.invoke(session.peerId, fileName, fileSize) ?: true
-                            if (!accepted) {
+                            val decision = filePolicy?.invoke(session.peerId, fileName, fileSize)
+                                ?: FileDecision.Accept
+                            awaitingDecision = decision == FileDecision.Ask
+                            if (decision == FileDecision.Reject) {
                                 rejecting = true
                                 sendControl(
                                     session.peerId,
@@ -340,7 +347,8 @@ class Lan(
                                     fileName,
                                     filePath,
                                     received,
-                                    fileMime
+                                    fileMime,
+                                    pending = awaitingDecision
                                 )
                             )
                         }

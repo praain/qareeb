@@ -107,4 +107,7 @@
     <string name="settings_ftp_pin">كلمة المرور</string>
     <string name="settings_ftp_stopped">السيرفر متوقف</string>
     <string name="settings_ftp_no_network">لا يوجد اتصال بشبكة محلية</string>
+    <string name="file_accept">قبول</string>
+    <string name="file_decline">رفض</string>
+    <string name="file_waiting">ملف في انتظار قرارك</string>
 </resources>

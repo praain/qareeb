@@ -40,6 +40,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -69,7 +70,9 @@ fun ChatScreen(
     onBack: () -> Unit,
     onSend: (String) -> Unit,
     onAttach: (Uri) -> Unit,
-    onRetry: () -> Unit
+    onRetry: () -> Unit,
+    onAcceptFile: (String, String) -> Unit,
+    onDeclineFile: (String, String) -> Unit
 ) {
     val peerId = state.activePeerId
     val row = state.devices.firstOrNull { it.peer.deviceId == peerId }
@@ -213,10 +216,15 @@ fun ChatScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(items = messages, key = { it.id }) { item ->
-                    MessageRow(item = item) { tapped ->
-                        val path = tapped.filePath ?: return@MessageRow
-                        openFile(context, path, tapped.mime)
-                    }
+                    MessageRow(
+                        item = item,
+                        onOpen = { tapped ->
+                            val path = tapped.filePath ?: return@MessageRow
+                            openFile(context, path, tapped.mime)
+                        },
+                        onAccept = { id -> peerId?.let { onAcceptFile(it, id) } },
+                        onDecline = { id -> peerId?.let { onDeclineFile(it, id) } }
+                    )
                 }
             }
         }
@@ -224,7 +232,12 @@ fun ChatScreen(
 }
 
 @Composable
-private fun MessageRow(item: ChatItem, onOpen: (ChatItem) -> Unit) {
+private fun MessageRow(
+    item: ChatItem,
+    onOpen: (ChatItem) -> Unit,
+    onAccept: (String) -> Unit,
+    onDecline: (String) -> Unit
+) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = if (item.mine) Arrangement.End else Arrangement.Start
@@ -279,12 +292,34 @@ private fun MessageRow(item: ChatItem, onOpen: (ChatItem) -> Unit) {
                                 )
                             }
                         }
-                        IconButton(onClick = { onOpen(item) }) {
+                        if (!item.pending) {
+                            IconButton(onClick = { onOpen(item) }) {
+                                Text(
+                                    text = stringResource(R.string.open_file),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontSize = 12.sp
+                                )
+                            }
+                        }
+                    }
+                }
+                if (item.pending) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = stringResource(R.string.file_waiting),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(onClick = { onAccept(item.id) }) {
+                            Text(stringResource(R.string.file_accept), fontSize = 12.sp)
+                        }
+                        TextButton(onClick = { onDecline(item.id) }) {
                             Text(
-                                text = stringResource(R.string.open_file),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.primary,
-                                fontSize = 12.sp
+                                text = stringResource(R.string.file_decline),
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.error
                             )
                         }
                     }
