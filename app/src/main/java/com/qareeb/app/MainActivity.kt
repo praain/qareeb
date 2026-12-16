@@ -73,9 +73,9 @@ private fun ApplySystemBars(mode: ThemeMode) {
     val systemDark = isSystemInDarkTheme()
     val dark = mode == ThemeMode.Dark || mode == ThemeMode.Space ||
         (mode == ThemeMode.System && systemDark)
+    val background = MaterialTheme.colorScheme.background.toArgb()
     SideEffect {
         val window = (view.context as? Activity)?.window ?: return@SideEffect
-        val background = MaterialTheme.colorScheme.background.toArgb()
         window.statusBarColor = background
         window.navigationBarColor = background
         val controller = WindowCompat.getInsetsController(window, view)
