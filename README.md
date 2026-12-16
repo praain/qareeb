@@ -140,6 +140,7 @@ app/src/main/java/com/qareeb/app/
   data/Profile.kt     الملف الشخصي ومعرّف الجهاز
   ui/                 شاشات Compose
 linux/qareeb.py       عميل لينكس (سطر أوامر، Python قياسي فقط)
+linux/qareeb_gui.py   نافذة لينكس (نفس البروتوكول، واجهة بالماوس)
 linux/tests/          اختبار توافق للبروتوكول وسيرفر FTP
 ```
 

@@ -6,6 +6,27 @@
 A small command-line client that speaks the Android app's protocol, so a Linux laptop
 (Parrot, Debian, Ubuntu) can exchange messages and files with the phone on the same Wi-Fi.
 
+## نسخة الواجهة · qareeb-gui
+
+نافذة كاملة بالماوس، بنفس روح تطبيق الموبايل: الأجهزة على الشمال والشات على اليمين.
+
+- **الأجهزة**: قائمة بتتحدث لوحدها، نقطة خضراء للجهاز اللي على الشبكة، وزر تحديث.
+- **المحادثة**: رسايل في الاتجاهين، زر `+ ملف`، واسحب ملف من مدير الملفات وارميه على الشات.
+- **الملفات**: عنوان سيرفر الـFTP بتاعك (تنسخه بضغطة)، ورفع ملف للموبايل.
+- **الإدارة** (النسخة دي ليك لوحدك): تفاصيل الجهاز (العنوان، البورت، البورت FTP، البروتوكول QRB1 v1،
+  حالة الاتصال، آخر ظهور)، زر فصل الاتصال، متصفح ملفات الموبايل اللي بيسحب من غير أي سؤال على
+  الموبايل (عن طريق FTP بالـPIN)، وسجل بكل اتصال ونقل.
+- **الإعدادات**: اسمك، تشغيل/إيقاف سيرفر FTP والبورت والمستخدم والـPIN، وPIN الموبايل، ومجلد الملفات.
+- إشعار داخل النافذة (وإشعار سطح مكتب لو المتصفح سامح) لما جهاز يظهر على الشبكة.
+- زرار **افتح** على أي ملف وصل، بيفتحه ببرنامج النظام.
+
+```bash
+qareeb-gui              # يفتح النافذة
+qareeb-gui --port 7777  # بورت محلي معين
+```
+
+ولو بتحبه من غير نافذة: `qareeb-gui --no-browser` بيطبع العنوان تفتحه في أي متصفح.
+
 ## المتطلبات
 
 - `python3` (3.7 أو أحدث) - موجود أصلًا في باروت ودبيان. لا pip ولا بناء ولا أي حاجة تتثبت.
@@ -14,13 +35,21 @@ A small command-line client that speaks the Android app's protocol, so a Linux l
 
 ## التثبيت
 
-أمر واحد:
+أمر واحد (بينزل النافذة `qareeb-gui` والأداة `qareeb`، ويضيف قريب في قائمة التطبيقات):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/praain/qareeb/main/linux/install.sh | sh
 ```
 
-بينزل الملف في `~/.local/bin/qareeb`. لو المسار ده مش على الـPATH:
+للحذف:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/praain/qareeb/main/linux/uninstall.sh | sh
+```
+
+أو بسرعة: `rm -f ~/.local/bin/qareeb ~/.local/bin/qareeb-gui ~/.local/share/applications/qareeb.desktop`
+
+بينزل الملفات في `~/.local/bin`. لو المسار ده مش على الـPATH:
 
 ```bash
 echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.bashrc && source ~/.bashrc
@@ -123,6 +152,7 @@ qareeb get photo.jpg --to هاتف_سارة --login 1234
 ```bash
 python3 linux/tests/interop_test.py     # 22 فحص ضد "هاتف" مكتوب من كود Kotlin
 python3 linux/tests/two_instances.py    # 20 فحص بين نسختين على نفس الجهاز
+python3 linux/tests/gui_test.py         # 21 فحص للنافذة: اكتشاف، رسالة، ملف، إدارة، فصل، سحب ملفات
 ```
 
 الأول بيشغّل العميل كعملية مستقلة ويتكلم معاه من "هاتف" مكتوب من كود Kotlin مباشرة، ويتأكد من
@@ -131,3 +161,7 @@ python3 linux/tests/two_instances.py    # 20 فحص بين نسختين على �
 
 التاني بيتثبت بسكربت التثبيت في HOME نضيف، ويشغّل نسختين مع بعض: كل واحدة لازم تلاقي التانية،
 يتبادلوا رسايل وملفات في الاتجاهين، وسيرفر FTP على 2221 يشتغل مع curl ومع أوامر put/get/ls.
+
+التالت بيشغّل النافذة مع عميل تاني بيلعب دور الموبايل، وبيتحقق من كل زرار فيها من نفس الـAPI
+اللي الواجهة بتستخدمه (اكتشاف، رسالة، ملف، سحب ملفات من الموبايل، فصل، سجل)، وبياخد سكرين شوت
+للنافذة بـChrome في وضع headless.

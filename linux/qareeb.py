@@ -471,6 +471,16 @@ class Client:
         self.lock = threading.Lock()
         self.current = None
         self.running = True
+        self.listener = None
+
+    def notify(self, event):
+        """Hand an event to whoever is watching (the desktop window, the console)."""
+        listener = self.listener
+        if listener is not None:
+            try:
+                listener(event)
+            except Exception:
+                pass
 
     # -- server ------------------------------------------------------------
 
@@ -505,6 +515,7 @@ class Client:
         self.register(conn)
         if not self.quiet:
             say("%s connected from %s" % (conn.peer_name, addr[0]))
+        self.notify({"kind": "connected", "peer": conn.peer_id, "name": conn.peer_name})
         self._read_loop(conn)
 
     # -- sessions ----------------------------------------------------------
@@ -523,6 +534,7 @@ class Client:
         conn = Conn(sock, peer["host"], peer["port"])
         handshake(conn, self.my_id, self.my_name, self.port, expect_id=peer.get("id") or None)
         self.register(conn)
+        self.notify({"kind": "connected", "peer": conn.peer_id, "name": conn.peer_name})
         if not self.quiet:
             say("connected to %s (%s:%d)" % (conn.peer_name, peer["host"], peer["port"]))
         threading.Thread(target=self._read_loop, args=(conn,), daemon=True).start()
@@ -563,6 +575,8 @@ class Client:
                         body = {}
                     text = str(body.get("text") or "")
                     say("[%s] %s" % (conn.peer_name, text))
+                    self.notify({"kind": "text", "peer": conn.peer_id, "name": conn.peer_name,
+                                 "text": text, "ts": int(body.get("ts") or time.time() * 1000)})
                 elif ftype == FILE_START:
                     try:
                         meta = json.loads(payload.decode("utf-8", "replace") or "{}")
@@ -585,6 +599,8 @@ class Client:
                             self.recv_dir, "%d-%s" % (int(time.time()), safe_name(incoming_name)))
                         handle = open(incoming_path, "wb")
                         say("%s is sending %s (%s)" % (conn.peer_name, incoming_name, human(incoming_size)))
+                        self.notify({"kind": "file-start", "peer": conn.peer_id, "name": incoming_name,
+                                     "size": incoming_size})
                 elif ftype == FILE_CHUNK:
                     if handle is not None:
                         handle.write(payload)
@@ -594,6 +610,8 @@ class Client:
                         handle.close()
                         handle = None
                         say("saved %s from %s -> %s" % (incoming_name, conn.peer_name, incoming_path))
+                        self.notify({"kind": "file", "peer": conn.peer_id, "name": incoming_name,
+                                     "path": incoming_path, "size": received})
                     if rejecting:
                         rejecting = False
                 elif ftype == FILE_REJECT:
@@ -624,6 +642,7 @@ class Client:
                 if self.conns.get(conn.peer_id) is conn:
                     del self.conns[conn.peer_id]
             conn.close()
+            self.notify({"kind": "disconnected", "peer": conn.peer_id, "name": conn.peer_name})
             if not self.quiet:
                 say("%s disconnected" % conn.peer_name)
 
