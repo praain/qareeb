@@ -37,6 +37,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -146,7 +147,8 @@ fun ChatScreen(
             )
         },
         bottomBar = {
-            Surface(color = Color.White.copy(alpha = 0.07f)) {
+            // No bar behind the input: the field floats on the starfield itself.
+            Surface(color = Color.Transparent) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -167,6 +169,15 @@ fun ChatScreen(
                         placeholder = { Text(stringResource(R.string.chat_input_hint)) },
                         shape = RoundedCornerShape(24.dp),
                         maxLines = 4,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = Color.White.copy(alpha = 0.07f),
+                            unfocusedContainerColor = Color.White.copy(alpha = 0.07f),
+                            unfocusedBorderColor = Color.White.copy(alpha = 0.10f),
+                            focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
+                            focusedTextColor = Color.White,
+                            unfocusedTextColor = Color.White,
+                            cursorColor = MaterialTheme.colorScheme.primary
+                        ),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                         keyboardActions = KeyboardActions(onSend = {
                             if (draft.isNotBlank()) {
