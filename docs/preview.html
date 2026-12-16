@@ -95,6 +95,15 @@
   .send{width:44px;height:44px;border-radius:50%;background:var(--primary);display:flex;align-items:center;justify-content:center;flex:0 0 44px}
   .send svg{width:20px;height:20px;fill:#fff;transform:scaleX(-1)}
   footer{max-width:1320px;margin:18px auto 0;text-align:center;font-size:12.5px;color:#4A4F4D;line-height:1.9}
+
+  .dark-frame{--bg:#0F1513;--surface:#151C1A;--primary:#8FC2FF;--primary-container:#0B3A6B;
+    --on-primary-container:#D3E4FF;--on-surface:#E1E3E0;--on-surface-variant:#BFC9C5;
+    --surface-variant:#3F4946;--outline:#899390;--online:#4ED18C}
+  .dark-frame .btn{color:#00140F}
+  .space-frame{--bg:#060A14;--surface:#0D1526;--primary:#CDB6FF;--primary-container:#3B2168;
+    --on-primary-container:#EADCFF;--on-surface:#E4EAF6;--on-surface-variant:#AEBBD1;
+    --surface-variant:#1A2438;--outline:#2C3A54;--online:#4ED18C}
+  .space-frame .btn{color:#16003A}
 </style>
 </head>
 <body>
@@ -215,6 +224,71 @@
     <div class="caption">٣ · المحادثة</div>
   </div>
 
+</div>
+
+
+<div class="row" style="margin-top:26px">
+  <div class="frame-wrap">
+    <div class="phone dark-frame">
+      <div class="statusbar"><span>٩:٤١</span><span>واي فاي • ٨٦٪</span></div>
+      <div class="appbar">
+        <div class="titles"><div class="t1">الأجهزة القريبة</div><div class="t2">إبراهيم</div></div>
+        <div class="icons">
+          <div class="mini-avatar"><svg viewBox="0 0 24 24"><path d="M12,12a4,4 0 1,0 -4,-4a4,4 0 0 0 4,4zM12,14c-4.4,0 -8,2.2 -8,5v1h16v-1c0,-2.8 -3.6,-5 -8,-5z"/></svg></div>
+          <svg class="icon" viewBox="0 0 24 24"><path d="M12,2a10,10 0 1,0 0,20a10,10 0 0 0 0,-20zM13,17h-2v-6h2v6zM13,9h-2V7h2v2z"/></svg>
+          <svg class="icon" viewBox="0 0 24 24"><path d="M19.1,12.9a7.1,7.1 0 0 0 0,-1.8l2,-1.6 -2,-3.4 -2.4,1a7,7 0 0 0 -1.5,-0.9L14.8,3h-4l-0.4,2.6a7,7 0 0 0 -1.5,0.9l-2.4,-1 -2,3.4 2,1.6a7.1,7.1 0 0 0 0,1.8l-2,1.6 2,3.4 2.4,-1a7,7 0 0 0 1.5,0.9L10.8,21h4l0.4,-2.6a7,7 0 0 0 1.5,-0.9l2.4,1 2,-3.4zM12.8,15a3,3 0 1,1 0,-6a3,3 0 0 1 0,6z"/></svg>
+        </div>
+      </div>
+      <div class="list">
+        <div class="card">
+          <div class="ico"><svg viewBox="0 0 24 24"><path d="M17,1H7A2,2 0 0 0 5,3v18a2,2 0 0 0 2,2h10a2,2 0 0 0 2,-2V3a2,2 0 0 0 -2,-2zM12,22a1,1 0 1,1 0,-2a1,1 0 0 1 0,2zM17,19H7V4h10z"/></svg></div>
+          <div class="who"><div class="name">هاتف سارة</div><div class="id">QRB-4F2A9C71</div><div class="ip">192.168.1.24</div></div>
+          <div class="state"><div class="online"><span class="dot"></span>متصل</div><div class="chip">نفس الشبكة</div></div>
+        </div>
+        <div class="card">
+          <div class="ico"><svg viewBox="0 0 24 24"><path d="M17,1H7A2,2 0 0 0 5,3v18a2,2 0 0 0 2,2h10a2,2 0 0 0 2,-2V3a2,2 0 0 0 -2,-2zM12,22a1,1 0 1,1 0,-2a1,1 0 0 1 0,2zM17,19H7V4h10z"/></svg></div>
+          <div class="who"><div class="name">جهاز المكتب</div><div class="id">QRB-9B1E33D0</div><div class="ip">192.168.1.31</div></div>
+          <div class="state"><div class="online"><span class="dot off"></span>غير متاح</div><div class="chip">نفس الشبكة</div></div>
+        </div>
+      </div>
+      <div class="bottombar">
+        <div class="scan"><span class="spinner"></span>جارٍ البحث عن أجهزة على نفس الشبكة…</div>
+        <div class="btn" style="margin-top:0;height:50px;border-radius:14px">تحديث البحث</div>
+      </div>
+    </div>
+    <div class="caption">٤ · المظهر الداكن باللون الأزرق</div>
+  </div>
+
+  <div class="frame-wrap">
+    <div class="phone space-frame">
+      <div class="statusbar"><span>٩:٤١</span><span>واي فاي • ٨٦٪</span></div>
+      <div class="appbar">
+        <div class="titles"><div class="t1">الأجهزة القريبة</div><div class="t2">إبراهيم</div></div>
+        <div class="icons">
+          <div class="mini-avatar"><svg viewBox="0 0 24 24"><path d="M12,12a4,4 0 1,0 -4,-4a4,4 0 0 0 4,4zM12,14c-4.4,0 -8,2.2 -8,5v1h16v-1c0,-2.8 -3.6,-5 -8,-5z"/></svg></div>
+          <svg class="icon" viewBox="0 0 24 24"><path d="M12,2a10,10 0 1,0 0,20a10,10 0 0 0 0,-20zM13,17h-2v-6h2v6zM13,9h-2V7h2v2z"/></svg>
+          <svg class="icon" viewBox="0 0 24 24"><path d="M19.1,12.9a7.1,7.1 0 0 0 0,-1.8l2,-1.6 -2,-3.4 -2.4,1a7,7 0 0 0 -1.5,-0.9L14.8,3h-4l-0.4,2.6a7,7 0 0 0 -1.5,0.9l-2.4,-1 -2,3.4 2,1.6a7.1,7.1 0 0 0 0,1.8l-2,1.6 2,3.4 2.4,-1a7,7 0 0 0 1.5,0.9L10.8,21h4l0.4,-2.6a7,7 0 0 0 1.5,-0.9l2.4,1 2,-3.4zM12.8,15a3,3 0 1,1 0,-6a3,3 0 0 1 0,6z"/></svg>
+        </div>
+      </div>
+      <div class="list">
+        <div class="card">
+          <div class="ico"><svg viewBox="0 0 24 24"><path d="M17,1H7A2,2 0 0 0 5,3v18a2,2 0 0 0 2,2h10a2,2 0 0 0 2,-2V3a2,2 0 0 0 -2,-2zM12,22a1,1 0 1,1 0,-2a1,1 0 0 1 0,2zM17,19H7V4h10z"/></svg></div>
+          <div class="who"><div class="name">هاتف سارة</div><div class="id">QRB-4F2A9C71</div><div class="ip">192.168.1.24</div></div>
+          <div class="state"><div class="online"><span class="dot"></span>متصل</div><div class="chip">نفس الشبكة</div></div>
+        </div>
+        <div class="card">
+          <div class="ico"><svg viewBox="0 0 24 24"><path d="M17,1H7A2,2 0 0 0 5,3v18a2,2 0 0 0 2,2h10a2,2 0 0 0 2,-2V3a2,2 0 0 0 -2,-2zM12,22a1,1 0 1,1 0,-2a1,1 0 0 1 0,2zM17,19H7V4h10z"/></svg></div>
+          <div class="who"><div class="name">جهاز المكتب</div><div class="id">QRB-9B1E33D0</div><div class="ip">192.168.1.31</div></div>
+          <div class="state"><div class="online"><span class="dot off"></span>غير متاح</div><div class="chip">نفس الشبكة</div></div>
+        </div>
+      </div>
+      <div class="bottombar">
+        <div class="scan"><span class="spinner"></span>جارٍ البحث عن أجهزة على نفس الشبكة…</div>
+        <div class="btn" style="margin-top:0;height:50px;border-radius:14px">تحديث البحث</div>
+      </div>
+    </div>
+    <div class="caption">٥ · المظهر الفضائي باللون البنفسجي</div>
+  </div>
 </div>
 
 <footer>
