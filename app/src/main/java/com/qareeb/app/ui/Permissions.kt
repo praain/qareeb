@@ -36,17 +36,20 @@ import androidx.core.content.ContextCompat
 import com.qareeb.app.R
 
 /**
- * The permissions the app cannot work without: the microphone and camera for calls, notifications
- * for messages. Without all of them the app stays closed.
- *
- * Nothing for photos or files is asked for: the avatar comes from the system photo picker and
- * attachments from the document picker, and both carry their own read grant.
+ * The permissions the app asks for at first launch, and does not open without: the microphone and
+ * camera for calls, notifications for messages, and the photo and file permissions the owner asked
+ * to keep. Contacts are deliberately not requested.
  */
 val REQUIRED_PERMISSIONS: List<String> = buildList {
     add(Manifest.permission.RECORD_AUDIO)
     add(Manifest.permission.CAMERA)
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         add(Manifest.permission.POST_NOTIFICATIONS)
+        add(Manifest.permission.READ_MEDIA_IMAGES)
+        add(Manifest.permission.READ_MEDIA_VIDEO)
+        add(Manifest.permission.READ_MEDIA_AUDIO)
+    } else {
+        add(Manifest.permission.READ_EXTERNAL_STORAGE)
     }
 }
 
