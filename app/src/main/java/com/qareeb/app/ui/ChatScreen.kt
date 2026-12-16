@@ -5,7 +5,9 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -57,6 +59,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -145,102 +148,111 @@ fun ChatScreen(
                     actionIconContentColor = Color.White
                 )
             )
-        },
-        bottomBar = {
-            // No bar behind the input: the field floats on the starfield itself.
-            Surface(color = Color.Transparent) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    IconButton(onClick = { filePicker.launch(arrayOf("*/*")) }) {
-                        Icon(
-                            imageVector = Icons.Rounded.AttachFile,
-                            contentDescription = stringResource(R.string.chat_attach),
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                    OutlinedTextField(
-                        value = draft,
-                        onValueChange = { draft = it },
-                        modifier = Modifier.weight(1f),
-                        placeholder = { Text(stringResource(R.string.chat_input_hint)) },
-                        shape = RoundedCornerShape(24.dp),
-                        maxLines = 4,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = Color.White.copy(alpha = 0.07f),
-                            unfocusedContainerColor = Color.White.copy(alpha = 0.07f),
-                            unfocusedBorderColor = Color.White.copy(alpha = 0.10f),
-                            focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White,
-                            cursorColor = MaterialTheme.colorScheme.primary
-                        ),
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                        keyboardActions = KeyboardActions(onSend = {
-                            if (draft.isNotBlank()) {
-                                onSend(draft)
-                                draft = ""
-                            }
-                        })
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    FilledIconButton(
-                        onClick = {
-                            if (draft.isNotBlank()) {
-                                onSend(draft)
-                                draft = ""
-                            }
-                        },
-                        enabled = draft.isNotBlank()
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.Send,
-                            contentDescription = stringResource(R.string.chat_send)
-                        )
-                    }
-                }
-            }
         }
     ) { innerPadding ->
-        if (messages.isEmpty()) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
-                    .padding(horizontal = 32.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                Text(
-                    text = stringResource(R.string.chat_empty),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = Color.White.copy(alpha = 0.6f)
-                )
-            }
-        } else {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                items(items = messages, key = { it.id }) { item ->
-                    MessageRow(
-                        item = item,
-                        onOpen = { tapped ->
-                            val path = tapped.filePath ?: return@MessageRow
-                            openFile(context, path, tapped.mime)
-                        },
-                        onAccept = { id -> peerId?.let { onAcceptFile(it, id) } },
-                        onDecline = { id -> peerId?.let { onDeclineFile(it, id) } }
+        // One clean panel holds the thread and the composer, so no star ever moves behind a
+        // message. The sky stays visible above the panel and in the margins around it.
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .padding(start = 12.dp, end = 12.dp, bottom = 10.dp)
+                .clip(RoundedCornerShape(26.dp))
+                .background(MaterialTheme.colorScheme.background)
+        ) {
+            if (messages.isEmpty()) {
+                Box(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = stringResource(R.string.chat_empty),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(horizontal = 32.dp)
                     )
                 }
+            } else {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(items = messages, key = { it.id }) { item ->
+                        MessageRow(
+                            item = item,
+                            onOpen = { tapped ->
+                                val path = tapped.filePath ?: return@MessageRow
+                                openFile(context, path, tapped.mime)
+                            },
+                            onAccept = { id -> peerId?.let { onAcceptFile(it, id) } },
+                            onDecline = { id -> peerId?.let { onDeclineFile(it, id) } }
+                        )
+                    }
+                }
             }
+            ComposerRow(
+                draft = draft,
+                onDraftChange = { draft = it },
+                onAttach = { filePicker.launch(arrayOf("*/*")) },
+                onSend = {
+                    if (draft.isNotBlank()) {
+                        onSend(draft)
+                        draft = ""
+                    }
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun ComposerRow(
+    draft: String,
+    onDraftChange: (String) -> Unit,
+    onAttach: () -> Unit,
+    onSend: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        IconButton(onClick = onAttach) {
+            Icon(
+                imageVector = Icons.Rounded.AttachFile,
+                contentDescription = stringResource(R.string.chat_attach),
+                tint = MaterialTheme.colorScheme.primary
+            )
+        }
+        OutlinedTextField(
+            value = draft,
+            onValueChange = onDraftChange,
+            modifier = Modifier.weight(1f),
+            placeholder = { Text(stringResource(R.string.chat_input_hint)) },
+            shape = RoundedCornerShape(24.dp),
+            maxLines = 4,
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedContainerColor = Color.White.copy(alpha = 0.07f),
+                unfocusedContainerColor = Color.White.copy(alpha = 0.07f),
+                unfocusedBorderColor = Color.White.copy(alpha = 0.10f),
+                focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
+                focusedTextColor = MaterialTheme.colorScheme.onSurface,
+                unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+                cursorColor = MaterialTheme.colorScheme.primary
+            ),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+            keyboardActions = KeyboardActions(onSend = { onSend() })
+        )
+        Spacer(modifier = Modifier.width(6.dp))
+        FilledIconButton(onClick = onSend, enabled = draft.isNotBlank()) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.Send,
+                contentDescription = stringResource(R.string.chat_send)
+            )
         }
     }
 }

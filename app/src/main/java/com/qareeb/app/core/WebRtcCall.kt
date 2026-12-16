@@ -16,7 +16,6 @@ import org.webrtc.DefaultVideoEncoderFactory
 import org.webrtc.EglBase
 import org.webrtc.IceCandidate
 import org.webrtc.IceCandidateErrorEvent
-import org.webrtc.IceServer
 import org.webrtc.MediaConstraints
 import org.webrtc.MediaStream
 import org.webrtc.PeerConnection
@@ -137,7 +136,7 @@ class WebRtcCall(
     }
 
     private fun configuration(): PeerConnection.RTCConfiguration =
-        PeerConnection.RTCConfiguration(emptyList<IceServer>()).apply {
+        PeerConnection.RTCConfiguration(emptyList<PeerConnection.IceServer>()).apply {
             sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
             bundlePolicy = PeerConnection.BundlePolicy.MAXBUNDLE
             rtcpMuxPolicy = PeerConnection.RtcpMuxPolicy.REQUIRE
@@ -422,7 +421,6 @@ class WebRtcCall(
 
         override fun onIceCandidateError(event: IceCandidateErrorEvent?) = Unit
         override fun onIceCandidatesRemoved(candidates: Array<out IceCandidate>?) = Unit
-        override fun onSelectedCandidatePairChanged(event: CandidatePairChangeEvent?) = Unit
         override fun onAddStream(stream: MediaStream?) = Unit
         override fun onRemoveStream(stream: MediaStream?) = Unit
         override fun onDataChannel(channel: DataChannel?) = Unit

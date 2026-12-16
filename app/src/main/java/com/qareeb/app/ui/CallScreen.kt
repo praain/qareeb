@@ -190,7 +190,7 @@ fun CallScreen(
                             CallButton(
                                 icon = if (call.videoEnabled) Icons.Rounded.Videocam else Icons.Rounded.VideocamOff,
                                 label = stringResource(R.string.call_video_toggle),
-                                background = glassButton(),
+                                background = Color.White.copy(alpha = 0.12f),
                                 tint = Color.White,
                                 onClick = onToggleVideo
                             )
@@ -198,7 +198,7 @@ fun CallScreen(
                                 CallButton(
                                     icon = Icons.Rounded.Cameraswitch,
                                     label = stringResource(R.string.call_camera_flip),
-                                    background = glassButton(),
+                                    background = Color.White.copy(alpha = 0.12f),
                                     tint = Color.White,
                                     onClick = onSwitchCamera
                                 )
@@ -232,7 +232,7 @@ private fun VideoView(rtc: WebRtcCall, local: Boolean, modifier: Modifier) {
             SurfaceViewRenderer(context).apply {
                 init(rtc.eglContext, null)
                 setEnableHardwareScaler(true)
-                setScalingType(RendererCommon.ScalingType.SCALING_TYPE_ASPECT_FILL)
+                setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FILL)
                 setMirror(local)
                 if (local) rtc.attachLocalRenderer(this) else rtc.attachRemoteRenderer(this)
             }
