@@ -448,9 +448,10 @@ def fail(line):
 def set_prompt(text, active=True):
     with PRINT_LOCK:
         PROMPT["text"] = text
-        PROMPT["active"] = active
-        sys.stdout.write(clear_line() + text)
-        sys.stdout.flush()
+        PROMPT["active"] = active and sys.stdout.isatty()
+        if PROMPT["active"]:
+            sys.stdout.write(clear_line() + text)
+            sys.stdout.flush()
 
 
 # --------------------------------------------------------------------- client
@@ -759,6 +760,10 @@ class FtpSession:
                     continue
                 word, _, argument = command.partition(" ")
                 word = word.upper()
+                if (self.server.user and not self.logged_in
+                        and word not in ("USER", "PASS", "QUIT", "FEAT", "SYST", "NOOP", "OPTS")):
+                    self.reply("530 log in first")
+                    continue
                 handler = getattr(self, "do_" + word, None)
                 if handler is None:
                     self.reply("502 %s is not supported here" % word)
@@ -799,11 +804,11 @@ class FtpSession:
                     parts.pop()
                 continue
             parts.append(piece)
-        real = os.path.join(self.server.root, *parts)
-        root = self.server.root.rstrip(os.sep) + os.sep
-        if os.path.abspath(real) != self.server.root and not os.path.abspath(real).startswith(root):
+        real = os.path.realpath(os.path.join(self.server.root, *parts))
+        root = os.path.realpath(self.server.root).rstrip(os.sep) + os.sep
+        if real != root.rstrip(os.sep) and not real.startswith(root):
             raise PermissionError("outside the shared folder")
-        return os.path.abspath(real)
+        return real
 
     def _data_socket(self):
         if self.passive is not None:
@@ -824,6 +829,8 @@ class FtpSession:
         raise ConnectionError("no data connection: use PASV first")
 
     def _send_listing(self, argument, names_only):
+        words = [word for word in argument.split() if not word.startswith("-")]
+        argument = " ".join(words)
         target = self._path(argument)
         lines = []
         if os.path.isdir(target):
@@ -1149,33 +1156,66 @@ class FtpSession:
         return "quit"
 
 
-def ftp_upload(host, path, remote_name=None, port=FTP_PORT, timeout=30):
-    """Send one file to a Qareeb FTP server (the phone's, usually)."""
-    with ftplib.FTP() as client:
-        client.connect(host, port, timeout=timeout)
+def ftp_client():
+    """UTF-8 names for Arabic file names, on every Python we support."""
+    try:
+        return ftplib.FTP(encoding="utf-8")
+    except TypeError:
+        return ftplib.FTP()
+
+
+def parse_login(value):
+    """--login qareeb:1234, or just the PIN: the phone's FTP user is always qareeb."""
+    if not value:
+        return None, None
+    if ":" in value:
+        user, _, password = value.partition(":")
+        return user, password
+    return "qareeb", value
+
+
+def ftp_login(client, user=None, password=None):
+    if user:
+        client.login(user, password or "")
+    else:
         client.login()
+
+
+def ftp_upload(host, path, remote_name=None, port=FTP_PORT, timeout=30, user=None, password=None):
+    """Send one file to a Qareeb FTP server (the phone's, usually)."""
+    with ftp_client() as client:
+        client.connect(host, port, timeout=timeout)
+        ftp_login(client, user, password)
         with open(path, "rb") as handle:
             client.storbinary("STOR " + (remote_name or os.path.basename(path)), handle)
         return os.path.getsize(path)
 
 
-def ftp_download(host, remote_path, target_dir, port=FTP_PORT, timeout=30):
+def ftp_download(host, remote_path, target_dir, port=FTP_PORT, timeout=30, user=None, password=None):
     """Fetch one file from a Qareeb FTP server."""
     os.makedirs(target_dir, exist_ok=True)
     local = os.path.join(target_dir, os.path.basename(remote_path.rstrip("/")) or "download")
-    with ftplib.FTP() as client:
+    with ftp_client() as client:
         client.connect(host, port, timeout=timeout)
-        client.login()
+        ftp_login(client, user, password)
         with open(local, "wb") as handle:
             client.retrbinary("RETR " + remote_path, handle.write)
     return local
 
 
-def ftp_list(host, port=FTP_PORT, timeout=10):
-    with ftplib.FTP() as client:
+def ftp_list(host, port=FTP_PORT, timeout=10, user=None, password=None):
+    with ftp_client() as client:
         client.connect(host, port, timeout=timeout)
-        client.login()
+        ftp_login(client, user, password)
         return client.nlst()
+
+
+def ftp_hint(exc):
+    """Say what to do when the phone wants its PIN."""
+    text = str(exc)
+    if text.startswith("530") or "530" in text:
+        return "%s  -- the phone's FTP wants its login: add --login qareeb:<PIN from the phone's settings>" % text
+    return text
 
 
 def ftp_open(host, port=FTP_PORT, timeout=3):
@@ -1253,14 +1293,15 @@ def cmd_send(args):
         if path and via in ("auto", "ftp"):
             if ftp_open(peer["host"], args.ftp_port):
                 try:
-                    size = ftp_upload(peer["host"], path, port=args.ftp_port)
+                    user, password = parse_login(args.login)
+                    size = ftp_upload(peer["host"], path, port=args.ftp_port, user=user, password=password)
                     say("sent %s (%s) to %s over FTP" % (os.path.basename(path), human(size), peer["name"]))
                     sent_file = True
                 except ftplib.all_errors as exc:
                     if via == "ftp":
-                        fail("FTP failed: %s" % exc)
+                        fail("FTP failed: %s" % ftp_hint(exc))
                         return 1
-                    warn("FTP did not work (%s); using the Qareeb link instead" % exc)
+                    warn("FTP did not work (%s); using the Qareeb link instead" % ftp_hint(exc))
             elif via == "ftp":
                 fail("nothing answers FTP on %s:%d" % (peer["host"], args.ftp_port))
                 return 1
@@ -1313,11 +1354,12 @@ def cmd_put(args):
     discovery.start()
     try:
         peer = resolve_peer(discovery, args.to, args.timeout)
-        size = ftp_upload(peer["host"], path, args.name, port=args.ftp_port)
+        user, password = parse_login(args.login)
+        size = ftp_upload(peer["host"], path, args.name, port=args.ftp_port, user=user, password=password)
         say("sent %s (%s) to %s over FTP" % (os.path.basename(path), human(size), peer["name"]))
         return 0
     except ftplib.all_errors as exc:
-        fail("FTP to %s:%d failed: %s" % (peer["host"], args.ftp_port, exc))
+        fail("FTP to %s:%d failed: %s" % (peer["host"], args.ftp_port, ftp_hint(exc)))
         return 1
     finally:
         discovery.stop()
@@ -1330,11 +1372,13 @@ def cmd_get(args):
     discovery.start()
     try:
         peer = resolve_peer(discovery, args.to, args.timeout)
-        local = ftp_download(peer["host"], args.path, target_dir, port=args.ftp_port)
+        user, password = parse_login(args.login)
+        local = ftp_download(peer["host"], args.path, target_dir, port=args.ftp_port,
+                             user=user, password=password)
         say("saved %s (%s) from %s" % (local, human(os.path.getsize(local)), peer["name"]))
         return 0
     except ftplib.all_errors as exc:
-        fail("FTP from %s:%d failed: %s" % (peer["host"], args.ftp_port, exc))
+        fail("FTP from %s:%d failed: %s" % (peer["host"], args.ftp_port, ftp_hint(exc)))
         return 1
     finally:
         discovery.stop()
@@ -1346,7 +1390,8 @@ def cmd_ls(args):
     discovery.start()
     try:
         peer = resolve_peer(discovery, args.to, args.timeout)
-        names = ftp_list(peer["host"], port=args.ftp_port)
+        user, password = parse_login(args.login)
+        names = ftp_list(peer["host"], port=args.ftp_port, user=user, password=password)
         say("%d file(s) in %s's folder:" % (len(names), peer["name"]))
         for name in names:
             say("  " + name)
@@ -1436,9 +1481,15 @@ def interactive_loop(client, discovery, args):
                 say("/quit             leave")
                 say("anything else is sent as a message")
             elif line in ("/devices", "/d"):
+                if not discovery.snapshot():
+                    say("listening for devices (about 4 seconds)...")
+                    deadline = time.time() + 4.0
+                    while time.time() < deadline and not discovery.snapshot():
+                        time.sleep(0.2)
                 for peer in browse_mdns(2.0):
                     if peer["id"] != client.my_id:
-                        discovery.seen(peer["id"], peer["name"], peer["host"], peer["port"], peer["source"])
+                        discovery.seen(peer["id"], peer["name"], peer["host"], peer["port"],
+                                       peer["source"], ftp=peer.get("ftp", 0))
                 print_peers(discovery.snapshot())
             elif line.startswith("/to "):
                 target = line[4:].strip()
@@ -1500,6 +1551,8 @@ def build_parser():
                         help="bind the discovery socket to another port (0 = any free port)")
     common.add_argument("--ftp-port", type=int, default=FTP_PORT,
                         help="FTP port for file transfers (default: %d)" % FTP_PORT)
+    common.add_argument("--login", default=None,
+                        help="login for the phone's FTP: qareeb:PIN, or just the PIN")
     common.add_argument("--ftp-user", default=None, help="username for the FTP server this client runs")
     common.add_argument("--ftp-password", default=None, help="password for the FTP server this client runs")
     common.add_argument("--no-ftp", action="store_true", help="do not run an FTP server")

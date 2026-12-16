@@ -287,14 +287,22 @@ def test_ftp_server():
     port = free_port()
     proc, lines = start_client(["ftp", "--dir", root, "--ftp-port", str(port)], wait_for="Qareeb FTP serving")
 
+    arabic = os.path.join(root, "تقرير نهائي.txt")
+    open(arabic, "wb").write(b"arabic name\n")
     ftplib_ok = False
     try:
         import ftplib as _ftplib
-        client = _ftplib.FTP()
+        client = _ftplib.FTP(encoding="utf-8")
         client.connect("127.0.0.1", port, timeout=10)
         client.login()
+        listed = []
+        client.retrlines("LIST -a", listed.append)
+        client.storbinary("STOR ملف مرفوع.txt", open(os.path.join(root, "hello.txt"), "rb"))
         names = sorted(client.nlst())
-        ftplib_ok = names == ["big.bin", "hello.txt", "sub"] and client.size("big.bin") == len(blob)
+        ftplib_ok = (sorted(["big.bin", "hello.txt", "sub", "تقرير نهائي.txt", "ملف مرفوع.txt"]) == names
+                     and client.size("big.bin") == len(blob)
+                     and any("تقرير نهائي.txt" in line for line in listed)
+                     and os.path.isfile(os.path.join(root, "ملف مرفوع.txt")))
         client.quit()
     except Exception as exc:
         ftplib_ok = False
@@ -359,6 +367,30 @@ def test_ftp_commands():
     check("`qareeb get` downloads from the phone's FTP",
           os.path.isfile(fetched) and open(fetched, "rb").read() == b"from the phone\n",
           get.stdout + get.stderr)
+
+
+def test_ftp_login():
+    """A PIN-protected FTP server refuses strangers and lets the right PIN in."""
+    root = tempfile.mkdtemp()
+    port = free_port()
+    server, lines = start_client(["ftp", "--dir", root, "--ftp-port", str(port),
+                                  "--ftp-user", "qareeb", "--ftp-password", "4321"],
+                                 wait_for="Qareeb FTP serving")
+    local = os.path.join(tempfile.mkdtemp(), "pinned.txt")
+    open(local, "wb").write(b"with the pin\n")
+    target = "127.0.0.1:1"
+    without = subprocess.run([sys.executable, CLIENT, "put", local, "--to", target,
+                              "--ftp-port", str(port), "--beacon-bind", "0"],
+                             capture_output=True, text=True, timeout=30)
+    with_pin = subprocess.run([sys.executable, CLIENT, "put", local, "--to", target,
+                               "--ftp-port", str(port), "--login", "4321", "--beacon-bind", "0"],
+                              capture_output=True, text=True, timeout=30)
+    server.kill()
+    server.wait(timeout=10)
+    check("a PIN-protected FTP refuses a client without the PIN and says how to give it",
+          "530" in without.stdout and "--login" in without.stdout, without.stdout + without.stderr)
+    check("the right PIN uploads", os.path.isfile(os.path.join(root, "pinned.txt")),
+          with_pin.stdout + with_pin.stderr)
 
 
 def test_chat_console():
@@ -432,7 +464,7 @@ if __name__ == "__main__":
     only = sys.argv[1] if len(sys.argv) > 1 else ""
     tests = [test_avahi_parser, test_beacon_sent, test_beacon_received,
              test_receive_text_and_file, test_send_text_and_file, test_file_reject_is_reported,
-             test_chat_console, test_ftp_server, test_ftp_commands]
+             test_chat_console, test_ftp_server, test_ftp_commands, test_ftp_login]
     for test in tests:
         if only and only not in test.__name__:
             continue
