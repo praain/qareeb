@@ -105,7 +105,6 @@ private fun ApplySystemBars(mode: ThemeMode) {
 private fun QareebRoot(viewModel: QareebViewModel, state: UiState) {
     val context = LocalContext.current
     var missing by remember { mutableStateOf(missingPermissions(context)) }
-    var asked by remember { mutableStateOf(false) }
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { missing = missingPermissions(context) }
@@ -119,23 +118,16 @@ private fun QareebRoot(viewModel: QareebViewModel, state: UiState) {
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
+    // Ask the normal way, with the system dialogs, as soon as the app opens.
     LaunchedEffect(Unit) {
         if (missing.isNotEmpty()) {
-            asked = true
             permissionLauncher.launch(REQUIRED_PERMISSIONS.toTypedArray())
         }
     }
 
     // The app does not open until every permission it needs is granted.
     if (missing.isNotEmpty()) {
-        PermissionsScreen(
-            deniedBefore = asked,
-            onRequest = {
-                asked = true
-                permissionLauncher.launch(REQUIRED_PERMISSIONS.toTypedArray())
-            },
-            onOpenSettings = {}
-        )
+        PermissionsScreen()
         return
     }
 

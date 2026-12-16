@@ -9,7 +9,6 @@ import android.os.Build
 import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,7 +28,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -68,17 +66,11 @@ fun openAppSettings(context: Context) {
 /**
  * The gate the app opens on while a permission is still missing.
  *
- * There is no text and no button: the request fires automatically from the caller. Android stops
- * showing the dialog after two refusals, so the lock itself opens this app's settings page, which
- * is the only route left once that happens.
+ * No text, no button, no shortcut: the request fires automatically from the caller, the way any
+ * app asks for permissions. The lock is decoration, not a control.
  */
 @Composable
-fun PermissionsScreen(
-    deniedBefore: Boolean,
-    onRequest: () -> Unit,
-    onOpenSettings: () -> Unit
-) {
-    val context = LocalContext.current
+fun PermissionsScreen() {
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -101,16 +93,12 @@ fun PermissionsScreen(
                         1.dp,
                         MaterialTheme.colorScheme.primary.copy(alpha = 0.55f),
                         CircleShape
-                    )
-                    .clickable {
-                        openAppSettings(context)
-                        onOpenSettings()
-                    },
+                    ),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Lock,
-                    contentDescription = stringResource(R.string.perm_open_settings),
+                    contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(46.dp)
                 )
