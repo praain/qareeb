@@ -115,6 +115,20 @@ lftp -u qareeb,PIN ftp://192.168.1.24:2221
 - **التشفير**: حقل `flags` وحدود الإطار تسمحان بلفّ كل إطار بمفتاح AEAD دون تغيير بنية البروتوكول.
 - **استكمال النقل**: يكفي نوع إطار جديد يعلن عدد البايتات التي يملكها المستلم.
 
+## عميل لينكس
+
+في مجلد `linux/` عميل سطر أوامر بنفس بروتوكول التطبيق، يشتغل على باروت أو أي دبيان بـ`python3`
+بس (من غير pip ولا بناء)، فتقدر تجرب من اللابتوب مع الموبايل على نفس الشبكة: اكتشاف الأجهزة،
+رسايل، وملفات، وسيرفر FTP على البورت 2221.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/praain/qareeb/main/linux/install.sh | sh
+qareeb devices
+qareeb chat
+```
+
+التفاصيل في [linux/README.md](linux/README.md).
+
 ## البنية
 
 ```
@@ -124,6 +138,8 @@ app/src/main/java/com/qareeb/app/
   core/Lan.kt         خادم TCP، جلسات، نقل ملفات
   data/Profile.kt     الملف الشخصي ومعرّف الجهاز
   ui/                 شاشات Compose
+linux/qareeb.py       عميل لينكس (سطر أوامر، Python قياسي فقط)
+linux/tests/          اختبار توافق للبروتوكول وسيرفر FTP
 ```
 
 ## الترخيص
