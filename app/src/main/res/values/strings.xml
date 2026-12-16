@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">قريب</string>
+    <string name="app_name">QareeB</string>
     <string name="onboarding_subtitle">رسائل وملفات بين الهواتف على نفس شبكة الواي فاي، بدون إنترنت وبدون بيانات.</string>
     <string name="onboarding_name_label">اسمك</string>
     <string name="onboarding_name_hint">اكتب اسمك</string>
@@ -13,8 +13,8 @@
     <string name="onboarding_crop_loading">جارٍ تحميل الصورة…</string>
     <string name="onboarding_crop_done">تم</string>
     <string name="photo_sheet_title">صورة شخصية</string>
-    <string name="photo_from_gallery">اختيار من المعرض</string>
-    <string name="photo_take">تصوير صورة</string>
+    <string name="photo_from_gallery">المعرض</string>
+    <string name="photo_take">الكاميرا</string>
     <string name="photo_ready_made">الأفاتار</string>
     <string name="onboarding_name_required">الاسم مطلوب</string>
     <string name="devices_title">الأجهزة القريبة</string>

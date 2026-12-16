@@ -7,6 +7,7 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -49,7 +50,6 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -58,16 +58,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
@@ -83,6 +85,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.math.max
+import kotlin.math.min
 
 private val BUILT_IN_AVATARS = listOf(
     R.drawable.avatar_1, R.drawable.avatar_2, R.drawable.avatar_3,
@@ -99,7 +102,10 @@ fun OnboardingScreen(onDone: (String, Uri?, Bitmap?) -> Unit) {
     var photo by remember { mutableStateOf<Uri?>(null) }
     var cropped by remember { mutableStateOf<Bitmap?>(null) }
     var chosenAvatar by remember { mutableStateOf<Int?>(null) }
-    var editing by remember { mutableStateOf<Uri?>(null) }
+    // The photo is decoded before the crop screen opens, so it is already there when the screen
+    // appears instead of showing a loading line and waiting for a tap.
+    var editing by remember { mutableStateOf<Bitmap?>(null) }
+    var editingUri by remember { mutableStateOf<Uri?>(null) }
     var showSheet by remember { mutableStateOf(false) }
     var showAvatars by remember { mutableStateOf(false) }
     var cameraTarget by remember { mutableStateOf<Uri?>(null) }
@@ -108,12 +114,28 @@ fun OnboardingScreen(onDone: (String, Uri?, Bitmap?) -> Unit) {
     val nameRequester = remember { BringIntoViewRequester() }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { picked ->
-        if (picked != null) editing = picked
+        if (picked != null) {
+            scope.launch {
+                val loaded = withContext(Dispatchers.IO) { loadScaledBitmap(context, picked, 1600) }
+                if (loaded != null) {
+                    editingUri = picked
+                    editing = loaded
+                }
+            }
+        }
     }
 
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { taken ->
         val target = cameraTarget
-        if (taken && target != null) editing = target
+        if (taken && target != null) {
+            scope.launch {
+                val loaded = withContext(Dispatchers.IO) { loadScaledBitmap(context, target, 1600) }
+                if (loaded != null) {
+                    editingUri = target
+                    editing = loaded
+                }
+            }
+        }
     }
 
     fun takePhoto() {
@@ -128,16 +150,20 @@ fun OnboardingScreen(onDone: (String, Uri?, Bitmap?) -> Unit) {
         }
     }
 
-    val editingUri = editing
-    if (editingUri != null) {
+    val cropping = editing
+    if (cropping != null) {
         PhotoCropScreen(
-            uri = editingUri,
-            onCancel = { editing = null },
+            bitmap = cropping,
+            onCancel = {
+                editing = null
+                editingUri = null
+            },
             onDone = { result ->
                 cropped = result
                 chosenAvatar = null
                 photo = editingUri
                 editing = null
+                editingUri = null
             }
         )
         return
@@ -407,124 +433,157 @@ private fun PhotoPickerCircle(photo: Uri?, cropped: Bitmap?, avatarRes: Int?, on
 }
 
 /**
- * Crop and zoom the picked photo inside a square, then hand back a 512px square bitmap.
+ * Crop and zoom the photo inside a square, the way a gallery does it.
  *
- * The picture is drawn at its full covered size and the frame clips it, so moving or zooming can
- * never uncover an empty edge: the frame always stays inside the image.
+ * The photo covers the whole screen and the square sits on top of it, so the picture can never
+ * leave a gap inside the box: the transform is clamped to keep the image over the screen, and the
+ * box is always inside the screen. The box carries the rule-of-thirds grid and L brackets in the
+ * app's accent colour, and everything outside it is dimmed.
  */
 @Composable
-private fun PhotoCropScreen(uri: Uri, onCancel: () -> Unit, onDone: (Bitmap) -> Unit) {
-    val context = LocalContext.current
-    val density = LocalDensity.current
-    val source by produceState<Bitmap?>(initialValue = null, key1 = uri) {
-        value = withContext(Dispatchers.IO) { loadScaledBitmap(context, uri, 1600) }
-    }
-
+private fun PhotoCropScreen(bitmap: Bitmap, onCancel: () -> Unit, onDone: (Bitmap) -> Unit) {
+    val accent = MaterialTheme.colorScheme.primary
     var zoom by remember { mutableStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
-    var box by remember { mutableStateOf(IntSize.Zero) }
+    var canvas by remember { mutableStateOf(IntSize.Zero) }
 
-    Surface(modifier = Modifier.fillMaxSize(), color = Color.Black) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 20.dp, vertical = 20.dp)
-        ) {
-            Text(
-                text = stringResource(R.string.onboarding_crop_title),
-                fontSize = 20.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = Color.White
-            )
-
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .onSizeChanged { box = it },
-                contentAlignment = Alignment.Center
-            ) {
-                val bitmap = source
-                if (bitmap == null) {
-                    Text(
-                        text = stringResource(R.string.onboarding_crop_loading),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Color.White.copy(alpha = 0.6f)
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .onSizeChanged { canvas = it }
+            .pointerInput(bitmap, canvas) {
+                if (canvas.width == 0 || canvas.height == 0) return@pointerInput
+                val width = canvas.width.toFloat()
+                val height = canvas.height.toFloat()
+                val base = max(width / bitmap.width, height / bitmap.height)
+                detectTransformGestures { _, pan, gestureZoom, _ ->
+                    val next = (zoom * gestureZoom).coerceIn(1f, 6f)
+                    val scale = base * next
+                    val maxX = ((bitmap.width * scale - width) / 2f).coerceAtLeast(0f)
+                    val maxY = ((bitmap.height * scale - height) / 2f).coerceAtLeast(0f)
+                    zoom = next
+                    offset = Offset(
+                        (offset.x + pan.x).coerceIn(-maxX, maxX),
+                        (offset.y + pan.y).coerceIn(-maxY, maxY)
                     )
-                } else if (box.width > 0 && box.height > 0) {
-                    val side = minOf(box.width, box.height).toFloat()
-                    val cover = max(side / bitmap.width, side / bitmap.height)
-                    Box(
-                        modifier = Modifier
-                            .size(with(density) { side.toDp() })
-                            .clip(RoundedCornerShape(22.dp))
-                            .background(Color.Black)
-                            .border(
-                                1.dp,
-                                MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
-                                RoundedCornerShape(22.dp)
-                            )
-                            .pointerInput(bitmap, side) {
-                                detectTransformGestures { _, pan, gestureZoom, _ ->
-                                    val next = (zoom * gestureZoom).coerceIn(1f, 6f)
-                                    val maxX = ((bitmap.width * cover * next) - side) / 2f
-                                    val maxY = ((bitmap.height * cover * next) - side) / 2f
-                                    zoom = next
-                                    offset = Offset(
-                                        (offset.x + pan.x).coerceIn(-maxX, maxX),
-                                        (offset.y + pan.y).coerceIn(-maxY, maxY)
-                                    )
-                                }
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Image(
-                            bitmap = bitmap.asImageBitmap(),
-                            contentDescription = null,
-                            modifier = Modifier
-                                .size(
-                                    width = with(density) { (bitmap.width * cover).toDp() },
-                                    height = with(density) { (bitmap.height * cover).toDp() }
-                                )
-                                .graphicsLayer(
-                                    scaleX = zoom,
-                                    scaleY = zoom,
-                                    translationX = offset.x,
-                                    translationY = offset.y
-                                )
-                        )
-                    }
                 }
             }
+    ) {
+        Image(
+            bitmap = bitmap.asImageBitmap(),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer(
+                    scaleX = zoom,
+                    scaleY = zoom,
+                    translationX = offset.x,
+                    translationY = offset.y
+                )
+        )
 
-            Spacer(modifier = Modifier.height(16.dp))
+        val width = canvas.width.toFloat()
+        val height = canvas.height.toFloat()
+        val boxSide = min(width, height) * 0.86f
+        val boxLeft = (width - boxSide) / 2f
+        val boxTop = (height - boxSide) / 2f
+
+        if (boxSide > 0f) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val dim = Color.Black.copy(alpha = 0.55f)
+                drawRect(dim, Offset(0f, 0f), Size(size.width, boxTop))
+                drawRect(
+                    dim,
+                    Offset(0f, boxTop + boxSide),
+                    Size(size.width, size.height - boxTop - boxSide)
+                )
+                drawRect(dim, Offset(0f, boxTop), Size(boxLeft, boxSide))
+                drawRect(
+                    dim,
+                    Offset(boxLeft + boxSide, boxTop),
+                    Size(size.width - boxLeft - boxSide, boxSide)
+                )
+
+                val line = accent.copy(alpha = 0.55f)
+                val thin = 1.dp.toPx()
+                for (i in 1..2) {
+                    val x = boxLeft + boxSide * i / 3f
+                    drawLine(line, Offset(x, boxTop), Offset(x, boxTop + boxSide), thin)
+                    val y = boxTop + boxSide * i / 3f
+                    drawLine(line, Offset(boxLeft, y), Offset(boxLeft + boxSide, y), thin)
+                }
+
+                val arm = boxSide * 0.16f
+                val thick = 3.dp.toPx()
+                listOf(
+                    Triple(Offset(boxLeft, boxTop), 1f, 1f),
+                    Triple(Offset(boxLeft + boxSide, boxTop), -1f, 1f),
+                    Triple(Offset(boxLeft, boxTop + boxSide), 1f, -1f),
+                    Triple(Offset(boxLeft + boxSide, boxTop + boxSide), -1f, -1f)
+                ).forEach { (corner, stepX, stepY) ->
+                    drawLine(
+                        accent,
+                        corner,
+                        Offset(corner.x + arm * stepX, corner.y),
+                        thick,
+                        StrokeCap.Round
+                    )
+                    drawLine(
+                        accent,
+                        corner,
+                        Offset(corner.x, corner.y + arm * stepY),
+                        thick,
+                        StrokeCap.Round
+                    )
+                }
+            }
+        }
+
+        // The title and the buttons sit on the photo behind a light scrim, so the picture stays
+        // edge to edge.
+        Column(modifier = Modifier.fillMaxSize()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(Color.Black.copy(alpha = 0.55f), Color.Transparent)
+                        )
+                    )
+                    .padding(horizontal = 20.dp, vertical = 18.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.onboarding_crop_title),
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White
+                )
+            }
+            Spacer(modifier = Modifier.weight(1f))
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(Color.Transparent, Color.Black.copy(alpha = 0.65f))
+                        )
+                    )
+                    .padding(horizontal = 20.dp, vertical = 18.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 OutlinedButton(
                     onClick = onCancel,
                     modifier = Modifier.weight(1f).height(50.dp)
                 ) {
-                    Text(stringResource(R.string.cancel))
+                    Text(stringResource(R.string.cancel), color = Color.White)
                 }
                 Button(
                     onClick = {
-                        val bitmap = source ?: return@Button
-                        val side = minOf(box.width, box.height).toFloat()
-                        if (side <= 0f) return@Button
-                        val cover = max(side / bitmap.width, side / bitmap.height)
-                        val scale = cover * zoom
-                        val cropSize = (side / scale).coerceAtMost(
-                            minOf(bitmap.width, bitmap.height).toFloat()
-                        ).coerceAtLeast(1f)
-                        val left = (bitmap.width / 2f - cropSize / 2f - offset.x / scale)
-                            .coerceIn(0f, (bitmap.width - cropSize).coerceAtLeast(0f))
-                        val top = (bitmap.height / 2f - cropSize / 2f - offset.y / scale)
-                            .coerceIn(0f, (bitmap.height - cropSize).coerceAtLeast(0f))
-                        val sizePx = cropSize.toInt().coerceAtLeast(1)
-                        val square = Bitmap.createBitmap(bitmap, left.toInt(), top.toInt(), sizePx, sizePx)
-                        onDone(Bitmap.createScaledBitmap(square, 512, 512, true))
+                        if (boxSide > 0f) {
+                            onDone(cropSquare(bitmap, zoom, offset, canvas, boxSide))
+                        }
                     },
                     modifier = Modifier.weight(1f).height(50.dp)
                 ) {
@@ -533,6 +592,25 @@ private fun PhotoCropScreen(uri: Uri, onCancel: () -> Unit, onDone: (Bitmap) -> 
             }
         }
     }
+}
+
+/** Maps the square on screen back to pixels in the photo and returns a 512px square. */
+private fun cropSquare(
+    bitmap: Bitmap,
+    zoom: Float,
+    offset: Offset,
+    canvas: IntSize,
+    boxSide: Float
+): Bitmap {
+    val scale = max(canvas.width / bitmap.width.toFloat(), canvas.height / bitmap.height.toFloat()) * zoom
+    val cropSize = (boxSide / scale).coerceAtLeast(1f)
+    val left = (bitmap.width / 2f - cropSize / 2f - offset.x / scale)
+        .coerceIn(0f, (bitmap.width - cropSize).coerceAtLeast(0f))
+    val top = (bitmap.height / 2f - cropSize / 2f - offset.y / scale)
+        .coerceIn(0f, (bitmap.height - cropSize).coerceAtLeast(0f))
+    val side = cropSize.toInt().coerceAtLeast(1)
+    val square = Bitmap.createBitmap(bitmap, left.toInt(), top.toInt(), side, side)
+    return Bitmap.createScaledBitmap(square, 512, 512, true)
 }
 
 private fun loadScaledBitmap(context: Context, uri: Uri, maxSide: Int): Bitmap? = try {
