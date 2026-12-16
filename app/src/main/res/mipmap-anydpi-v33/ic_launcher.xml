@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- No glass tile behind the glyph: the ring, the wifi arcs and the handset sit on the
-         launcher's own background. -->
-    <background android:drawable="@android:color/transparent" />
+    <!-- The night-sky plate behind the glyph. A launcher always draws a shape behind an adaptive
+         icon, so it is painted in the app's own colour instead of being left black. -->
+    <background android:drawable="@drawable/ic_launcher_bg" />
     <foreground android:drawable="@drawable/ic_launcher_fg" />
     <monochrome android:drawable="@drawable/ic_launcher_mono" />
 </adaptive-icon>

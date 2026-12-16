@@ -5,7 +5,6 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -113,7 +112,7 @@ fun OnboardingScreen(onDone: (String, Uri?, Bitmap?) -> Unit) {
     val scope = rememberCoroutineScope()
     val nameRequester = remember { BringIntoViewRequester() }
 
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { picked ->
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { picked ->
         if (picked != null) {
             scope.launch {
                 val loaded = withContext(Dispatchers.IO) { loadScaledBitmap(context, picked, 1600) }
@@ -259,9 +258,10 @@ fun OnboardingScreen(onDone: (String, Uri?, Bitmap?) -> Unit) {
                     label = stringResource(R.string.photo_from_gallery),
                     onClick = {
                         showSheet = false
-                        picker.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                        )
+                        // GetContent returns the moment one photo is tapped. The newer photo picker
+                        // on this phone keeps a "تم" button even for a single photo, which is the
+                        // extra tap he kept hitting.
+                        picker.launch("image/*")
                     }
                 )
                 SheetOption(
@@ -432,44 +432,66 @@ private fun PhotoPickerCircle(photo: Uri?, cropped: Bitmap?, avatarRes: Int?, on
     }
 }
 
+/** Where the photo sits inside the crop screen: pinch zoom, plus the drag offset in pixels. */
+private data class CropTransform(val zoom: Float = 1f, val offset: Offset = Offset.Zero)
+
 /**
- * Crop and zoom the photo inside a square, the way a gallery does it.
+ * Crop and zoom the photo inside a 4:3 box, the way a gallery does it.
  *
- * The photo covers the whole screen and the square sits on top of it, so the picture can never
- * leave a gap inside the box: the transform is clamped to keep the image over the screen, and the
- * box is always inside the screen. The box carries the rule-of-thirds grid and L brackets in the
- * app's accent colour, and everything outside it is dimmed.
+ * The photo covers the whole screen and the box sits on top of it. The transform is held in one
+ * state object that the gesture handler reads on every event, and it is clamped so the picture
+ * always covers the box: no background can show inside it at any zoom or drag.
  */
 @Composable
 private fun PhotoCropScreen(bitmap: Bitmap, onCancel: () -> Unit, onDone: (Bitmap) -> Unit) {
     val accent = MaterialTheme.colorScheme.primary
-    var zoom by remember { mutableStateOf(1f) }
-    var offset by remember { mutableStateOf(Offset.Zero) }
+    val transform = remember { mutableStateOf(CropTransform()) }
     var canvas by remember { mutableStateOf(IntSize.Zero) }
+
+    val width = canvas.width.toFloat()
+    val height = canvas.height.toFloat()
+    // 4:3, held the way the phone is held: portrait on a portrait screen.
+    val boxWidth: Float
+    val boxHeight: Float
+    if (height >= width) {
+        boxWidth = width * 0.86f
+        boxHeight = boxWidth * 4f / 3f
+    } else {
+        boxHeight = height * 0.86f
+        boxWidth = boxHeight * 4f / 3f
+    }
+    val boxLeft = (width - boxWidth) / 2f
+    val boxTop = (height - boxHeight) / 2f
+    val base = if (width > 0f && height > 0f) {
+        max(width / bitmap.width, height / bitmap.height)
+    } else {
+        1f
+    }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black)
             .onSizeChanged { canvas = it }
-            .pointerInput(bitmap, canvas) {
+            .pointerInput(bitmap, canvas, boxWidth, boxHeight) {
                 if (canvas.width == 0 || canvas.height == 0) return@pointerInput
-                val width = canvas.width.toFloat()
-                val height = canvas.height.toFloat()
-                val base = max(width / bitmap.width, height / bitmap.height)
                 detectTransformGestures { _, pan, gestureZoom, _ ->
-                    val next = (zoom * gestureZoom).coerceIn(1f, 6f)
-                    val scale = base * next
-                    val maxX = ((bitmap.width * scale - width) / 2f).coerceAtLeast(0f)
-                    val maxY = ((bitmap.height * scale - height) / 2f).coerceAtLeast(0f)
-                    zoom = next
-                    offset = Offset(
-                        (offset.x + pan.x).coerceIn(-maxX, maxX),
-                        (offset.y + pan.y).coerceIn(-maxY, maxY)
+                    val current = transform.value
+                    val zoom = (current.zoom * gestureZoom).coerceIn(1f, 6f)
+                    val scale = base * zoom
+                    val maxX = ((bitmap.width * scale - boxWidth) / 2f).coerceAtLeast(0f)
+                    val maxY = ((bitmap.height * scale - boxHeight) / 2f).coerceAtLeast(0f)
+                    transform.value = CropTransform(
+                        zoom = zoom,
+                        offset = Offset(
+                            (current.offset.x + pan.x).coerceIn(-maxX, maxX),
+                            (current.offset.y + pan.y).coerceIn(-maxY, maxY)
+                        )
                     )
                 }
             }
     ) {
+        val placement = transform.value
         Image(
             bitmap = bitmap.asImageBitmap(),
             contentDescription = null,
@@ -477,51 +499,45 @@ private fun PhotoCropScreen(bitmap: Bitmap, onCancel: () -> Unit, onDone: (Bitma
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer(
-                    scaleX = zoom,
-                    scaleY = zoom,
-                    translationX = offset.x,
-                    translationY = offset.y
+                    scaleX = placement.zoom,
+                    scaleY = placement.zoom,
+                    translationX = placement.offset.x,
+                    translationY = placement.offset.y
                 )
         )
 
-        val width = canvas.width.toFloat()
-        val height = canvas.height.toFloat()
-        val boxSide = min(width, height) * 0.86f
-        val boxLeft = (width - boxSide) / 2f
-        val boxTop = (height - boxSide) / 2f
-
-        if (boxSide > 0f) {
+        if (boxWidth > 0f && boxHeight > 0f) {
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val dim = Color.Black.copy(alpha = 0.55f)
                 drawRect(dim, Offset(0f, 0f), Size(size.width, boxTop))
                 drawRect(
                     dim,
-                    Offset(0f, boxTop + boxSide),
-                    Size(size.width, size.height - boxTop - boxSide)
+                    Offset(0f, boxTop + boxHeight),
+                    Size(size.width, size.height - boxTop - boxHeight)
                 )
-                drawRect(dim, Offset(0f, boxTop), Size(boxLeft, boxSide))
+                drawRect(dim, Offset(0f, boxTop), Size(boxLeft, boxHeight))
                 drawRect(
                     dim,
-                    Offset(boxLeft + boxSide, boxTop),
-                    Size(size.width - boxLeft - boxSide, boxSide)
+                    Offset(boxLeft + boxWidth, boxTop),
+                    Size(size.width - boxLeft - boxWidth, boxHeight)
                 )
 
                 val line = accent.copy(alpha = 0.55f)
                 val thin = 1.dp.toPx()
                 for (i in 1..2) {
-                    val x = boxLeft + boxSide * i / 3f
-                    drawLine(line, Offset(x, boxTop), Offset(x, boxTop + boxSide), thin)
-                    val y = boxTop + boxSide * i / 3f
-                    drawLine(line, Offset(boxLeft, y), Offset(boxLeft + boxSide, y), thin)
+                    val x = boxLeft + boxWidth * i / 3f
+                    drawLine(line, Offset(x, boxTop), Offset(x, boxTop + boxHeight), thin)
+                    val y = boxTop + boxHeight * i / 3f
+                    drawLine(line, Offset(boxLeft, y), Offset(boxLeft + boxWidth, y), thin)
                 }
 
-                val arm = boxSide * 0.16f
+                val arm = min(boxWidth, boxHeight) * 0.16f
                 val thick = 3.dp.toPx()
                 listOf(
                     Triple(Offset(boxLeft, boxTop), 1f, 1f),
-                    Triple(Offset(boxLeft + boxSide, boxTop), -1f, 1f),
-                    Triple(Offset(boxLeft, boxTop + boxSide), 1f, -1f),
-                    Triple(Offset(boxLeft + boxSide, boxTop + boxSide), -1f, -1f)
+                    Triple(Offset(boxLeft + boxWidth, boxTop), -1f, 1f),
+                    Triple(Offset(boxLeft, boxTop + boxHeight), 1f, -1f),
+                    Triple(Offset(boxLeft + boxWidth, boxTop + boxHeight), -1f, -1f)
                 ).forEach { (corner, stepX, stepY) ->
                     drawLine(
                         accent,
@@ -581,8 +597,16 @@ private fun PhotoCropScreen(bitmap: Bitmap, onCancel: () -> Unit, onDone: (Bitma
                 }
                 Button(
                     onClick = {
-                        if (boxSide > 0f) {
-                            onDone(cropSquare(bitmap, zoom, offset, canvas, boxSide))
+                        if (boxWidth > 0f && boxHeight > 0f) {
+                            onDone(
+                                cropToFourByThree(
+                                    bitmap,
+                                    transform.value,
+                                    canvas,
+                                    boxWidth,
+                                    boxHeight
+                                )
+                            )
                         }
                     },
                     modifier = Modifier.weight(1f).height(50.dp)
@@ -594,23 +618,27 @@ private fun PhotoCropScreen(bitmap: Bitmap, onCancel: () -> Unit, onDone: (Bitma
     }
 }
 
-/** Maps the square on screen back to pixels in the photo and returns a 512px square. */
-private fun cropSquare(
+/** Maps the box on screen back to pixels in the photo and returns a 1024x768 (4:3) bitmap. */
+private fun cropToFourByThree(
     bitmap: Bitmap,
-    zoom: Float,
-    offset: Offset,
+    transform: CropTransform,
     canvas: IntSize,
-    boxSide: Float
+    boxWidth: Float,
+    boxHeight: Float
 ): Bitmap {
-    val scale = max(canvas.width / bitmap.width.toFloat(), canvas.height / bitmap.height.toFloat()) * zoom
-    val cropSize = (boxSide / scale).coerceAtLeast(1f)
-    val left = (bitmap.width / 2f - cropSize / 2f - offset.x / scale)
-        .coerceIn(0f, (bitmap.width - cropSize).coerceAtLeast(0f))
-    val top = (bitmap.height / 2f - cropSize / 2f - offset.y / scale)
-        .coerceIn(0f, (bitmap.height - cropSize).coerceAtLeast(0f))
-    val side = cropSize.toInt().coerceAtLeast(1)
-    val square = Bitmap.createBitmap(bitmap, left.toInt(), top.toInt(), side, side)
-    return Bitmap.createScaledBitmap(square, 512, 512, true)
+    val base = max(canvas.width / bitmap.width.toFloat(), canvas.height / bitmap.height.toFloat())
+    val scale = base * transform.zoom
+    val cropWidth = (boxWidth / scale).coerceIn(1f, bitmap.width.toFloat())
+    val cropHeight = (boxHeight / scale).coerceIn(1f, bitmap.height.toFloat())
+    val left = (bitmap.width / 2f - cropWidth / 2f - transform.offset.x / scale)
+        .coerceIn(0f, (bitmap.width - cropWidth).coerceAtLeast(0f))
+    val top = (bitmap.height / 2f - cropHeight / 2f - transform.offset.y / scale)
+        .coerceIn(0f, (bitmap.height - cropHeight).coerceAtLeast(0f))
+    val cropW = cropWidth.toInt().coerceAtLeast(1)
+    val cropH = cropHeight.toInt().coerceAtLeast(1)
+    val cropped = Bitmap.createBitmap(bitmap, left.toInt(), top.toInt(), cropW, cropH)
+    // Saved 4:3; the round avatar takes the centre square of this.
+    return Bitmap.createScaledBitmap(cropped, 1024, 768, true)
 }
 
 private fun loadScaledBitmap(context: Context, uri: Uri, maxSide: Int): Bitmap? = try {

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    The night sky behind the glyph. A launcher always draws a shape behind an adaptive icon, so
+    this paints that shape in the app's own colour instead of leaving it black.
+-->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <gradient
+        android:angle="270"
+        android:startColor="#101A33"
+        android:centerColor="#070C18"
+        android:endColor="#03050A" />
+</shape>
