@@ -343,7 +343,7 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
 
             is LanEvent.FileSent -> finishProgress(event.peerId, event.transferId)
 
-            is LanEvent.Failed -> markFailed(event.peerId, event.transferId)
+            is LanEvent.Failed -> markPendingFailed(event.peerId)
 
             is LanEvent.CallInvite -> {
                 invitedPort = event.udpPort
@@ -421,6 +421,15 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
             if (item.id == transferId) item.copy(progress = null) else item
         }
         _state.value = _state.value.copy(chats = chats)
+    }
+
+    private fun markPendingFailed(peerId: String) {
+        val chats = _state.value.chats.toMutableMap()
+        val list = chats[peerId] ?: return
+        chats[peerId] = list.map { item ->
+            if (item.progress != null) item.copy(failed = true, progress = null) else item
+        }
+        _state.value = _state.value.copy(chats = chats, notice = "send_failed")
     }
 
     private fun markFailed(peerId: String, itemId: String) {
