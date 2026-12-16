@@ -203,7 +203,12 @@ class FtpServer(
                     val dir = resolve(argument.ifBlank { cwd }) ?: return reply(out, "550 No such directory").let { false }
                     val namesOnly = command == "NLST"
                     reply(out, "150 Here comes the listing")
-                    val data = acceptData() ?: return false
+                    val data = acceptData()
+                    if (data == null) {
+                        closeData()
+                        reply(out, "425 No data connection")
+                        return true
+                    }
                     try {
                         data.getOutputStream().use { stream ->
                             val entries = dir.listFiles()?.sortedBy { it.name } ?: emptyList()
@@ -232,7 +237,12 @@ class FtpServer(
                     val file = resolve(argument)
                     if (file == null || !file.isFile) return reply(out, "550 No such file").let { false }
                     reply(out, "150 Sending ${file.length()} bytes")
-                    val data = acceptData() ?: return false
+                    val data = acceptData()
+                    if (data == null) {
+                        closeData()
+                        reply(out, "425 No data connection")
+                        return true
+                    }
                     try {
                         FileInputStream(file).use { input ->
                             data.getOutputStream().use { output -> input.copyTo(output, 64 * 1024) }
@@ -251,7 +261,12 @@ class FtpServer(
                     if (file == null) return reply(out, "550 Bad path").let { false }
                     file.parentFile?.mkdirs()
                     reply(out, "150 Ready for data")
-                    val data = acceptData() ?: return false
+                    val data = acceptData()
+                    if (data == null) {
+                        closeData()
+                        reply(out, "425 No data connection")
+                        return true
+                    }
                     try {
                         FileOutputStream(file).use { output ->
                             data.getInputStream().use { input -> input.copyTo(output, 64 * 1024) }

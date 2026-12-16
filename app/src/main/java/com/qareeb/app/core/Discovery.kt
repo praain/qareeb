@@ -132,6 +132,7 @@ class Discovery(
 
     private fun registerService() {
         val manager = nsd ?: return
+        if (selfPort() <= 0) return
         val info = NsdServiceInfo().apply {
             serviceName = "qareeb-${selfId().take(6)}"
             serviceType = Wire.SERVICE_TYPE

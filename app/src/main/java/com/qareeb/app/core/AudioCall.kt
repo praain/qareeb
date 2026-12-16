@@ -108,15 +108,19 @@ class AudioCall(private val remoteHost: String) {
         }
         record = recorder
 
-        if (AcousticEchoCanceler.isAvailable()) {
-            echoCanceler = AcousticEchoCanceler.create(recorder.audioSessionId)?.apply {
-                enabled = true
+        try {
+            if (AcousticEchoCanceler.isAvailable()) {
+                echoCanceler = AcousticEchoCanceler.create(recorder.audioSessionId)?.apply {
+                    enabled = true
+                }
             }
-        }
-        if (NoiseSuppressor.isAvailable()) {
-            noiseSuppressor = NoiseSuppressor.create(recorder.audioSessionId)?.apply {
-                enabled = true
+            if (NoiseSuppressor.isAvailable()) {
+                noiseSuppressor = NoiseSuppressor.create(recorder.audioSessionId)?.apply {
+                    enabled = true
+                }
             }
+        } catch (e: Exception) {
+            // Some devices refuse the effect; the call still works without it.
         }
 
         val player = try {

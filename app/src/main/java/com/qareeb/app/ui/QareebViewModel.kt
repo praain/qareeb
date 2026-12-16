@@ -29,6 +29,7 @@ import kotlinx.coroutines.launch
 import java.io.File
 import java.net.Inet4Address
 import java.net.NetworkInterface
+import java.util.UUID
 
 data class DeviceRow(
     val peer: Peer,
@@ -166,7 +167,7 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
         val clean = text.trim()
         if (clean.isEmpty()) return
         val item = ChatItem(
-            id = "m${System.currentTimeMillis()}",
+            id = newId("m"),
             mine = true,
             ts = System.currentTimeMillis(),
             text = clean
@@ -191,7 +192,7 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: Exception) {
                 return@launch
             }
-            val itemId = "f${System.currentTimeMillis()}"
+            val itemId = newId("f")
             addItem(
                 peerId,
                 ChatItem(
@@ -390,7 +391,7 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
                 addItem(
                     event.peerId,
                     ChatItem(
-                        id = "in${event.ts}${event.text.length}",
+                        id = newId("in"),
                         mine = false,
                         ts = event.ts,
                         text = event.text
@@ -421,7 +422,7 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
             is LanEvent.FileReceived -> addItem(
                 event.peerId,
                 ChatItem(
-                    id = "r${event.transferId}",
+                    id = newId("r"),
                     mine = false,
                     ts = System.currentTimeMillis(),
                     fileName = event.name,
@@ -438,7 +439,7 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
             is LanEvent.FileDeclined -> addItem(
                 event.peerId,
                 ChatItem(
-                    id = "d${System.currentTimeMillis()}",
+                    id = newId("d"),
                     mine = false,
                     ts = System.currentTimeMillis(),
                     text = "ملف مرفوض: ${event.name}",
@@ -496,6 +497,8 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
             .sortedWith(compareByDescending<DeviceRow> { it.connected }.thenByDescending { it.online })
         _state.value = _state.value.copy(devices = rows)
     }
+
+    private fun newId(prefix: String): String = prefix + UUID.randomUUID().toString().take(12)
 
     private fun addItem(peerId: String, item: ChatItem) {
         val chats = _state.value.chats.toMutableMap()
