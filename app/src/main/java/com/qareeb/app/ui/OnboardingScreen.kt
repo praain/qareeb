@@ -57,12 +57,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.Shadow
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -436,11 +440,12 @@ private fun PhotoPickerCircle(photo: Uri?, cropped: Bitmap?, avatarRes: Int?, on
 private data class CropTransform(val zoom: Float = 1f, val offset: Offset = Offset.Zero)
 
 /**
- * Crop and zoom the photo inside a 4:3 box, the way a gallery does it.
+ * Crop and zoom the photo inside a circle, because that is how the avatar is shown everywhere.
  *
- * The photo covers the whole screen and the box sits on top of it. The transform is held in one
- * state object that the gesture handler reads on every event, and it is clamped so the picture
- * always covers the box: no background can show inside it at any zoom or drag.
+ * The photo covers the whole screen and the circle sits on top of it, dimmed outside. The
+ * transform is held in one state object that the gesture handler reads on every event, and it is
+ * clamped so the picture always covers the circle: no background can show inside it at any zoom
+ * or drag. What gets saved is the square that contains the circle.
  */
 @Composable
 private fun PhotoCropScreen(bitmap: Bitmap, onCancel: () -> Unit, onDone: (Bitmap) -> Unit) {
@@ -450,18 +455,9 @@ private fun PhotoCropScreen(bitmap: Bitmap, onCancel: () -> Unit, onDone: (Bitma
 
     val width = canvas.width.toFloat()
     val height = canvas.height.toFloat()
-    // 4:3, held the way the phone is held: portrait on a portrait screen.
-    val boxWidth: Float
-    val boxHeight: Float
-    if (height >= width) {
-        boxWidth = width * 0.86f
-        boxHeight = boxWidth * 4f / 3f
-    } else {
-        boxHeight = height * 0.86f
-        boxWidth = boxHeight * 4f / 3f
-    }
-    val boxLeft = (width - boxWidth) / 2f
-    val boxTop = (height - boxHeight) / 2f
+    val circle = min(width, height) * 0.86f
+    val circleLeft = (width - circle) / 2f
+    val circleTop = (height - circle) / 2f
     val base = if (width > 0f && height > 0f) {
         max(width / bitmap.width, height / bitmap.height)
     } else {
@@ -473,14 +469,14 @@ private fun PhotoCropScreen(bitmap: Bitmap, onCancel: () -> Unit, onDone: (Bitma
             .fillMaxSize()
             .background(Color.Black)
             .onSizeChanged { canvas = it }
-            .pointerInput(bitmap, canvas, boxWidth, boxHeight) {
-                if (canvas.width == 0 || canvas.height == 0) return@pointerInput
+            .pointerInput(bitmap, canvas, circle) {
+                if (canvas.width == 0 || canvas.height == 0 || circle <= 0f) return@pointerInput
                 detectTransformGestures { _, pan, gestureZoom, _ ->
                     val current = transform.value
                     val zoom = (current.zoom * gestureZoom).coerceIn(1f, 6f)
                     val scale = base * zoom
-                    val maxX = ((bitmap.width * scale - boxWidth) / 2f).coerceAtLeast(0f)
-                    val maxY = ((bitmap.height * scale - boxHeight) / 2f).coerceAtLeast(0f)
+                    val maxX = ((bitmap.width * scale - circle) / 2f).coerceAtLeast(0f)
+                    val maxY = ((bitmap.height * scale - circle) / 2f).coerceAtLeast(0f)
                     transform.value = CropTransform(
                         zoom = zoom,
                         offset = Offset(
@@ -506,54 +502,34 @@ private fun PhotoCropScreen(bitmap: Bitmap, onCancel: () -> Unit, onDone: (Bitma
                 )
         )
 
-        if (boxWidth > 0f && boxHeight > 0f) {
+        if (circle > 0f) {
             Canvas(modifier = Modifier.fillMaxSize()) {
-                val dim = Color.Black.copy(alpha = 0.55f)
-                drawRect(dim, Offset(0f, 0f), Size(size.width, boxTop))
-                drawRect(
-                    dim,
-                    Offset(0f, boxTop + boxHeight),
-                    Size(size.width, size.height - boxTop - boxHeight)
-                )
-                drawRect(dim, Offset(0f, boxTop), Size(boxLeft, boxHeight))
-                drawRect(
-                    dim,
-                    Offset(boxLeft + boxWidth, boxTop),
-                    Size(size.width - boxLeft - boxWidth, boxHeight)
-                )
+                val oval = Rect(circleLeft, circleTop, circleLeft + circle, circleTop + circle)
+                // Everything outside the circle goes dim; everything inside stays untouched.
+                val shade = Path().apply {
+                    fillType = PathFillType.EvenOdd
+                    addRect(Rect(0f, 0f, size.width, size.height))
+                    addOval(oval)
+                }
+                drawPath(shade, Color.Black.copy(alpha = 0.6f))
 
-                val line = accent.copy(alpha = 0.55f)
-                val thin = 1.dp.toPx()
-                for (i in 1..2) {
-                    val x = boxLeft + boxWidth * i / 3f
-                    drawLine(line, Offset(x, boxTop), Offset(x, boxTop + boxHeight), thin)
-                    val y = boxTop + boxHeight * i / 3f
-                    drawLine(line, Offset(boxLeft, y), Offset(boxLeft + boxWidth, y), thin)
+                clipPath(Path().apply { addOval(oval) }) {
+                    val line = accent.copy(alpha = 0.45f)
+                    val thin = 1.dp.toPx()
+                    for (i in 1..2) {
+                        val x = circleLeft + circle * i / 3f
+                        drawLine(line, Offset(x, circleTop), Offset(x, circleTop + circle), thin)
+                        val y = circleTop + circle * i / 3f
+                        drawLine(line, Offset(circleLeft, y), Offset(circleLeft + circle, y), thin)
+                    }
                 }
 
-                val arm = min(boxWidth, boxHeight) * 0.16f
-                val thick = 3.dp.toPx()
-                listOf(
-                    Triple(Offset(boxLeft, boxTop), 1f, 1f),
-                    Triple(Offset(boxLeft + boxWidth, boxTop), -1f, 1f),
-                    Triple(Offset(boxLeft, boxTop + boxHeight), 1f, -1f),
-                    Triple(Offset(boxLeft + boxWidth, boxTop + boxHeight), -1f, -1f)
-                ).forEach { (corner, stepX, stepY) ->
-                    drawLine(
-                        accent,
-                        corner,
-                        Offset(corner.x + arm * stepX, corner.y),
-                        thick,
-                        StrokeCap.Round
-                    )
-                    drawLine(
-                        accent,
-                        corner,
-                        Offset(corner.x, corner.y + arm * stepY),
-                        thick,
-                        StrokeCap.Round
-                    )
-                }
+                drawCircle(
+                    color = accent,
+                    radius = circle / 2f,
+                    center = Offset(circleLeft + circle / 2f, circleTop + circle / 2f),
+                    style = Stroke(width = 2.dp.toPx())
+                )
             }
         }
 
@@ -597,16 +573,8 @@ private fun PhotoCropScreen(bitmap: Bitmap, onCancel: () -> Unit, onDone: (Bitma
                 }
                 Button(
                     onClick = {
-                        if (boxWidth > 0f && boxHeight > 0f) {
-                            onDone(
-                                cropToFourByThree(
-                                    bitmap,
-                                    transform.value,
-                                    canvas,
-                                    boxWidth,
-                                    boxHeight
-                                )
-                            )
+                        if (circle > 0f) {
+                            onDone(cropToSquare(bitmap, transform.value, canvas, circle))
                         }
                     },
                     modifier = Modifier.weight(1f).height(50.dp)
@@ -618,27 +586,24 @@ private fun PhotoCropScreen(bitmap: Bitmap, onCancel: () -> Unit, onDone: (Bitma
     }
 }
 
-/** Maps the box on screen back to pixels in the photo and returns a 1024x768 (4:3) bitmap. */
-private fun cropToFourByThree(
+/** Maps the circle on screen back to pixels in the photo and returns the square around it. */
+private fun cropToSquare(
     bitmap: Bitmap,
     transform: CropTransform,
     canvas: IntSize,
-    boxWidth: Float,
-    boxHeight: Float
+    circle: Float
 ): Bitmap {
     val base = max(canvas.width / bitmap.width.toFloat(), canvas.height / bitmap.height.toFloat())
     val scale = base * transform.zoom
-    val cropWidth = (boxWidth / scale).coerceIn(1f, bitmap.width.toFloat())
-    val cropHeight = (boxHeight / scale).coerceIn(1f, bitmap.height.toFloat())
-    val left = (bitmap.width / 2f - cropWidth / 2f - transform.offset.x / scale)
-        .coerceIn(0f, (bitmap.width - cropWidth).coerceAtLeast(0f))
-    val top = (bitmap.height / 2f - cropHeight / 2f - transform.offset.y / scale)
-        .coerceIn(0f, (bitmap.height - cropHeight).coerceAtLeast(0f))
-    val cropW = cropWidth.toInt().coerceAtLeast(1)
-    val cropH = cropHeight.toInt().coerceAtLeast(1)
-    val cropped = Bitmap.createBitmap(bitmap, left.toInt(), top.toInt(), cropW, cropH)
-    // Saved 4:3; the round avatar takes the centre square of this.
-    return Bitmap.createScaledBitmap(cropped, 1024, 768, true)
+    val side = (circle / scale).coerceIn(1f, min(bitmap.width, bitmap.height).toFloat())
+    val left = (bitmap.width / 2f - side / 2f - transform.offset.x / scale)
+        .coerceIn(0f, (bitmap.width - side).coerceAtLeast(0f))
+    val top = (bitmap.height / 2f - side / 2f - transform.offset.y / scale)
+        .coerceIn(0f, (bitmap.height - side).coerceAtLeast(0f))
+    val px = side.toInt().coerceAtLeast(1)
+    val square = Bitmap.createBitmap(bitmap, left.toInt(), top.toInt(), px, px)
+    // The square around the circle; the avatar clips it to a circle wherever it is drawn.
+    return Bitmap.createScaledBitmap(square, 1024, 1024, true)
 }
 
 private fun loadScaledBitmap(context: Context, uri: Uri, maxSide: Int): Bitmap? = try {
