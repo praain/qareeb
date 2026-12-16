@@ -15,7 +15,7 @@
     <string name="photo_sheet_title">صورة شخصية</string>
     <string name="photo_from_gallery">اختيار من المعرض</string>
     <string name="photo_take">تصوير صورة</string>
-    <string name="photo_ready_made">صور جاهزة</string>
+    <string name="photo_ready_made">الأفاتار</string>
     <string name="onboarding_name_required">الاسم مطلوب</string>
     <string name="devices_title">الأجهزة القريبة</string>
     <string name="devices_subtitle">على نفس شبكة الواي فاي</string>
@@ -141,5 +141,9 @@
     <string name="home_recent">أحدث المحادثات</string>
     <string name="home_no_recent">لا محادثات بعد</string>
     <string name="home_connected">متصل</string>
+    <string name="home_disconnected">غير متصل</string>
+    <string name="home_network_unknown">اسم الشبكة غير متاح</string>
+    <string name="home_your_device">جهازك</string>
+    <string name="home_device_address">عنوانك على الشبكة</string>
     <string name="chats_empty">لا محادثات محفوظة بعد. افتح جهازًا وابدأ.</string>
 </resources>

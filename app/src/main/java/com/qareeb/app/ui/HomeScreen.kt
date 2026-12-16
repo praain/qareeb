@@ -15,43 +15,62 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.qareeb.app.R
+import com.qareeb.app.core.WifiStatus
+import com.qareeb.app.core.readWifiStatus
+import kotlinx.coroutines.delay
 
 @Composable
 fun HomeScreen(
     state: UiState,
     localIp: String,
+    deviceId: String,
     onOpenChat: (String) -> Unit,
     onTab: (Tab) -> Unit
 ) {
+    val context = LocalContext.current
+    val wifi by produceState(initialValue = WifiStatus(), key1 = Unit) {
+        while (true) {
+            value = readWifiStatus(context)
+            delay(3000)
+        }
+    }
+
     val online = state.devices.count { it.online }
     val conversations = state.chats.filterValues { it.isNotEmpty() }
     val recent = conversations.entries.sortedByDescending { it.value.lastOrNull()?.ts ?: 0L }.take(4)
+    val scroll = rememberScrollState()
 
     Box(modifier = Modifier.fillMaxSize()) {
-        StarfieldBackground()
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .verticalScroll(scroll)
                 .padding(horizontal = 20.dp)
         ) {
             Spacer(modifier = Modifier.height(18.dp))
@@ -80,16 +99,14 @@ fun HomeScreen(
                 }
                 Box(
                     modifier = Modifier
-                        .size(34.dp)
+                        .size(38.dp)
                         .clip(CircleShape)
                         .background(Color.White.copy(alpha = 0.08f)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Wifi,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(18.dp)
+                    WifiSignalIcon(
+                        level = wifi.level,
+                        modifier = Modifier.size(width = 20.dp, height = 18.dp)
                     )
                 }
             }
@@ -103,17 +120,25 @@ fun HomeScreen(
                             style = MaterialTheme.typography.labelMedium,
                             color = Color.White.copy(alpha = 0.6f)
                         )
+                        Spacer(modifier = Modifier.height(3.dp))
                         Text(
-                            text = if (localIp.isEmpty()) stringResource(R.string.chat_disconnected) else localIp,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = Color.White
+                            text = wifi.ssid ?: stringResource(R.string.home_network_unknown),
+                            fontSize = 19.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        StatusDot(online = state.devices.isNotEmpty())
+                        StatusDot(online = wifi.connected)
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = stringResource(R.string.home_connected),
+                            text = if (wifi.connected) {
+                                stringResource(R.string.home_connected)
+                            } else {
+                                stringResource(R.string.home_disconnected)
+                            },
                             style = MaterialTheme.typography.labelMedium,
                             color = Color.White.copy(alpha = 0.75f)
                         )
@@ -184,10 +209,94 @@ fun HomeScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.weight(1f))
+            Spacer(modifier = Modifier.height(12.dp))
+            DeviceCard(
+                name = state.profile?.name ?: "",
+                deviceId = deviceId,
+                localIp = localIp
+            )
+
+            Spacer(modifier = Modifier.height(112.dp))
         }
+
         Box(modifier = Modifier.align(Alignment.BottomCenter)) {
             QareebBottomBar(current = Tab.Home, onSelect = onTab)
+        }
+    }
+}
+
+/** This phone's own identity on the network, in a card that reads like a spec sheet. */
+@Composable
+private fun DeviceCard(name: String, deviceId: String, localIp: String) {
+    GlassCard(modifier = Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Smartphone,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.home_your_device),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Color.White.copy(alpha = 0.6f)
+                )
+                Text(
+                    text = name,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Medium,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (deviceId.isNotEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(Color.White.copy(alpha = 0.08f))
+                        .padding(horizontal = 9.dp, vertical = 3.dp)
+                ) {
+                    Text(
+                        text = deviceId,
+                        fontSize = 10.sp,
+                        color = Color.White.copy(alpha = 0.6f)
+                    )
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(12.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(Color.White.copy(alpha = 0.07f))
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = stringResource(R.string.home_device_address),
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White.copy(alpha = 0.55f)
+            )
+            Spacer(modifier = Modifier.weight(1f))
+            Text(
+                text = localIp.ifEmpty { "—" },
+                fontSize = 13.sp,
+                fontFamily = FontFamily.Monospace,
+                letterSpacing = 0.6.sp,
+                color = MaterialTheme.colorScheme.primary
+            )
         }
     }
 }
@@ -219,7 +328,6 @@ fun ChatsScreen(
         .entries.sortedByDescending { it.value.lastOrNull()?.ts ?: 0L }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        StarfieldBackground()
         Column(modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
             Spacer(modifier = Modifier.height(18.dp))
             Text(

@@ -65,7 +65,6 @@ fun DevicesScreen(
     var chooserFor by remember { mutableStateOf<DeviceRow?>(null) }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        StarfieldBackground()
         Column(modifier = Modifier.fillMaxSize()) {
             Row(
                 modifier = Modifier

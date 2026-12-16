@@ -93,16 +93,10 @@ fun CallScreen(
     val showVideo = call.video && call.state == CallState.Active && rtc != null
     val remoteVisible = showVideo && call.connected
 
-    Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
-        if (showVideo && rtc != null) {
+    Box(modifier = Modifier.fillMaxSize()) {
+        if (showVideo && rtc != null && remoteVisible) {
             // The other phone fills the screen once media flows.
-            if (remoteVisible) {
-                VideoView(rtc = rtc, local = false, modifier = Modifier.fillMaxSize())
-            } else {
-                StarfieldBackground()
-            }
-        } else {
-            StarfieldBackground()
+            VideoView(rtc = rtc, local = false, modifier = Modifier.fillMaxSize())
         }
 
         Column(

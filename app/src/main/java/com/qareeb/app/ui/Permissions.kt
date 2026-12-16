@@ -39,6 +39,9 @@ import com.qareeb.app.R
 val REQUIRED_PERMISSIONS: List<String> = buildList {
     add(Manifest.permission.RECORD_AUDIO)
     add(Manifest.permission.CAMERA)
+    // Needed to read the Wi-Fi network name and signal strength; Android treats both as location.
+    add(Manifest.permission.ACCESS_FINE_LOCATION)
+    add(Manifest.permission.ACCESS_COARSE_LOCATION)
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         add(Manifest.permission.POST_NOTIFICATIONS)
         add(Manifest.permission.READ_MEDIA_IMAGES)
@@ -70,12 +73,7 @@ fun openAppSettings(context: Context) {
  */
 @Composable
 fun PermissionsScreen() {
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-    ) {
-        StarfieldBackground()
+    Box(modifier = Modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
                 .fillMaxSize()

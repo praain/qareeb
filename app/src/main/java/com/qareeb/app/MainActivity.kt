@@ -14,7 +14,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
@@ -140,17 +140,20 @@ private fun QareebRoot(viewModel: QareebViewModel, state: UiState) {
         else -> "tab:${state.tab.name}"
     }
 
-    // Screens slide and fade into each other instead of snapping.
-    AnimatedContent(
-        targetState = screen,
-        transitionSpec = {
-            (fadeIn(animationSpec = tween(240)) +
-                slideInHorizontally(animationSpec = tween(280)) { width -> width / 16 })
-                .togetherWith(fadeOut(animationSpec = tween(170)))
+    // Screens fade and scale into each other instead of snapping.
+    Box(modifier = Modifier.fillMaxSize()) {
+        StarfieldBackground()
+        AnimatedContent(
+            targetState = screen,
+            transitionSpec = {
+            // Scale and fade run on the GPU: no layout pass per frame while the screens change.
+            (fadeIn(animationSpec = tween(200)) +
+                scaleIn(initialScale = 0.97f, animationSpec = tween(220)))
+                .togetherWith(fadeOut(animationSpec = tween(150)))
         },
-        label = "screen",
-        modifier = Modifier.fillMaxSize()
-    ) { key ->
+            label = "screen",
+            modifier = Modifier.fillMaxSize()
+        ) { key ->
         when {
             key == "permissions" -> PermissionsScreen()
 
@@ -168,7 +171,6 @@ private fun QareebRoot(viewModel: QareebViewModel, state: UiState) {
             key == "onboarding" -> OnboardingScreen(onDone = viewModel::saveProfile)
 
             key == "chat" -> Box(modifier = Modifier.fillMaxSize()) {
-                StarfieldBackground()
                 ChatScreen(
                     state = state,
                     onBack = viewModel::closeChat,
@@ -184,6 +186,7 @@ private fun QareebRoot(viewModel: QareebViewModel, state: UiState) {
                 Tab.Home -> HomeScreen(
                     state = state,
                     localIp = viewModel.localIp,
+                    deviceId = viewModel.deviceId,
                     onOpenChat = viewModel::openChat,
                     onTab = viewModel::selectTab
                 )
@@ -217,6 +220,7 @@ private fun QareebRoot(viewModel: QareebViewModel, state: UiState) {
                     onBack = { viewModel.selectTab(Tab.Home) }
                 )
             }
+        }
         }
     }
 

@@ -85,12 +85,10 @@ import java.io.File
 import kotlin.math.max
 
 private val BUILT_IN_AVATARS = listOf(
-    R.drawable.avatar_1,
-    R.drawable.avatar_2,
-    R.drawable.avatar_3,
-    R.drawable.avatar_4,
-    R.drawable.avatar_5,
-    R.drawable.avatar_6
+    R.drawable.avatar_1, R.drawable.avatar_2, R.drawable.avatar_3,
+    R.drawable.avatar_4, R.drawable.avatar_5, R.drawable.avatar_6,
+    R.drawable.avatar_7, R.drawable.avatar_8, R.drawable.avatar_9,
+    R.drawable.avatar_10, R.drawable.avatar_11, R.drawable.avatar_12
 )
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
@@ -274,7 +272,7 @@ fun OnboardingScreen(onDone: (String, Uri?, Bitmap?) -> Unit) {
                     fontWeight = FontWeight.SemiBold
                 )
                 Spacer(modifier = Modifier.height(14.dp))
-                BUILT_IN_AVATARS.chunked(3).forEach { row ->
+                BUILT_IN_AVATARS.chunked(4).forEach { row ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -283,7 +281,7 @@ fun OnboardingScreen(onDone: (String, Uri?, Bitmap?) -> Unit) {
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .size(96.dp)
+                                    .size(76.dp)
                                     .clip(CircleShape)
                                     .border(
                                         if (chosenAvatar == res) 2.dp else 1.dp,
@@ -308,7 +306,7 @@ fun OnboardingScreen(onDone: (String, Uri?, Bitmap?) -> Unit) {
                                 )
                             }
                         }
-                        repeat(3 - row.size) { Spacer(modifier = Modifier.weight(1f)) }
+                        repeat(4 - row.size) { Spacer(modifier = Modifier.weight(1f)) }
                     }
                     Spacer(modifier = Modifier.height(12.dp))
                 }
