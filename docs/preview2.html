@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>قريب — الشكل الجديد</title>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Naskh+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:#0A0A0C;font-family:'Noto Naskh Arabic',system-ui,sans-serif;color:#fff;padding:28px 20px 34px}
+  header{max-width:1320px;margin:0 auto 18px;text-align:center}
+  header h1{font-size:24px;font-weight:700}
+  header p{margin-top:6px;font-size:13px;color:#9aa0a6}
+  .row{display:flex;gap:34px;justify-content:center;align-items:flex-start;flex-wrap:wrap;zoom:.78}
+  .wrap{display:flex;flex-direction:column;align-items:center;gap:10px}
+  .phone{width:393px;height:852px;border-radius:38px;overflow:hidden;position:relative;
+    background:radial-gradient(120% 80% at 50% 0%, #0B1220 0%, #05070C 55%, #000 100%);
+    border:1px solid rgba(255,255,255,.08);box-shadow:0 24px 60px rgba(0,0,0,.6);
+    display:flex;flex-direction:column}
+  .stars{position:absolute;inset:0;overflow:hidden}
+  .stars i{position:absolute;top:0;left:0;width:2px;height:2px;border-radius:50%;background:transparent;
+    box-shadow:231px 573px 0 0.6px rgba(255,255,255,0.54), 300px 194px 0 0.4px rgba(255,255,255,0.77), 243px 644px 0 1.0px rgba(255,255,255,0.77), 48px 457px 0 0.4px rgba(255,255,255,0.34), 275px 829px 0 0.20000000000000007px rgba(255,255,255,0.64), 202px 463px 0 1.0px rgba(255,255,255,0.67), 319px 15px 0 1.0px rgba(255,255,255,0.29), 18px 194px 0 0.4px rgba(255,255,255,0.64), 237px 334px 0 0.6px rgba(255,255,255,0.63), 100px 531px 0 0.4px rgba(255,255,255,0.67), 255px 4px 0 0.20000000000000007px rgba(255,255,255,0.55), 142px 416px 0 1.0px rgba(255,255,255,0.9), 42px 724px 0 0.4px rgba(255,255,255,0.45), 117px 525px 0 0.4px rgba(255,255,255,0.27), 288px 784px 0 0.20000000000000007px rgba(255,255,255,0.51), 148px 395px 0 0.20000000000000007px rgba(255,255,255,0.87), 350px 0px 0 0.4px rgba(255,255,255,0.39), 26px 481px 0 0.6px rgba(255,255,255,0.89), 203px 429px 0 0.20000000000000007px rgba(255,255,255,0.62), 101px 797px 0 0.4px rgba(255,255,255,0.47), 159px 340px 0 0.20000000000000007px rgba(255,255,255,0.88), 60px 137px 0 0.4px rgba(255,255,255,0.71), 5px 61px 0 0.6px rgba(255,255,255,0.77), 90px 698px 0 1.0px rgba(255,255,255,0.37), 260px 195px 0 0.4px rgba(255,255,255,0.52), 196px 119px 0 0.6px rgba(255,255,255,0.52), 108px 0px 0 0.4px rgba(255,255,255,0.81), 303px 311px 0 0.20000000000000007px rgba(255,255,255,0.39), 201px 616px 0 1.0px rgba(255,255,255,0.32), 74px 218px 0 0.6px rgba(255,255,255,0.42), 312px 336px 0 0.4px rgba(255,255,255,0.5), 38px 92px 0 0.4px rgba(255,255,255,0.63), 124px 15px 0 1.0px rgba(255,255,255,0.49), 318px 464px 0 0.4px rgba(255,255,255,0.87), 247px 588px 0 0.4px rgba(255,255,255,0.81), 93px 642px 0 0.4px rgba(255,255,255,0.45), 116px 837px 0 1.0px rgba(255,255,255,0.41), 97px 162px 0 1.0px rgba(255,255,255,0.38), 198px 494px 0 1.0px rgba(255,255,255,0.3), 24px 106px 0 0.20000000000000007px rgba(255,255,255,0.28), 130px 244px 0 0.6px rgba(255,255,255,0.42), 305px 502px 0 0.4px rgba(255,255,255,0.59), 368px 70px 0 0.4px rgba(255,255,255,0.4), 286px 669px 0 1.0px rgba(255,255,255,0.65), 143px 217px 0 0.4px rgba(255,255,255,0.74), 35px 275px 0 0.6px rgba(255,255,255,0.54), 30px 47px 0 0.4px rgba(255,255,255,0.43), 271px 585px 0 0.4px rgba(255,255,255,0.31), 70px 461px 0 0.4px rgba(255,255,255,0.68), 353px 534px 0 1.0px rgba(255,255,255,0.87), 302px 35px 0 0.20000000000000007px rgba(255,255,255,0.56), 183px 717px 0 0.4px rgba(255,255,255,0.88), 10px 612px 0 0.20000000000000007px rgba(255,255,255,0.56), 374px 318px 0 0.4px rgba(255,255,255,0.34), 37px 77px 0 0.6px rgba(255,255,255,0.6), 377px 45px 0 0.4px rgba(255,255,255,0.77), 174px 360px 0 0.20000000000000007px rgba(255,255,255,0.7), 39px 427px 0 0.20000000000000007px rgba(255,255,255,0.81), 293px 14px 0 1.0px rgba(255,255,255,0.68), 194px 596px 0 0.20000000000000007px rgba(255,255,255,0.65), 41px 92px 0 0.20000000000000007px rgba(255,255,255,0.9), 213px 745px 0 0.4px rgba(255,255,255,0.5), 376px 710px 0 1.0px rgba(255,255,255,0.55), 236px 554px 0 0.20000000000000007px rgba(255,255,255,0.59), 263px 30px 0 0.4px rgba(255,255,255,0.64), 246px 22px 0 0.4px rgba(255,255,255,0.87), 57px 509px 0 1.0px rgba(255,255,255,0.68), 248px 261px 0 0.20000000000000007px rgba(255,255,255,0.49), 73px 694px 0 1.0px rgba(255,255,255,0.38), 86px 771px 0 0.4px rgba(255,255,255,0.68), 226px 510px 0 0.4px rgba(255,255,255,0.46), 340px 256px 0 0.4px rgba(255,255,255,0.66), 102px 219px 0 0.6px rgba(255,255,255,0.39), 162px 214px 0 0.4px rgba(255,255,255,0.34), 179px 41px 0 0.20000000000000007px rgba(255,255,255,0.87), 141px 173px 0 0.20000000000000007px rgba(255,255,255,0.54), 140px 219px 0 0.6px rgba(255,255,255,0.5), 266px 505px 0 0.4px rgba(255,255,255,0.72), 319px 463px 0 0.4px rgba(255,255,255,0.3), 16px 284px 0 1.0px rgba(255,255,255,0.28), 362px 287px 0 1.0px rgba(255,255,255,0.48), 332px 810px 0 1.0px rgba(255,255,255,0.26), 69px 414px 0 0.6px rgba(255,255,255,0.37), 136px 243px 0 0.4px rgba(255,255,255,0.77), 322px 118px 0 0.6px rgba(255,255,255,0.32), 274px 670px 0 0.4px rgba(255,255,255,0.87), 350px 202px 0 0.4px rgba(255,255,255,0.79), 131px 182px 0 0.20000000000000007px rgba(255,255,255,0.74), 273px 731px 0 0.20000000000000007px rgba(255,255,255,0.37), 139px 797px 0 0.4px rgba(255,255,255,0.6), 266px 512px 0 1.0px rgba(255,255,255,0.9), 81px 402px 0 0.4px rgba(255,255,255,0.31), 369px 397px 0 0.4px rgba(255,255,255,0.54), 100px 640px 0 0.20000000000000007px rgba(255,255,255,0.49), 291px 668px 0 1.0px rgba(255,255,255,0.77), 175px 474px 0 0.4px rgba(255,255,255,0.67), 104px 101px 0 0.20000000000000007px rgba(255,255,255,0.39), 199px 89px 0 0.4px rgba(255,255,255,0.6), 164px 268px 0 0.20000000000000007px rgba(255,255,255,0.48), 42px 38px 0 0.6px rgba(255,255,255,0.47), 215px 786px 0 0.4px rgba(255,255,255,0.57), 14px 223px 0 0.20000000000000007px rgba(255,255,255,0.53), 17px 177px 0 1.0px rgba(255,255,255,0.47), 71px 481px 0 0.4px rgba(255,255,255,0.9), 370px 530px 0 0.6px rgba(255,255,255,0.86), 252px 592px 0 0.20000000000000007px rgba(255,255,255,0.74), 224px 539px 0 1.0px rgba(255,255,255,0.44), 373px 575px 0 0.4px rgba(255,255,255,0.59), 286px 262px 0 0.4px rgba(255,255,255,0.69), 312px 213px 0 0.4px rgba(255,255,255,0.8);animation:drift 70s linear infinite}
+  @keyframes drift{from{transform:translateY(0)}to{transform:translateY(840px)}}
+  .content{position:relative;z-index:2;display:flex;flex-direction:column;height:100%}
+  .top{display:flex;align-items:center;gap:12px;padding:26px 20px 6px}
+  .avatar{width:56px;height:56px;border-radius:50%;background:rgba(255,255,255,.08);
+    border:2px solid #2FD8C4;display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:700;color:#2FD8C4}
+  .who{flex:1}
+  .who .n{font-size:22px;font-weight:700}
+  .who .s{font-size:11px;color:#9aa0a6}
+  .icobtn{width:36px;height:36px;border-radius:50%;background:rgba(255,255,255,.08);display:flex;align-items:center;justify-content:center}
+  .glass{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.10);border-radius:26px;
+    backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);padding:14px 16px}
+  .pad{padding:0 20px}
+  .row2{display:flex;gap:12px}
+  .row2 .glass{flex:1}
+  .big{font-size:30px;font-weight:700;color:#2FD8C4;line-height:1.1}
+  .lbl{font-size:11px;color:#9aa0a6}
+  .dot{width:9px;height:9px;border-radius:50%;background:#2E9E63;display:inline-block;margin-inline-end:6px}
+  .bottom{margin-top:auto;display:flex;justify-content:space-between;padding:10px 26px 18px}
+  .nav{display:flex;flex-direction:column;align-items:center;gap:3px;font-size:10px;color:rgba(255,255,255,.55)}
+  .nav.on{color:#2FD8C4}
+  .nav .b{width:42px;height:42px;border-radius:50%;display:flex;align-items:center;justify-content:center}
+  .nav.on .b{background:rgba(47,216,196,.16)}
+  .nav svg{width:23px;height:23px;fill:currentColor}
+  .dev{display:flex;align-items:center;gap:12px}
+  .devico{width:44px;height:44px;border-radius:50%;background:rgba(47,216,196,.16);display:flex;align-items:center;justify-content:center}
+  .devico svg{width:22px;height:22px;fill:#2FD8C4}
+  .dev .nm{font-size:15px;font-weight:600}
+  .dev .id{font-size:10.5px;color:#9aa0a6;direction:ltr;text-align:right}
+  .chip{font-size:10px;background:rgba(255,255,255,.08);border-radius:999px;padding:2px 8px;color:#c9ced3}
+  .bubble{max-width:280px;border-radius:20px;padding:9px 13px;font-size:13.5px;line-height:1.7}
+  .in{align-self:flex-start;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.08)}
+  .out{align-self:flex-end;background:rgba(47,216,196,.20);border:1px solid rgba(47,216,196,.28)}
+  .thread{flex:1;display:flex;flex-direction:column;gap:8px;padding:10px 14px;overflow:hidden}
+  .composer{display:flex;align-items:center;gap:8px;padding:10px 12px 16px;background:rgba(255,255,255,.05);
+    border-top:1px solid rgba(255,255,255,.06)}
+  .input{flex:1;border:1px solid rgba(255,255,255,.14);border-radius:24px;padding:10px 16px;font-size:13px;color:#9aa0a6}
+  .send{width:42px;height:42px;border-radius:50%;background:#2FD8C4;display:flex;align-items:center;justify-content:center}
+  .send svg{width:19px;height:19px;fill:#04211D}
+  .cap{font-size:12.5px;color:#b9bfc4}
+  footer{max-width:1320px;margin:16px auto 0;text-align:center;font-size:12px;color:#8b9096;line-height:1.9}
+</style>
+</head>
+<body>
+<header>
+  <h1>قريب — الشكل الجديد</h1>
+  <p>معاينة مرسومة من نفس ألوان التطبيق وتخطيطه: سماء سوداء بنجوم متحركة، كروت زجاجية، وشريط سفلي بدون خلفية. ليست لقطة من هاتف.</p>
+</header>
+
+<div class="row">
+  <!-- home -->
+  <div class="wrap">
+    <div class="phone">
+      <div class="stars"><i></i></div>
+      <div class="content">
+        <div class="top">
+          <div class="avatar">إ</div>
+          <div class="who"><div class="n">إبراهيم</div><div class="s">QRB-4F2A9C71</div></div>
+          <div class="icobtn"><svg width="18" height="18" viewBox="0 0 24 24" fill="#2FD8C4"><path d="M12,21l-1.4,-1.3C5.4,15 2,11.9 2,8.1C2,5 4.4,2.6 7.5,2.6c1.7,0 3.4,0.8 4.5,2.1c1.1,-1.3 2.8,-2.1 4.5,-2.1C19.6,2.6 22,5 22,8.1c0,3.8 -3.4,6.9 -8.6,11.6z"/></svg></div>
+        </div>
+        <div class="pad" style="margin-top:14px">
+          <div class="glass">
+            <div style="display:flex;align-items:center;justify-content:space-between">
+              <div><div class="lbl">الشبكة الحالية</div><div style="font-size:14px;direction:ltr">192.168.1.24</div></div>
+              <div style="font-size:11px"><span class="dot"></span>متصل</div>
+            </div>
+          </div>
+          <div class="row2" style="margin-top:12px">
+            <div class="glass"><div class="big">1</div><div class="lbl">أجهزة متاحة</div></div>
+            <div class="glass"><div class="big">3</div><div class="lbl">محادثات</div></div>
+          </div>
+          <div class="glass" style="margin-top:12px">
+            <div class="lbl" style="margin-bottom:6px">أحدث المحادثات</div>
+            <div style="display:flex;align-items:center;gap:8px;padding:6px 0">
+              <div style="flex:1"><div style="font-size:13px">هاتف سارة</div><div class="lbl">وصل الملف كامل</div></div>
+              <div class="lbl">٩:٣٥</div>
+            </div>
+            <div style="display:flex;align-items:center;gap:8px;padding:6px 0">
+              <div style="flex:1"><div style="font-size:13px">جهاز المكتب</div><div class="lbl">عقد-الإيجار.pdf</div></div>
+              <div class="lbl">أمس</div>
+            </div>
+          </div>
+        </div>
+        <div class="bottom">
+          <div class="nav on"><div class="b"><svg viewBox="0 0 24 24"><path d="M12,3l9,8h-3v9h-5v-6H11v6H6v-9H3z"/></svg></div>الرئيسية</div>
+          <div class="nav"><div class="b"><svg viewBox="0 0 24 24"><path d="M17,1H7A2,2 0 0 0 5,3v18a2,2 0 0 0 2,2h10a2,2 0 0 0 2,-2V3a2,2 0 0 0 -2,-2zM17,19H7V4h10z"/></svg></div>الأجهزة</div>
+          <div class="nav"><div class="b"><svg viewBox="0 0 24 24"><path d="M12,3C6.9,3 2.8,6.3 2.8,10.4c0,2.3 1.3,4.4 3.3,5.8l-0.8,3.3c-0.1,0.5 0.4,0.9 0.9,0.7l3.8,-2.4c0.6,0.1 1.3,0.1 2,0.1c5.1,0 9.2,-3.3 9.2,-7.4S17.1,3 12,3z"/></svg></div>المحادثات</div>
+          <div class="nav"><div class="b"><svg viewBox="0 0 24 24"><path d="M19.1,12.9a7.1,7.1 0 0 0 0,-1.8l2,-1.6 -2,-3.4 -2.4,1a7,7 0 0 0 -1.5,-0.9L14.8,3h-4l-0.4,2.6a7,7 0 0 0 -1.5,0.9l-2.4,-1 -2,3.4 2,1.6a7.1,7.1 0 0 0 0,1.8l-2,1.6 2,3.4 2.4,-1a7,7 0 0 0 1.5,0.9L10.8,21h4l0.4,-2.6a7,7 0 0 0 1.5,-0.9l2.4,1 2,-3.4z"/></svg></div>الإعدادات</div>
+        </div>
+      </div>
+    </div>
+    <div class="cap">١ · الرئيسية</div>
+  </div>
+
+  <!-- devices -->
+  <div class="wrap">
+    <div class="phone">
+      <div class="stars"><i></i></div>
+      <div class="content">
+        <div class="top" style="justify-content:flex-end">
+          <div class="avatar" style="width:36px;height:36px;font-size:15px">إ</div>
+          <div class="icobtn"><svg width="17" height="17" viewBox="0 0 24 24" fill="#c9ced3"><path d="M12,2a10,10 0 1,0 0,20a10,10 0 0 0 0,-20zM13,17h-2v-6h2v6zM13,9h-2V7h2v2z"/></svg></div>
+        </div>
+        <div class="pad" style="margin-top:10px;display:flex;flex-direction:column;gap:10px">
+          <div class="glass dev">
+            <div class="devico"><svg viewBox="0 0 24 24"><path d="M17,1H7A2,2 0 0 0 5,3v18a2,2 0 0 0 2,2h10a2,2 0 0 0 2,-2V3a2,2 0 0 0 -2,-2zM17,19H7V4h10z"/></svg></div>
+            <div style="flex:1"><div class="nm">هاتف سارة</div><div class="id">QRB-4F2A9C71</div><div class="id">192.168.1.24</div></div>
+            <div style="text-align:left"><div style="font-size:11px"><span class="dot"></span>متصل</div><div class="chip" style="margin-top:6px">نفس الشبكة</div></div>
+          </div>
+          <div class="glass dev">
+            <div class="devico" style="background:rgba(255,255,255,.08)"><svg viewBox="0 0 24 24" fill="#9aa0a6"><path d="M17,1H7A2,2 0 0 0 5,3v18a2,2 0 0 0 2,2h10a2,2 0 0 0 2,-2V3a2,2 0 0 0 -2,-2zM17,19H7V4h10z"/></svg></div>
+            <div style="flex:1"><div class="nm">جهاز المكتب</div><div class="id">QRB-9B1E33D0</div><div class="id">192.168.1.31</div></div>
+            <div style="text-align:left"><div style="font-size:11px;color:#9aa0a6"><span class="dot" style="background:#9E9E9E"></span>غير متاح</div><div class="chip" style="margin-top:6px">نفس الشبكة</div></div>
+          </div>
+        </div>
+        <div class="pad" style="margin-top:auto;padding-bottom:6px">
+          <div class="lbl" style="margin-bottom:8px">جارٍ البحث عن أجهزة على نفس الشبكة…</div>
+          <div style="background:#2FD8C4;color:#04211D;font-weight:700;text-align:center;border-radius:18px;padding:14px;font-size:14px">تحديث البحث</div>
+        </div>
+        <div class="bottom">
+          <div class="nav"><div class="b"><svg viewBox="0 0 24 24"><path d="M12,3l9,8h-3v9h-5v-6H11v6H6v-9H3z"/></svg></div>الرئيسية</div>
+          <div class="nav on"><div class="b"><svg viewBox="0 0 24 24"><path d="M17,1H7A2,2 0 0 0 5,3v18a2,2 0 0 0 2,2h10a2,2 0 0 0 2,-2V3a2,2 0 0 0 -2,-2zM17,19H7V4h10z"/></svg></div>الأجهزة</div>
+          <div class="nav"><div class="b"><svg viewBox="0 0 24 24"><path d="M12,3C6.9,3 2.8,6.3 2.8,10.4c0,2.3 1.3,4.4 3.3,5.8l-0.8,3.3c-0.1,0.5 0.4,0.9 0.9,0.7l3.8,-2.4c0.6,0.1 1.3,0.1 2,0.1c5.1,0 9.2,-3.3 9.2,-7.4S17.1,3 12,3z"/></svg></div>المحادثات</div>
+          <div class="nav"><div class="b"><svg viewBox="0 0 24 24"><path d="M19.1,12.9a7.1,7.1 0 0 0 0,-1.8l2,-1.6 -2,-3.4 -2.4,1a7,7 0 0 0 -1.5,-0.9L14.8,3h-4l-0.4,2.6a7,7 0 0 0 -1.5,0.9l-2.4,-1 -2,3.4 2,1.6a7.1,7.1 0 0 0 0,1.8l-2,1.6 2,3.4 2.4,-1a7,7 0 0 0 1.5,0.9L10.8,21h4l0.4,-2.6a7,7 0 0 0 1.5,-0.9l2.4,1 2,-3.4z"/></svg></div>الإعدادات</div>
+        </div>
+      </div>
+    </div>
+    <div class="cap">٢ · الأجهزة</div>
+  </div>
+
+  <!-- chat -->
+  <div class="wrap">
+    <div class="phone">
+      <div class="stars"><i></i></div>
+      <div class="content">
+        <div class="top" style="padding-bottom:0">
+          <div class="icobtn"><svg width="18" height="18" viewBox="0 0 24 24" fill="#fff"><path d="M20,11H7.8l5.6,-5.6L12,4l-8,8l8,8l1.4,-1.4L7.8,13H20z"/></svg></div>
+          <div class="who"><div class="n" style="font-size:17px">هاتف سارة</div><div class="s">متصل مباشرة · ٦ مللي ثانية</div></div>
+        </div>
+        <div class="thread">
+          <div class="bubble in">وصلت البيت، الشبكة شغالة عندك؟</div>
+          <div class="bubble out">أيوة، شوفت جهازك في القائمة</div>
+          <div class="bubble out">عقد-الإيجار.pdf · ٢٫٤ م.ب</div>
+          <div class="bubble in">تمام، وصل الملف كامل</div>
+        </div>
+        <div class="composer">
+          <div class="icobtn"><svg width="19" height="19" viewBox="0 0 24 24" fill="#2FD8C4"><path d="M16.5,6v11.5a4,4 0 0 1 -8,0V5a2.5,2.5 0 0 1 5,0v11a1,1 0 0 1 -2,0V6H10v10a2.5,2.5 0 0 0 5,0V5a4,4 0 0 0 -8,0v12.5a5.5,5.5 0 0 0 11,0V6z"/></svg></div>
+          <div class="input">اكتب رسالة…</div>
+          <div class="send"><svg viewBox="0 0 24 24"><path d="M2,21l21,-9L2,3v7l15,2l-15,2z"/></svg></div>
+        </div>
+      </div>
+    </div>
+    <div class="cap">٣ · المحادثة</div>
+  </div>
+</div>
+
+<footer>
+  معاينة مرسومة من ألوان التطبيق وتخطيطه ونصوصه. الشاشة الحقيقية قد تختلف قليلًا في الخطوط وارتفاع شريط الحالة.<br>
+  Qareeb night-theme preview, drawn from the app's own layout and colours. Not a screenshot from a device.
+</footer>
+</body>
+</html>
