@@ -72,19 +72,7 @@ fun DevicesScreen(
                     .padding(start = 20.dp, end = 12.dp, top = 18.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(R.string.devices_title),
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White
-                    )
-                    Text(
-                        text = stringResource(R.string.devices_subtitle),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White.copy(alpha = 0.6f)
-                    )
-                }
+                Spacer(modifier = Modifier.weight(1f))
                 Avatar(
                     path = state.profile?.photoPath,
                     uri = null,

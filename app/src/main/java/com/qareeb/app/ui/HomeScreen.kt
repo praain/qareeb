@@ -72,11 +72,6 @@ fun HomeScreen(
                 Spacer(modifier = Modifier.width(14.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = stringResource(R.string.app_name),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = Color.White.copy(alpha = 0.6f)
-                    )
-                    Text(
                         text = state.profile?.name ?: "",
                         fontSize = 24.sp,
                         fontWeight = FontWeight.Bold,

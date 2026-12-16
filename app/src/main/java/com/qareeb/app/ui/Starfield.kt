@@ -40,6 +40,16 @@ fun StarfieldBackground(modifier: Modifier = Modifier, starCount: Int = 120) {
     }
 
     val transition = rememberInfiniteTransition(label = "stars")
+    // A slow drift, so the sky moves rather than sitting still.
+    val drift by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 70_000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "drift"
+    )
     val phase by transition.animateFloat(
         initialValue = 0f,
         targetValue = (2 * PI).toFloat(),
@@ -63,10 +73,11 @@ fun StarfieldBackground(modifier: Modifier = Modifier, starCount: Int = 120) {
             stars.forEach { star ->
                 val twinkle = (sin(phase + star.phase) * 0.5f + 0.5f)
                 val alpha = (0.15f + twinkle * 0.7f) * star.brightness
+                val y = (star.y + drift) % 1f
                 drawCircle(
                     color = Color.White.copy(alpha = alpha.coerceIn(0.05f, 0.85f)),
                     radius = star.radius,
-                    center = Offset(star.x * size.width, star.y * size.height)
+                    center = Offset(star.x * size.width, y * size.height)
                 )
             }
         }

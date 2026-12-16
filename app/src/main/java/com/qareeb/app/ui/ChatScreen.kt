@@ -113,7 +113,6 @@ fun ChatScreen(
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
-                            color = Color.White.copy(alpha = 0.7f),
                             text = when {
                                 connected && row?.rttMs != null ->
                                     stringResource(R.string.chat_connected) + " · " +
@@ -124,7 +123,7 @@ fun ChatScreen(
                                 else -> stringResource(R.string.chat_disconnected)
                             },
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = Color.White.copy(alpha = 0.7f)
                         )
                     }
                 },
