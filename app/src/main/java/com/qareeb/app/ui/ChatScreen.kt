@@ -52,6 +52,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -93,7 +94,7 @@ fun ChatScreen(
 
     Scaffold(
         modifier = Modifier.imePadding(),
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = Color.Transparent,
         topBar = {
             TopAppBar(
                 navigationIcon = {
@@ -112,6 +113,7 @@ fun ChatScreen(
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
+                            color = Color.White.copy(alpha = 0.7f),
                             text = when {
                                 connected && row?.rttMs != null ->
                                     stringResource(R.string.chat_connected) + " · " +
@@ -137,13 +139,15 @@ fun ChatScreen(
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                    titleContentColor = MaterialTheme.colorScheme.onBackground
+                    containerColor = Color.Transparent,
+                    titleContentColor = Color.White,
+                    navigationIconContentColor = Color.White,
+                    actionIconContentColor = Color.White
                 )
             )
         },
         bottomBar = {
-            Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 3.dp) {
+            Surface(color = Color.White.copy(alpha = 0.07f)) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -203,7 +207,7 @@ fun ChatScreen(
                 Text(
                     text = stringResource(R.string.chat_empty),
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = Color.White.copy(alpha = 0.6f)
                 )
             }
         } else {
@@ -244,18 +248,18 @@ private fun MessageRow(
     ) {
         Surface(
             color = if (item.mine) {
-                MaterialTheme.colorScheme.primaryContainer
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
             } else {
-                MaterialTheme.colorScheme.surface
+                Color.White.copy(alpha = 0.08f)
             },
-            shape = RoundedCornerShape(16.dp),
-            tonalElevation = 1.dp,
+            shape = RoundedCornerShape(18.dp),
+            border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
             modifier = Modifier.widthIn(max = 300.dp)
         ) {
             Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
                 val text = item.text
                 if (text != null) {
-                    Text(text = text, style = MaterialTheme.typography.bodyMedium)
+                    Text(text = text, style = MaterialTheme.typography.bodyMedium, color = Color.White)
                 }
                 val fileName = item.fileName
                 if (fileName != null) {
@@ -276,7 +280,8 @@ private fun MessageRow(
                             Text(
                                 text = fileName,
                                 style = MaterialTheme.typography.bodySmall,
-                                fontWeight = FontWeight.Medium
+                                fontWeight = FontWeight.Medium,
+                                color = Color.White
                             )
                             Text(
                                 text = formatSize(item.size),

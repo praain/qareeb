@@ -118,4 +118,15 @@
     <string name="settings_admin">وضع الأدمن</string>
     <string name="settings_admin_desc">يتجاهل كلمة مرور FTP تمامًا: أي جهاز على نفس الشبكة يستطيع فتح ملفات الهاتف وتنزيلها بدون كلمة مرور. اتركه مغلقًا إلا لو كنت وحدك على الشبكة.</string>
     <string name="settings_admin_on">تحذير: كلمة المرور معطّلة الآن.</string>
+    <string name="tab_home">الرئيسية</string>
+    <string name="tab_devices">الأجهزة</string>
+    <string name="tab_chats">المحادثات</string>
+    <string name="tab_settings">الإعدادات</string>
+    <string name="home_network">الشبكة الحالية</string>
+    <string name="home_devices_online">أجهزة متاحة</string>
+    <string name="home_conversations">محادثات</string>
+    <string name="home_recent">أحدث المحادثات</string>
+    <string name="home_no_recent">لا محادثات بعد</string>
+    <string name="home_connected">متصل</string>
+    <string name="chats_empty">لا محادثات محفوظة بعد. افتح جهازًا وابدأ.</string>
 </resources>

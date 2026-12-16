@@ -11,6 +11,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.material3.MaterialTheme
@@ -25,6 +27,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.LayoutDirection
@@ -36,6 +39,8 @@ import com.qareeb.app.ui.CallScreen
 import com.qareeb.app.ui.CallState
 import com.qareeb.app.notify.Notifications
 import com.qareeb.app.ui.ChatScreen
+import com.qareeb.app.ui.ChatsScreen
+import com.qareeb.app.ui.HomeScreen
 import com.qareeb.app.ui.DevicesScreen
 import com.qareeb.app.ui.DistanceInfoDialog
 import com.qareeb.app.ui.OnboardingScreen
@@ -45,6 +50,8 @@ import com.qareeb.app.ui.missingPermissions
 import com.qareeb.app.ui.QareebTheme
 import com.qareeb.app.ui.QareebViewModel
 import com.qareeb.app.ui.SettingsScreen
+import com.qareeb.app.ui.StarfieldBackground
+import com.qareeb.app.ui.Tab
 import com.qareeb.app.ui.UiState
 
 class MainActivity : ComponentActivity() {
@@ -143,8 +150,51 @@ private fun QareebRoot(viewModel: QareebViewModel, state: UiState) {
         return
     }
 
-    if (state.showSettings) {
-        SettingsScreen(
+    if (state.profile == null) {
+        OnboardingScreen(onDone = viewModel::saveProfile)
+        return
+    }
+
+    if (state.activePeerId != null) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            StarfieldBackground()
+            ChatScreen(
+            state = state,
+            onBack = viewModel::closeChat,
+            onSend = viewModel::sendText,
+            onAttach = viewModel::sendAttachment,
+            onRetry = viewModel::retryConnection,
+            onAcceptFile = viewModel::acceptFile,
+            onDeclineFile = viewModel::declineFile
+            )
+        }
+        return
+    }
+
+    when (state.tab) {
+        Tab.Home -> HomeScreen(
+            state = state,
+            localIp = viewModel.localIp,
+            onOpenChat = viewModel::openChat,
+            onTab = viewModel::selectTab
+        )
+
+        Tab.Devices -> DevicesScreen(
+            state = state,
+            onOpenChat = viewModel::openChat,
+            onRefresh = viewModel::refresh,
+            onShowDistanceInfo = viewModel::showDistanceInfo,
+            onVoiceCall = viewModel::startCall,
+            onTab = viewModel::selectTab
+        )
+
+        Tab.Chats -> ChatsScreen(
+            state = state,
+            onOpenChat = viewModel::openChat,
+            onTab = viewModel::selectTab
+        )
+
+        Tab.Settings -> SettingsScreen(
             settings = state.settings,
             downloadFolder = viewModel.downloadFolder,
             ftpRunning = state.ftpRunning,
@@ -154,32 +204,7 @@ private fun QareebRoot(viewModel: QareebViewModel, state: UiState) {
             onChange = viewModel::updateSettings,
             onToggleFtp = viewModel::setFtpEnabled,
             onClearHistory = viewModel::clearHistory,
-            onBack = viewModel::closeSettings
-        )
-        return
-    }
-
-    if (state.profile == null) {
-        OnboardingScreen(onDone = viewModel::saveProfile)
-    } else if (state.activePeerId == null) {
-        DevicesScreen(
-            state = state,
-            deviceId = viewModel.deviceId,
-            onOpenChat = viewModel::openChat,
-            onRefresh = viewModel::refresh,
-            onShowDistanceInfo = viewModel::showDistanceInfo,
-            onOpenSettings = viewModel::openSettings,
-            onVoiceCall = viewModel::startCall
-        )
-    } else {
-        ChatScreen(
-            state = state,
-            onBack = viewModel::closeChat,
-            onSend = viewModel::sendText,
-            onAttach = viewModel::sendAttachment,
-            onRetry = viewModel::retryConnection,
-            onAcceptFile = viewModel::acceptFile,
-            onDeclineFile = viewModel::declineFile
+            onBack = { viewModel.selectTab(Tab.Home) }
         )
     }
 

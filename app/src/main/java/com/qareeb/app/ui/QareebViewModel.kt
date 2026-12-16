@@ -63,7 +63,8 @@ data class UiState(
     val call: CallUi = CallUi(),
     val showSettings: Boolean = false,
     val ftpRunning: Boolean = false,
-    val ftpAddress: String = ""
+    val ftpAddress: String = "",
+    val tab: Tab = Tab.Home
 )
 
 class QareebViewModel(app: Application) : AndroidViewModel(app) {
@@ -75,6 +76,7 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
     private var appVisible = false
     private var ftpServer: FtpServer? = null
     private var ftpIp: String = ""
+    private var cachedIp: String = ""
     private var audioCall: AudioCall? = null
     private var invitedPort = 0
     val deviceId: String = store.deviceId
@@ -119,6 +121,7 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         viewModelScope.launch(Dispatchers.IO) {
+            cachedIp = localIpAddress()
             lan.start()
             discovery.start()
         }
@@ -135,8 +138,9 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
             // Follow the network: a new address means the FTP server must be re-bound.
             while (isActive) {
                 delay(10_000)
+                val current = localIpAddress()
+                cachedIp = current
                 if (settings.ftpEnabled) {
-                    val current = localIpAddress()
                     if (current != ftpIp) {
                         stopFtpServer()
                         if (current.isNotEmpty()) startFtpServer()
@@ -307,6 +311,13 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
 
     val downloadFolder: String
         get() = lan.receivedFolder
+
+    val localIp: String
+        get() = cachedIp
+
+    fun selectTab(tab: Tab) {
+        _state.value = _state.value.copy(tab = tab)
+    }
 
     private fun advertisedName(): String {
         val name = profile?.name ?: "Qareeb"
