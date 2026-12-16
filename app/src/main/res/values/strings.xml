@@ -12,6 +12,10 @@
     <string name="onboarding_crop_hint">اسحب بإصبعين للتكبير والتصغير، وحرّك الصورة لحد ما تظبط.</string>
     <string name="onboarding_crop_loading">جارٍ تحميل الصورة…</string>
     <string name="onboarding_crop_done">تم</string>
+    <string name="photo_sheet_title">صورة شخصية</string>
+    <string name="photo_from_gallery">اختيار من المعرض</string>
+    <string name="photo_take">تصوير صورة</string>
+    <string name="photo_ready_made">صور جاهزة</string>
     <string name="onboarding_name_required">الاسم مطلوب</string>
     <string name="devices_title">الأجهزة القريبة</string>
     <string name="devices_subtitle">على نفس شبكة الواي فاي</string>

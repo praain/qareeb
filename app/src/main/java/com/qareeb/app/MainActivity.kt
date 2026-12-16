@@ -10,6 +10,12 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -61,6 +67,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Notifications.ensureChannels(this)
+        preferHighestRefreshRate(this)
         setContent {
             val state by viewModel.state.collectAsState()
             QareebTheme(mode = state.settings.mode, accent = state.settings.accent) {
@@ -125,86 +132,124 @@ private fun QareebRoot(viewModel: QareebViewModel, state: UiState) {
         }
     }
 
-    // The app does not open until every permission it needs is granted.
-    if (missing.isNotEmpty()) {
-        PermissionsScreen()
-        return
+    val screen = when {
+        missing.isNotEmpty() -> "permissions"
+        state.call.state != CallState.Idle || state.call.failed -> "call"
+        state.profile == null -> "onboarding"
+        state.activePeerId != null -> "chat"
+        else -> "tab:${state.tab.name}"
     }
 
-    if (state.call.state != CallState.Idle || state.call.failed) {
-        CallScreen(
-            call = state.call,
-            rtc = viewModel.currentRtc(),
-            onAccept = viewModel::acceptCall,
-            onDecline = viewModel::declineCall,
-            onHangup = viewModel::endCall,
-            onToggleMute = viewModel::toggleMute,
-            onToggleVideo = viewModel::toggleVideo,
-            onSwitchCamera = viewModel::switchCamera
-        )
-        return
-    }
+    // Screens slide and fade into each other instead of snapping.
+    AnimatedContent(
+        targetState = screen,
+        transitionSpec = {
+            (fadeIn(animationSpec = tween(240)) +
+                slideInHorizontally(animationSpec = tween(280)) { width -> width / 16 })
+                .togetherWith(fadeOut(animationSpec = tween(170)))
+        },
+        label = "screen",
+        modifier = Modifier.fillMaxSize()
+    ) { key ->
+        when {
+            key == "permissions" -> PermissionsScreen()
 
-    if (state.profile == null) {
-        OnboardingScreen(onDone = viewModel::saveProfile)
-        return
-    }
-
-    if (state.activePeerId != null) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            StarfieldBackground()
-            ChatScreen(
-            state = state,
-            onBack = viewModel::closeChat,
-            onSend = viewModel::sendText,
-            onAttach = viewModel::sendAttachment,
-            onRetry = viewModel::retryConnection,
-            onAcceptFile = viewModel::acceptFile,
-            onDeclineFile = viewModel::declineFile
+            key == "call" -> CallScreen(
+                call = state.call,
+                rtc = viewModel.currentRtc(),
+                onAccept = viewModel::acceptCall,
+                onDecline = viewModel::declineCall,
+                onHangup = viewModel::endCall,
+                onToggleMute = viewModel::toggleMute,
+                onToggleVideo = viewModel::toggleVideo,
+                onSwitchCamera = viewModel::switchCamera
             )
+
+            key == "onboarding" -> OnboardingScreen(onDone = viewModel::saveProfile)
+
+            key == "chat" -> Box(modifier = Modifier.fillMaxSize()) {
+                StarfieldBackground()
+                ChatScreen(
+                    state = state,
+                    onBack = viewModel::closeChat,
+                    onSend = viewModel::sendText,
+                    onAttach = viewModel::sendAttachment,
+                    onRetry = viewModel::retryConnection,
+                    onAcceptFile = viewModel::acceptFile,
+                    onDeclineFile = viewModel::declineFile
+                )
+            }
+
+            else -> when (state.tab) {
+                Tab.Home -> HomeScreen(
+                    state = state,
+                    localIp = viewModel.localIp,
+                    onOpenChat = viewModel::openChat,
+                    onTab = viewModel::selectTab
+                )
+
+                Tab.Devices -> DevicesScreen(
+                    state = state,
+                    onOpenChat = viewModel::openChat,
+                    onRefresh = viewModel::refresh,
+                    onShowDistanceInfo = viewModel::showDistanceInfo,
+                    onVoiceCall = viewModel::startCall,
+                    onVideoCall = viewModel::startVideoCall,
+                    onTab = viewModel::selectTab
+                )
+
+                Tab.Chats -> ChatsScreen(
+                    state = state,
+                    onOpenChat = viewModel::openChat,
+                    onTab = viewModel::selectTab
+                )
+
+                Tab.Settings -> SettingsScreen(
+                    settings = state.settings,
+                    downloadFolder = viewModel.downloadFolder,
+                    ftpRunning = state.ftpRunning,
+                    ftpAddress = state.ftpAddress,
+                    ftpUser = viewModel.ftpUser,
+                    ftpPin = viewModel.ftpPin,
+                    onChange = viewModel::updateSettings,
+                    onToggleFtp = viewModel::setFtpEnabled,
+                    onClearHistory = viewModel::clearHistory,
+                    onBack = { viewModel.selectTab(Tab.Home) }
+                )
+            }
         }
-        return
-    }
-
-    when (state.tab) {
-        Tab.Home -> HomeScreen(
-            state = state,
-            localIp = viewModel.localIp,
-            onOpenChat = viewModel::openChat,
-            onTab = viewModel::selectTab
-        )
-
-        Tab.Devices -> DevicesScreen(
-            state = state,
-            onOpenChat = viewModel::openChat,
-            onRefresh = viewModel::refresh,
-            onShowDistanceInfo = viewModel::showDistanceInfo,
-            onVoiceCall = viewModel::startCall,
-            onVideoCall = viewModel::startVideoCall,
-            onTab = viewModel::selectTab
-        )
-
-        Tab.Chats -> ChatsScreen(
-            state = state,
-            onOpenChat = viewModel::openChat,
-            onTab = viewModel::selectTab
-        )
-
-        Tab.Settings -> SettingsScreen(
-            settings = state.settings,
-            downloadFolder = viewModel.downloadFolder,
-            ftpRunning = state.ftpRunning,
-            ftpAddress = state.ftpAddress,
-            ftpUser = viewModel.ftpUser,
-            ftpPin = viewModel.ftpPin,
-            onChange = viewModel::updateSettings,
-            onToggleFtp = viewModel::setFtpEnabled,
-            onClearHistory = viewModel::clearHistory,
-            onBack = { viewModel.selectTab(Tab.Home) }
-        )
     }
 
     if (state.showDistanceInfo) {
         DistanceInfoDialog(onDismiss = { viewModel.showDistanceInfo(false) })
+    }
+}
+
+/**
+ * Asks the display for the fastest mode it has at the current resolution, so a 120Hz panel runs at
+ * 120 instead of the default 60. Phones without a high refresh mode keep what they had.
+ */
+private fun preferHighestRefreshRate(activity: Activity) {
+    try {
+        val display = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            activity.display
+        } else {
+            @Suppress("DEPRECATION")
+            activity.windowManager.defaultDisplay
+        } ?: return
+        val modes = display.supportedModes ?: return
+        val current = display.mode ?: return
+        val sameSize = modes.filter {
+            it.physicalWidth == current.physicalWidth && it.physicalHeight == current.physicalHeight
+        }
+        val candidates = if (sameSize.isNotEmpty()) sameSize else modes.toList()
+        val best = candidates.maxByOrNull { it.refreshRate } ?: return
+        if (best.modeId != current.modeId && best.refreshRate > current.refreshRate) {
+            activity.window.attributes = activity.window.attributes.apply {
+                preferredDisplayModeId = best.modeId
+            }
+        }
+    } catch (e: Exception) {
+        // Leave the display at its default mode.
     }
 }
