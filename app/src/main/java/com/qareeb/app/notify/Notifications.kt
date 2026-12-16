@@ -36,8 +36,17 @@ object Notifications {
         manager.createNotificationChannels(listOf(messages, calls))
     }
 
-    fun message(context: Context, peerId: String, name: String, text: String) {
-        val notification = NotificationCompat.Builder(context, CHANNEL_MESSAGES)
+    fun message(
+        context: Context,
+        peerId: String,
+        name: String,
+        text: String,
+        enabled: Boolean = true,
+        sound: Boolean = true,
+        vibrate: Boolean = true
+    ) {
+        if (!enabled) return
+        val builder = NotificationCompat.Builder(context, CHANNEL_MESSAGES)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(name)
             .setContentText(text)
@@ -45,12 +54,21 @@ object Notifications {
             .setAutoCancel(true)
             .setContentIntent(openApp(context, peerId.hashCode()))
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-            .build()
-        post(context, peerId.hashCode(), notification)
+        if (!sound) builder.setSilent(true)
+        if (!vibrate) builder.setVibrate(longArrayOf(0L))
+        post(context, peerId.hashCode(), builder.build())
     }
 
-    fun incomingCall(context: Context, peerId: String, name: String) {
-        val notification = NotificationCompat.Builder(context, CHANNEL_CALLS)
+    fun incomingCall(
+        context: Context,
+        peerId: String,
+        name: String,
+        enabled: Boolean = true,
+        sound: Boolean = true,
+        vibrate: Boolean = true
+    ) {
+        if (!enabled) return
+        val builder = NotificationCompat.Builder(context, CHANNEL_CALLS)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(context.getString(R.string.call_incoming_title))
             .setContentText(name)
@@ -58,8 +76,9 @@ object Notifications {
             .setOngoing(true)
             .setContentIntent(openApp(context, peerId.hashCode() + 1))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .build()
-        post(context, peerId.hashCode() + 1, notification)
+        if (!sound) builder.setSilent(true)
+        if (!vibrate) builder.setVibrate(longArrayOf(0L))
+        post(context, peerId.hashCode() + 1, builder.build())
     }
 
     fun cancel(context: Context, id: Int) {

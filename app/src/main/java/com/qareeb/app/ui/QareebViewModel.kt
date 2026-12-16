@@ -54,7 +54,8 @@ data class UiState(
     val showDistanceInfo: Boolean = false,
     val notice: String? = null,
     val settings: AppSettings = AppSettings(),
-    val call: CallUi = CallUi()
+    val call: CallUi = CallUi(),
+    val showSettings: Boolean = false
 )
 
 class QareebViewModel(app: Application) : AndroidViewModel(app) {
@@ -69,7 +70,7 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
 
     private var profile: Profile? = store.load()
 
-    private val lan = Lan(app, deviceId) { profile?.name ?: "Qareeb" }
+    private val lan = Lan(app, deviceId) { advertisedName() }
 
     private val peers = LinkedHashMap<String, Peer>()
     private val connectedPeers = mutableSetOf<String>()
@@ -78,7 +79,7 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
     private val discovery = Discovery(
         context = app,
         selfId = { deviceId },
-        selfName = { profile?.name ?: "Qareeb" },
+        selfName = { advertisedName() },
         selfPort = { lan.port },
         onPeer = { peer ->
             peers[peer.deviceId] = peer
@@ -94,6 +95,9 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
     val state: StateFlow<UiState> = _state.asStateFlow()
 
     init {
+        lan.filePolicy = { _, _, size ->
+            settings.autoAcceptFiles && size <= settings.maxFileSizeBytes
+        }
         viewModelScope.launch(Dispatchers.IO) {
             lan.start()
             discovery.start()
@@ -268,6 +272,26 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
         _state.value = _state.value.copy(call = CallUi())
     }
 
+    val downloadFolder: String
+        get() = lan.receivedFolder
+
+    private fun advertisedName(): String {
+        val name = profile?.name ?: "Qareeb"
+        return if (settings.showNameToDevices) name else deviceId
+    }
+
+    fun openSettings() {
+        _state.value = _state.value.copy(showSettings = true)
+    }
+
+    fun closeSettings() {
+        _state.value = _state.value.copy(showSettings = false)
+    }
+
+    fun clearHistory() {
+        _state.value = _state.value.copy(chats = emptyMap())
+    }
+
     fun updateSettings(updated: AppSettings) {
         settings = updated
         settingsStore.save(updated)
@@ -315,8 +339,12 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
                     Notifications.message(
                         getApplication<Application>(),
                         event.peerId,
-                        peers[event.peerId]?.name ?: getApplication<Application>().getString(com.qareeb.app.R.string.app_name),
-                        event.text
+                        peers[event.peerId]?.name
+                            ?: getApplication<Application>().getString(com.qareeb.app.R.string.app_name),
+                        event.text,
+                        enabled = settings.notificationsEnabled,
+                        sound = settings.notificationSound,
+                        vibrate = settings.notificationVibration
                     )
                 }
             }
@@ -344,6 +372,19 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
             is LanEvent.FileSent -> finishProgress(event.peerId, event.transferId)
 
             is LanEvent.Failed -> markPendingFailed(event.peerId)
+
+            is LanEvent.FileDeclined -> addItem(
+                event.peerId,
+                ChatItem(
+                    id = "d${System.currentTimeMillis()}",
+                    mine = false,
+                    ts = System.currentTimeMillis(),
+                    text = "ملف مرفوض: ${event.name}",
+                    failed = true
+                )
+            )
+
+            is LanEvent.FileRejected -> markFailed(event.peerId, event.transferId)
 
             is LanEvent.CallInvite -> {
                 invitedPort = event.udpPort

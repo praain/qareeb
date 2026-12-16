@@ -54,7 +54,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.qareeb.app.R
-import com.qareeb.app.data.AppSettings
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -64,11 +63,10 @@ fun DevicesScreen(
     onOpenChat: (String) -> Unit,
     onRefresh: () -> Unit,
     onShowDistanceInfo: (Boolean) -> Unit,
-    onSettings: (AppSettings) -> Unit,
+    onOpenSettings: () -> Unit,
     onVoiceCall: (String) -> Unit
 ) {
     var chooserFor by remember { mutableStateOf<DeviceRow?>(null) }
-    var showSettings by remember { mutableStateOf(false) }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -108,7 +106,7 @@ fun DevicesScreen(
                             contentDescription = stringResource(R.string.distance_info_title)
                         )
                     }
-                    IconButton(onClick = { showSettings = true }) {
+                    IconButton(onClick = onOpenSettings) {
                         Icon(
                             imageVector = Icons.Rounded.Settings,
                             contentDescription = stringResource(R.string.settings_open)
@@ -213,14 +211,6 @@ fun DevicesScreen(
                 }
             }
         }
-    }
-
-    if (showSettings) {
-        SettingsSheet(
-            settings = state.settings,
-            onChange = onSettings,
-            onDismiss = { showSettings = false }
-        )
     }
 
     val peer = chooserFor

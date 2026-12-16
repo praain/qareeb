@@ -49,7 +49,8 @@ enum class FrameType(val code: Int) {
     CALL_INVITE(8),
     CALL_ACCEPT(9),
     CALL_DECLINE(10),
-    CALL_END(11);
+    CALL_END(11),
+    FILE_REJECT(12);
 
     companion object {
         fun fromCode(code: Int): FrameType? = entries.firstOrNull { it.code == code }

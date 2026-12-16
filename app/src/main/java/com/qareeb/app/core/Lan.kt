@@ -46,6 +46,8 @@ sealed interface LanEvent {
     data class CallAccepted(val peerId: String, val udpPort: Int) : LanEvent
     data class CallDeclined(val peerId: String) : LanEvent
     data class CallEnded(val peerId: String) : LanEvent
+    data class FileDeclined(val peerId: String, val name: String, val size: Long) : LanEvent
+    data class FileRejected(val peerId: String, val transferId: String) : LanEvent
 }
 
 private class Session(
@@ -81,6 +83,14 @@ class Lan(
 
     var port: Int = 0
         private set
+
+    /** Decides whether an incoming file is accepted. Null accepts everything. */
+    @Volatile
+    var filePolicy: ((peerId: String, name: String, size: Long) -> Boolean)? = null
+
+    /** Where received files are written, shown in the storage settings. */
+    val receivedFolder: String
+        get() = incomingDir.absolutePath
 
     private val incomingDir: File by lazy {
         val base = context.getExternalFilesDir(null) ?: context.filesDir
@@ -263,6 +273,7 @@ class Lan(
             var fileSize = 0L
             var fileId = ""
             var received = 0L
+            var rejecting = false
             try {
                 while (isActive) {
                     val frame = session.reader.read() ?: break
@@ -285,9 +296,22 @@ class Lan(
                             fileMime = json.optString("mime", "application/octet-stream")
                             fileSize = json.optLong("size", 0L)
                             received = 0L
-                            val target = File(incomingDir, "${System.currentTimeMillis()}-${safeName(fileName)}")
-                            filePath = target.absolutePath
-                            fileOut = FileOutputStream(target)
+                            rejecting = false
+                            val accepted = filePolicy?.invoke(session.peerId, fileName, fileSize) ?: true
+                            if (!accepted) {
+                                rejecting = true
+                                sendControl(
+                                    session.peerId,
+                                    FrameType.FILE_REJECT,
+                                    JSONObject().put("id", fileId)
+                                )
+                                _events.tryEmit(LanEvent.FileDeclined(session.peerId, fileName, fileSize))
+                            } else {
+                                val target =
+                                    File(incomingDir, "${System.currentTimeMillis()}-${safeName(fileName)}")
+                                filePath = target.absolutePath
+                                fileOut = FileOutputStream(target)
+                            }
                         }
 
                         FrameType.FILE_CHUNK -> {
@@ -307,7 +331,9 @@ class Lan(
                                 // The write already failed; the receipt below still reports the file.
                             }
                             fileOut = null
-                            _events.tryEmit(
+                            if (rejecting) {
+                                rejecting = false
+                            } else _events.tryEmit(
                                 LanEvent.FileReceived(
                                     session.peerId,
                                     fileId,
@@ -330,6 +356,13 @@ class Lan(
                         }
 
                         FrameType.CALL_DECLINE -> _events.tryEmit(LanEvent.CallDeclined(session.peerId))
+
+                        FrameType.FILE_REJECT -> {
+                            val json = JSONObject(frame.text())
+                            _events.tryEmit(
+                                LanEvent.FileRejected(session.peerId, json.optString("id"))
+                            )
+                        }
 
                         FrameType.CALL_END -> _events.tryEmit(LanEvent.CallEnded(session.peerId))
 

@@ -8,31 +8,61 @@ enum class Accent { Teal, Blue, Purple, Amber, Rose }
 
 data class AppSettings(
     val mode: ThemeMode = ThemeMode.System,
-    val accent: Accent = Accent.Teal
-)
+    val accent: Accent = Accent.Teal,
+    val notificationsEnabled: Boolean = true,
+    val notificationSound: Boolean = true,
+    val notificationVibration: Boolean = true,
+    val autoAcceptFiles: Boolean = true,
+    val maxFileSizeMb: Int = 200,
+    val showNameToDevices: Boolean = true
+) {
+    val maxFileSizeBytes: Long get() = maxFileSizeMb.toLong() * 1024L * 1024L
+}
 
+/** Every setting is stored on this phone and survives a restart. */
 class SettingsStore(context: Context) {
     private val prefs = context.getSharedPreferences("qareeb_settings", Context.MODE_PRIVATE)
 
     fun load(): AppSettings {
-        val mode = runCatching {
-            ThemeMode.valueOf(prefs.getString(KEY_MODE, ThemeMode.System.name) ?: ThemeMode.System.name)
-        }.getOrDefault(ThemeMode.System)
-        val accent = runCatching {
-            Accent.valueOf(prefs.getString(KEY_ACCENT, Accent.Teal.name) ?: Accent.Teal.name)
-        }.getOrDefault(Accent.Teal)
-        return AppSettings(mode, accent)
+        val defaults = AppSettings()
+        return AppSettings(
+            mode = readEnum(KEY_MODE, defaults.mode),
+            accent = readEnum(KEY_ACCENT, defaults.accent),
+            notificationsEnabled = prefs.getBoolean(KEY_NOTIFICATIONS, defaults.notificationsEnabled),
+            notificationSound = prefs.getBoolean(KEY_SOUND, defaults.notificationSound),
+            notificationVibration = prefs.getBoolean(KEY_VIBRATION, defaults.notificationVibration),
+            autoAcceptFiles = prefs.getBoolean(KEY_AUTO_ACCEPT, defaults.autoAcceptFiles),
+            maxFileSizeMb = prefs.getInt(KEY_MAX_SIZE, defaults.maxFileSizeMb),
+            showNameToDevices = prefs.getBoolean(KEY_SHOW_NAME, defaults.showNameToDevices)
+        )
     }
 
     fun save(settings: AppSettings) {
         prefs.edit()
             .putString(KEY_MODE, settings.mode.name)
             .putString(KEY_ACCENT, settings.accent.name)
+            .putBoolean(KEY_NOTIFICATIONS, settings.notificationsEnabled)
+            .putBoolean(KEY_SOUND, settings.notificationSound)
+            .putBoolean(KEY_VIBRATION, settings.notificationVibration)
+            .putBoolean(KEY_AUTO_ACCEPT, settings.autoAcceptFiles)
+            .putInt(KEY_MAX_SIZE, settings.maxFileSizeMb)
+            .putBoolean(KEY_SHOW_NAME, settings.showNameToDevices)
             .apply()
+    }
+
+    private inline fun <reified T : Enum<T>> readEnum(key: String, fallback: T): T {
+        val stored = prefs.getString(key, null) ?: return fallback
+        return runCatching { enumValueOf<T>(stored) }.getOrDefault(fallback)
     }
 
     private companion object {
         const val KEY_MODE = "theme_mode"
         const val KEY_ACCENT = "accent"
+        const val KEY_NOTIFICATIONS = "notifications_enabled"
+        const val KEY_SOUND = "notification_sound"
+        const val KEY_VIBRATION = "notification_vibration"
+        const val KEY_AUTO_ACCEPT = "auto_accept_files"
+        const val KEY_MAX_SIZE = "max_file_size_mb"
+        const val KEY_SHOW_NAME = "show_name"
     }
 }

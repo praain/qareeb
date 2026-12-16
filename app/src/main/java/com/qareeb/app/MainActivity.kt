@@ -35,6 +35,7 @@ import com.qareeb.app.ui.DistanceInfoDialog
 import com.qareeb.app.ui.OnboardingScreen
 import com.qareeb.app.ui.QareebTheme
 import com.qareeb.app.ui.QareebViewModel
+import com.qareeb.app.ui.SettingsScreen
 import com.qareeb.app.ui.UiState
 
 class MainActivity : ComponentActivity() {
@@ -124,6 +125,17 @@ private fun QareebRoot(viewModel: QareebViewModel, state: UiState) {
         return
     }
 
+    if (state.showSettings) {
+        SettingsScreen(
+            settings = state.settings,
+            downloadFolder = viewModel.downloadFolder,
+            onChange = viewModel::updateSettings,
+            onClearHistory = viewModel::clearHistory,
+            onBack = viewModel::closeSettings
+        )
+        return
+    }
+
     if (state.profile == null) {
         OnboardingScreen(onDone = viewModel::saveProfile)
     } else if (state.activePeerId == null) {
@@ -133,7 +145,7 @@ private fun QareebRoot(viewModel: QareebViewModel, state: UiState) {
             onOpenChat = viewModel::openChat,
             onRefresh = viewModel::refresh,
             onShowDistanceInfo = viewModel::showDistanceInfo,
-            onSettings = viewModel::updateSettings,
+            onOpenSettings = viewModel::openSettings,
             onVoiceCall = viewModel::startCall
         )
     } else {
