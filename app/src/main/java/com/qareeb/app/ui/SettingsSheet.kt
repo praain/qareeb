@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -26,6 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -68,10 +68,17 @@ fun SettingsSheet(
                     label = stringResource(R.string.theme_light),
                     selected = settings.mode == ThemeMode.Light
                 ) { onChange(settings.copy(mode = ThemeMode.Light)) }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ThemeChip(
                     label = stringResource(R.string.theme_dark),
                     selected = settings.mode == ThemeMode.Dark
                 ) { onChange(settings.copy(mode = ThemeMode.Dark)) }
+                ThemeChip(
+                    label = stringResource(R.string.theme_space),
+                    selected = settings.mode == ThemeMode.Space
+                ) { onChange(settings.copy(mode = ThemeMode.Space)) }
             }
 
             Spacer(modifier = Modifier.height(22.dp))
@@ -81,17 +88,22 @@ fun SettingsSheet(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(modifier = Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 AccentDot(
                     accent = Accent.Teal,
                     label = stringResource(R.string.accent_teal),
                     selected = settings.accent == Accent.Teal
                 ) { onChange(settings.copy(accent = Accent.Teal)) }
                 AccentDot(
-                    accent = Accent.Indigo,
-                    label = stringResource(R.string.accent_indigo),
-                    selected = settings.accent == Accent.Indigo
-                ) { onChange(settings.copy(accent = Accent.Indigo)) }
+                    accent = Accent.Blue,
+                    label = stringResource(R.string.accent_blue),
+                    selected = settings.accent == Accent.Blue
+                ) { onChange(settings.copy(accent = Accent.Blue)) }
+                AccentDot(
+                    accent = Accent.Purple,
+                    label = stringResource(R.string.accent_purple),
+                    selected = settings.accent == Accent.Purple
+                ) { onChange(settings.copy(accent = Accent.Purple)) }
                 AccentDot(
                     accent = Accent.Amber,
                     label = stringResource(R.string.accent_amber),
@@ -125,11 +137,11 @@ private fun AccentDot(
     selected: Boolean,
     onClick: () -> Unit
 ) {
-    val color = schemeFor(accent, false).primary
+    val color = schemeFor(accent, ThemeMode.Light).primary
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
             modifier = Modifier
-                .size(44.dp)
+                .size(42.dp)
                 .clip(CircleShape)
                 .background(color)
                 .border(
@@ -144,7 +156,7 @@ private fun AccentDot(
                 Icon(
                     imageVector = Icons.Rounded.Check,
                     contentDescription = null,
-                    tint = androidx.compose.ui.graphics.Color.White
+                    tint = Color.White
                 )
             }
         }

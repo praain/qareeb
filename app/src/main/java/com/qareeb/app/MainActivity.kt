@@ -1,6 +1,7 @@
 package com.qareeb.app
 
 import android.Manifest
+import android.app.Activity
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -12,13 +13,18 @@ import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
 import com.qareeb.app.data.ThemeMode
 import com.qareeb.app.ui.CallScreen
 import com.qareeb.app.ui.CallState
@@ -40,12 +46,8 @@ class MainActivity : ComponentActivity() {
         Notifications.ensureChannels(this)
         setContent {
             val state by viewModel.state.collectAsState()
-            val dark = when (state.settings.mode) {
-                ThemeMode.System -> isSystemInDarkTheme()
-                ThemeMode.Light -> false
-                ThemeMode.Dark -> true
-            }
-            QareebTheme(darkTheme = dark, accent = state.settings.accent) {
+            QareebTheme(mode = state.settings.mode, accent = state.settings.accent) {
+                ApplySystemBars(mode = state.settings.mode)
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                     QareebRoot(viewModel, state)
                 }
@@ -61,6 +63,24 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         viewModel.setAppVisible(false)
         super.onStop()
+    }
+}
+
+/** Keeps the system bars in step with the chosen theme and accent. */
+@Composable
+private fun ApplySystemBars(mode: ThemeMode) {
+    val view = LocalView.current
+    val systemDark = isSystemInDarkTheme()
+    val dark = mode == ThemeMode.Dark || mode == ThemeMode.Space ||
+        (mode == ThemeMode.System && systemDark)
+    SideEffect {
+        val window = (view.context as? Activity)?.window ?: return@SideEffect
+        val background = MaterialTheme.colorScheme.background.toArgb()
+        window.statusBarColor = background
+        window.navigationBarColor = background
+        val controller = WindowCompat.getInsetsController(window, view)
+        controller.isAppearanceLightStatusBars = !dark
+        controller.isAppearanceLightNavigationBars = !dark
     }
 }
 

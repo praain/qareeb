@@ -54,9 +54,11 @@
     <string name="theme_system">حسب النظام</string>
     <string name="theme_light">فاتح</string>
     <string name="theme_dark">داكن</string>
+    <string name="theme_space">فضائي</string>
     <string name="settings_accent">اللون الأساسي</string>
     <string name="accent_teal">أخضر مزرق</string>
-    <string name="accent_indigo">نيلي</string>
+    <string name="accent_blue">أزرق</string>
+    <string name="accent_purple">بنفسجي</string>
     <string name="accent_amber">عنبري</string>
     <string name="accent_rose">وردي</string>
     <string name="settings_open">الإعدادات</string>

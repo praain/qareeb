@@ -2,9 +2,9 @@ package com.qareeb.app.data
 
 import android.content.Context
 
-enum class ThemeMode { System, Light, Dark }
+enum class ThemeMode { System, Light, Dark, Space }
 
-enum class Accent { Teal, Indigo, Amber, Rose }
+enum class Accent { Teal, Blue, Purple, Amber, Rose }
 
 data class AppSettings(
     val mode: ThemeMode = ThemeMode.System,
