@@ -39,7 +39,6 @@ import com.qareeb.app.R
 val REQUIRED_PERMISSIONS: List<String> = buildList {
     add(Manifest.permission.RECORD_AUDIO)
     add(Manifest.permission.CAMERA)
-    add(Manifest.permission.READ_CONTACTS)
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         add(Manifest.permission.POST_NOTIFICATIONS)
         add(Manifest.permission.READ_MEDIA_IMAGES)
