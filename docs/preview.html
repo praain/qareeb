@@ -104,6 +104,22 @@
     --on-primary-container:#EADCFF;--on-surface:#E4EAF6;--on-surface-variant:#AEBBD1;
     --surface-variant:#1A2438;--outline:#2C3A54;--online:#4ED18C}
   .space-frame .btn{color:#16003A}
+
+  .sect{margin-bottom:9px}
+  .sect-title{color:var(--primary);font-size:11px;font-weight:600;margin:0 4px 5px}
+  .sect-card{background:var(--surface);border-radius:14px;padding:8px 13px;box-shadow:0 1px 3px rgba(20,30,28,.08)}
+  .srow{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:5px 0;font-size:12.5px}
+  .srow .sub{font-size:10px;color:var(--on-surface-variant)}
+  .sw{width:38px;height:21px;border-radius:11px;background:var(--primary);position:relative;flex:0 0 38px}
+  .sw::after{content:"";position:absolute;top:3px;left:3px;width:15px;height:15px;border-radius:50%;background:#fff}
+  .sw.off{background:var(--outline)}
+  .sw.off::after{left:auto;right:3px}
+  .fchip{border:1px solid var(--outline);border-radius:999px;padding:3px 9px;font-size:10.5px;color:var(--on-surface-variant)}
+  .fchip.on{background:var(--primary-container);border-color:transparent;color:var(--on-primary-container);font-weight:600}
+  .dotrow{display:flex;gap:9px;margin-top:8px}
+  .adot{width:26px;height:26px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:#fff;font-size:12px}
+  .link{color:var(--primary);font-size:11.5px;padding-top:4px}
+  .settings-body{flex:1;overflow:hidden;padding:6px 14px}
 </style>
 </head>
 <body>
@@ -288,6 +304,77 @@
       </div>
     </div>
     <div class="caption">٥ · المظهر الفضائي باللون البنفسجي</div>
+  </div>
+</div>
+
+
+<div class="row" style="margin-top:26px">
+  <div class="frame-wrap">
+    <div class="phone">
+      <div class="statusbar"><span>٩:٤١</span><span>واي فاي • ٨٦٪</span></div>
+      <div class="chatbar" style="padding-bottom:6px">
+        <svg class="back" viewBox="0 0 24 24"><path d="M20,11H7.8l5.6,-5.6L12,4l-8,8l8,8l1.4,-1.4L7.8,13H20z"/></svg>
+        <div class="who"><div class="n">الإعدادات</div></div>
+      </div>
+      <div class="settings-body">
+        <div class="sect">
+          <div class="sect-title">المظهر</div>
+          <div class="sect-card">
+            <div style="display:flex;gap:6px;flex-wrap:wrap">
+              <span class="fchip on">حسب النظام</span><span class="fchip">فاتح</span>
+              <span class="fchip">داكن</span><span class="fchip">فضائي</span>
+            </div>
+            <div class="dotrow">
+              <div class="adot" style="background:#0B6B5B">✓</div>
+              <div class="adot" style="background:#1B5E9E"></div>
+              <div class="adot" style="background:#6236A8"></div>
+              <div class="adot" style="background:#8A5A00"></div>
+              <div class="adot" style="background:#8C2F49"></div>
+            </div>
+          </div>
+        </div>
+        <div class="sect">
+          <div class="sect-title">الإشعارات</div>
+          <div class="sect-card">
+            <div class="srow"><span>تشغيل الإشعارات</span><span class="sw"></span></div>
+            <div class="srow"><span>الصوت</span><span class="sw"></span></div>
+            <div class="srow"><span>الاهتزاز</span><span class="sw off"></span></div>
+          </div>
+        </div>
+        <div class="sect">
+          <div class="sect-title">الملفات</div>
+          <div class="sect-card">
+            <div class="srow"><span>استقبال الملفات تلقائيًا<div class="sub">عند الإيقاف تُرفض الملفات ويُبلَّغ المرسل.</div></span><span class="sw"></span></div>
+            <div class="srow" style="padding-top:8px"><span>أقصى حجم للملف</span></div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;padding-bottom:2px">
+              <span class="fchip">٥٠ م.ب</span><span class="fchip">١٠٠ م.ب</span>
+              <span class="fchip on">٢٠٠ م.ب</span><span class="fchip">٥٠٠ م.ب</span>
+            </div>
+          </div>
+        </div>
+        <div class="sect">
+          <div class="sect-title">الخصوصية</div>
+          <div class="sect-card">
+            <div class="srow"><span>إظهار اسمي للأجهزة الأخرى<div class="sub">عند الإيقاف يظهر معرّف الجهاز فقط.</div></span><span class="sw"></span></div>
+          </div>
+        </div>
+        <div class="sect">
+          <div class="sect-title">التخزين</div>
+          <div class="sect-card">
+            <div class="srow"><span>مجلد استقبال الملفات<div class="sub">Android/data/com.qareeb.app/files/received</div></span></div>
+            <div class="link" style="color:#B3261E">مسح سجل المحادثات</div>
+          </div>
+        </div>
+        <div class="sect">
+          <div class="sect-title">عن التطبيق</div>
+          <div class="sect-card">
+            <div class="srow"><span>الإصدار</span><span class="sub">0.1.0</span></div>
+            <div class="link">المستودع على GitHub</div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="caption">٦ · الإعدادات</div>
   </div>
 </div>
 
