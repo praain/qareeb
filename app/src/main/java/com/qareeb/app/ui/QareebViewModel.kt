@@ -14,6 +14,7 @@ import com.qareeb.app.core.FtpServer
 import com.qareeb.app.core.Peer
 import com.qareeb.app.data.AppSettings
 import com.qareeb.app.data.ChatItem
+import com.qareeb.app.data.ChatStore
 import com.qareeb.app.data.Profile
 import com.qareeb.app.data.ProfileStore
 import com.qareeb.app.data.SettingsStore
@@ -68,6 +69,7 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
 
     private val store = ProfileStore(app)
     private val settingsStore = SettingsStore(app)
+    private val chatStore = ChatStore(app)
     private var settings: AppSettings = settingsStore.load()
     private var appVisible = false
     private var ftpServer: FtpServer? = null
@@ -98,7 +100,9 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
         }
     )
 
-    private val _state = MutableStateFlow(UiState(profile = profile, settings = settings))
+    private val _state = MutableStateFlow(
+        UiState(profile = profile, settings = settings, chats = chatStore.loadAll())
+    )
     val state: StateFlow<UiState> = _state.asStateFlow()
 
     init {
@@ -352,6 +356,7 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun clearHistory() {
+        chatStore.clear()
         _state.value = _state.value.copy(chats = emptyMap())
     }
 
@@ -505,6 +510,7 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
         val list = (chats[peerId] ?: emptyList()) + item
         chats[peerId] = list
         _state.value = _state.value.copy(chats = chats)
+        chatStore.append(peerId, item)
     }
 
     private fun updateProgress(peerId: String, transferId: String, transferred: Long, total: Long) {
@@ -523,28 +529,34 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
     private fun finishProgress(peerId: String, transferId: String) {
         val chats = _state.value.chats.toMutableMap()
         val list = chats[peerId] ?: return
-        chats[peerId] = list.map { item ->
+        val updated = list.map { item ->
             if (item.id == transferId) item.copy(progress = null) else item
         }
+        chats[peerId] = updated
         _state.value = _state.value.copy(chats = chats)
+        chatStore.save(peerId, updated)
     }
 
     private fun markPendingFailed(peerId: String) {
         val chats = _state.value.chats.toMutableMap()
         val list = chats[peerId] ?: return
-        chats[peerId] = list.map { item ->
+        val updated = list.map { item ->
             if (item.progress != null) item.copy(failed = true, progress = null) else item
         }
+        chats[peerId] = updated
         _state.value = _state.value.copy(chats = chats, notice = "send_failed")
+        chatStore.save(peerId, updated)
     }
 
     private fun markFailed(peerId: String, itemId: String) {
         val chats = _state.value.chats.toMutableMap()
         val list = chats[peerId] ?: return
-        chats[peerId] = list.map { item ->
+        val updated = list.map { item ->
             if (item.id == itemId) item.copy(failed = true, progress = null) else item
         }
+        chats[peerId] = updated
         _state.value = _state.value.copy(chats = chats, notice = "send_failed")
+        chatStore.save(peerId, updated)
     }
 
     private fun displayName(uri: Uri): String? {
