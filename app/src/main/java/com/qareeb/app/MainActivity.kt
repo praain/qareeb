@@ -2,6 +2,7 @@ package com.qareeb.app
 
 import android.Manifest
 import android.app.Activity
+import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -51,7 +52,9 @@ import com.qareeb.app.ui.DevicesScreen
 import com.qareeb.app.ui.DistanceInfoDialog
 import com.qareeb.app.ui.OnboardingScreen
 import com.qareeb.app.ui.PermissionsScreen
+import com.qareeb.app.ui.OPTIONAL_PERMISSIONS
 import com.qareeb.app.ui.REQUIRED_PERMISSIONS
+import com.qareeb.app.ui.missingOptionalPermissions
 import com.qareeb.app.ui.missingPermissions
 import com.qareeb.app.ui.QareebTheme
 import com.qareeb.app.ui.QareebViewModel
@@ -116,6 +119,12 @@ private fun QareebRoot(viewModel: QareebViewModel, state: UiState) {
         ActivityResultContracts.RequestMultiplePermissions()
     ) { missing = missingPermissions(context) }
 
+    // Location is asked once and never gated on, so a refusal is not repeated at every launch.
+    val prefs = remember {
+        context.getSharedPreferences("qareeb_permissions", Context.MODE_PRIVATE)
+    }
+    var askedLocation by remember { mutableStateOf(prefs.getBoolean("asked_location", false)) }
+
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -125,10 +134,21 @@ private fun QareebRoot(viewModel: QareebViewModel, state: UiState) {
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    // Ask the normal way, with the system dialogs, as soon as the app opens.
+    // Ask the normal way, with the system dialogs, as soon as the app opens. The hard gate is the
+    // microphone, the camera and notifications; location rides along in the same pass because the
+    // network name needs it, and the app opens whether or not it is granted.
     LaunchedEffect(Unit) {
-        if (missing.isNotEmpty()) {
-            permissionLauncher.launch(REQUIRED_PERMISSIONS.toTypedArray())
+        val toAsk: List<String> = when {
+            missing.isNotEmpty() -> REQUIRED_PERMISSIONS + OPTIONAL_PERMISSIONS
+            !askedLocation && missingOptionalPermissions(context).isNotEmpty() -> OPTIONAL_PERMISSIONS
+            else -> emptyList()
+        }
+        if (toAsk.isNotEmpty()) {
+            if (!askedLocation) {
+                askedLocation = true
+                prefs.edit().putBoolean("asked_location", true).apply()
+            }
+            permissionLauncher.launch(toAsk.toTypedArray())
         }
     }
 

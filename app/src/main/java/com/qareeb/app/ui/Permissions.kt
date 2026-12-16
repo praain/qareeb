@@ -35,25 +35,38 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.qareeb.app.R
 
-/** Everything the app asks for at first launch. Without all of it the app stays closed. */
+/**
+ * The permissions the app cannot work without: the microphone and camera for calls, notifications
+ * for messages. Without all of them the app stays closed.
+ *
+ * Nothing for photos or files is asked for: the avatar comes from the system photo picker and
+ * attachments from the document picker, and both carry their own read grant.
+ */
 val REQUIRED_PERMISSIONS: List<String> = buildList {
     add(Manifest.permission.RECORD_AUDIO)
     add(Manifest.permission.CAMERA)
-    // Needed to read the Wi-Fi network name and signal strength; Android treats both as location.
-    add(Manifest.permission.ACCESS_FINE_LOCATION)
-    add(Manifest.permission.ACCESS_COARSE_LOCATION)
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         add(Manifest.permission.POST_NOTIFICATIONS)
-        add(Manifest.permission.READ_MEDIA_IMAGES)
-        add(Manifest.permission.READ_MEDIA_VIDEO)
-        add(Manifest.permission.READ_MEDIA_AUDIO)
-    } else {
-        add(Manifest.permission.READ_EXTERNAL_STORAGE)
     }
 }
 
-fun missingPermissions(context: Context): List<String> =
-    REQUIRED_PERMISSIONS.filter { permission ->
+/**
+ * Asked for once, never required. Android only hands over the Wi-Fi network name and signal
+ * strength when the app holds location, so refusing costs the network name, not the app: the home
+ * screen then says the name is unavailable instead of inventing one.
+ */
+val OPTIONAL_PERMISSIONS: List<String> = listOf(
+    Manifest.permission.ACCESS_FINE_LOCATION,
+    Manifest.permission.ACCESS_COARSE_LOCATION
+)
+
+fun missingPermissions(context: Context): List<String> = missing(context, REQUIRED_PERMISSIONS)
+
+fun missingOptionalPermissions(context: Context): List<String> =
+    missing(context, OPTIONAL_PERMISSIONS)
+
+private fun missing(context: Context, permissions: List<String>): List<String> =
+    permissions.filter { permission ->
         ContextCompat.checkSelfPermission(context, permission) != PackageManager.PERMISSION_GRANTED
     }
 
