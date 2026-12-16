@@ -99,4 +99,12 @@
     <string name="file_rejected_sender">رفض الجهاز الآخر الملف</string>
     <string name="mb">م.ب</string>
     <string name="clear">مسح</string>
+    <string name="settings_ftp">نقل الملفات (FTP)</string>
+    <string name="settings_ftp_enabled">تشغيل سيرفر FTP</string>
+    <string name="settings_ftp_desc">أسرع طريقة لنقل الملفات من الكمبيوتر على نفس الشبكة. الاتصال غير مشفّر، فاستخدمه على شبكة تثق بها فقط.</string>
+    <string name="settings_ftp_address">العنوان</string>
+    <string name="settings_ftp_user">المستخدم</string>
+    <string name="settings_ftp_pin">كلمة المرور</string>
+    <string name="settings_ftp_stopped">السيرفر متوقف</string>
+    <string name="settings_ftp_no_network">لا يوجد اتصال بشبكة محلية</string>
 </resources>

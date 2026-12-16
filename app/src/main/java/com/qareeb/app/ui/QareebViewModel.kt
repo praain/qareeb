@@ -10,6 +10,7 @@ import com.qareeb.app.core.Discovery
 import com.qareeb.app.core.Lan
 import com.qareeb.app.core.LanEvent
 import com.qareeb.app.core.FrameType
+import com.qareeb.app.core.FtpServer
 import com.qareeb.app.core.Peer
 import com.qareeb.app.data.AppSettings
 import com.qareeb.app.data.ChatItem
@@ -26,6 +27,8 @@ import org.json.JSONObject
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
+import java.net.Inet4Address
+import java.net.NetworkInterface
 
 data class DeviceRow(
     val peer: Peer,
@@ -55,7 +58,9 @@ data class UiState(
     val notice: String? = null,
     val settings: AppSettings = AppSettings(),
     val call: CallUi = CallUi(),
-    val showSettings: Boolean = false
+    val showSettings: Boolean = false,
+    val ftpRunning: Boolean = false,
+    val ftpAddress: String = ""
 )
 
 class QareebViewModel(app: Application) : AndroidViewModel(app) {
@@ -64,6 +69,7 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
     private val settingsStore = SettingsStore(app)
     private var settings: AppSettings = settingsStore.load()
     private var appVisible = false
+    private var ftpServer: FtpServer? = null
     private var audioCall: AudioCall? = null
     private var invitedPort = 0
     val deviceId: String = store.deviceId
@@ -95,6 +101,9 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
     val state: StateFlow<UiState> = _state.asStateFlow()
 
     init {
+        if (settings.ftpEnabled) {
+            viewModelScope.launch(Dispatchers.IO) { startFtpServer() }
+        }
         lan.filePolicy = { _, _, size ->
             settings.autoAcceptFiles && size <= settings.maxFileSizeBytes
         }
@@ -278,6 +287,59 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
     private fun advertisedName(): String {
         val name = profile?.name ?: "Qareeb"
         return if (settings.showNameToDevices) name else deviceId
+    }
+
+    val ftpUser: String = "qareeb"
+
+    val ftpPin: String
+        get() = settingsStore.ftpPin
+
+    fun setFtpEnabled(enabled: Boolean) {
+        updateSettings(settings.copy(ftpEnabled = enabled))
+        viewModelScope.launch(Dispatchers.IO) {
+            if (enabled) startFtpServer() else stopFtpServer()
+        }
+    }
+
+    private fun startFtpServer() {
+        if (ftpServer?.running == true) return
+        val ip = localIpAddress()
+        if (ip.isEmpty()) {
+            _state.value = _state.value.copy(ftpRunning = false, ftpAddress = "")
+            return
+        }
+        val server = FtpServer(
+            rootDir = File(lan.receivedFolder),
+            user = ftpUser,
+            pass = settingsStore.ftpPin,
+            localIp = ip,
+            port = FtpServer.DEFAULT_PORT
+        )
+        val started = server.start()
+        ftpServer = if (started) server else null
+        _state.value = _state.value.copy(
+            ftpRunning = started,
+            ftpAddress = if (started) "ftp://$ip:${FtpServer.DEFAULT_PORT}" else ""
+        )
+    }
+
+    private fun stopFtpServer() {
+        ftpServer?.stop()
+        ftpServer = null
+        _state.value = _state.value.copy(ftpRunning = false)
+    }
+
+    private fun localIpAddress(): String {
+        return try {
+            NetworkInterface.getNetworkInterfaces().toList()
+                .flatMap { it.inetAddresses.toList() }
+                .firstOrNull { address ->
+                    !address.isLoopbackAddress && address is Inet4Address && address.isSiteLocalAddress
+                }
+                ?.hostAddress ?: ""
+        } catch (e: Exception) {
+            ""
+        }
     }
 
     fun openSettings() {
@@ -509,6 +571,8 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
+        ftpServer?.stop()
+        ftpServer = null
         audioCall?.stop()
         audioCall = null
         discovery.stop()

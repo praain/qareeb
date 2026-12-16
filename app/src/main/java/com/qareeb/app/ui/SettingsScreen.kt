@@ -60,7 +60,12 @@ private const val REPO_URL = "https://github.com/praain/qareeb"
 fun SettingsScreen(
     settings: AppSettings,
     downloadFolder: String,
+    ftpRunning: Boolean,
+    ftpAddress: String,
+    ftpUser: String,
+    ftpPin: String,
     onChange: (AppSettings) -> Unit,
+    onToggleFtp: (Boolean) -> Unit,
     onClearHistory: () -> Unit,
     onBack: () -> Unit
 ) {
@@ -189,6 +194,29 @@ fun SettingsScreen(
                             label = { Text("$size ${stringResource(R.string.mb)}") }
                         )
                     }
+                }
+            }
+
+            SettingsSection(stringResource(R.string.settings_ftp)) {
+                SwitchRow(
+                    title = stringResource(R.string.settings_ftp_enabled),
+                    description = stringResource(R.string.settings_ftp_desc),
+                    checked = settings.ftpEnabled
+                ) { onToggleFtp(it) }
+                if (settings.ftpEnabled) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    InfoRow(
+                        stringResource(R.string.settings_ftp_address),
+                        when {
+                            ftpRunning -> ftpAddress
+                            ftpAddress.isEmpty() -> stringResource(R.string.settings_ftp_no_network)
+                            else -> stringResource(R.string.settings_ftp_stopped)
+                        }
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    InfoRow(stringResource(R.string.settings_ftp_user), ftpUser)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    InfoRow(stringResource(R.string.settings_ftp_pin), ftpPin)
                 }
             }
 

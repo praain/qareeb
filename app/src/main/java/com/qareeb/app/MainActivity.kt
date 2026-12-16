@@ -129,7 +129,12 @@ private fun QareebRoot(viewModel: QareebViewModel, state: UiState) {
         SettingsScreen(
             settings = state.settings,
             downloadFolder = viewModel.downloadFolder,
+            ftpRunning = state.ftpRunning,
+            ftpAddress = state.ftpAddress,
+            ftpUser = viewModel.ftpUser,
+            ftpPin = viewModel.ftpPin,
             onChange = viewModel::updateSettings,
+            onToggleFtp = viewModel::setFtpEnabled,
             onClearHistory = viewModel::clearHistory,
             onBack = viewModel::closeSettings
         )

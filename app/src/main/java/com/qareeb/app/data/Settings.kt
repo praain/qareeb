@@ -14,7 +14,8 @@ data class AppSettings(
     val notificationVibration: Boolean = true,
     val autoAcceptFiles: Boolean = true,
     val maxFileSizeMb: Int = 200,
-    val showNameToDevices: Boolean = true
+    val showNameToDevices: Boolean = true,
+    val ftpEnabled: Boolean = false
 ) {
     val maxFileSizeBytes: Long get() = maxFileSizeMb.toLong() * 1024L * 1024L
 }
@@ -33,7 +34,8 @@ class SettingsStore(context: Context) {
             notificationVibration = prefs.getBoolean(KEY_VIBRATION, defaults.notificationVibration),
             autoAcceptFiles = prefs.getBoolean(KEY_AUTO_ACCEPT, defaults.autoAcceptFiles),
             maxFileSizeMb = prefs.getInt(KEY_MAX_SIZE, defaults.maxFileSizeMb),
-            showNameToDevices = prefs.getBoolean(KEY_SHOW_NAME, defaults.showNameToDevices)
+            showNameToDevices = prefs.getBoolean(KEY_SHOW_NAME, defaults.showNameToDevices),
+            ftpEnabled = prefs.getBoolean(KEY_FTP, defaults.ftpEnabled)
         )
     }
 
@@ -47,8 +49,19 @@ class SettingsStore(context: Context) {
             .putBoolean(KEY_AUTO_ACCEPT, settings.autoAcceptFiles)
             .putInt(KEY_MAX_SIZE, settings.maxFileSizeMb)
             .putBoolean(KEY_SHOW_NAME, settings.showNameToDevices)
+            .putBoolean(KEY_FTP, settings.ftpEnabled)
             .apply()
     }
+
+    /** The PIN the computer must send to use the FTP server. Made once, then kept. */
+    val ftpPin: String
+        get() {
+            val existing = prefs.getString(KEY_FTP_PIN, null)
+            if (existing != null) return existing
+            val pin = (1000..9999).random().toString()
+            prefs.edit().putString(KEY_FTP_PIN, pin).apply()
+            return pin
+        }
 
     private inline fun <reified T : Enum<T>> readEnum(key: String, fallback: T): T {
         val stored = prefs.getString(key, null) ?: return fallback
@@ -64,5 +77,7 @@ class SettingsStore(context: Context) {
         const val KEY_AUTO_ACCEPT = "auto_accept_files"
         const val KEY_MAX_SIZE = "max_file_size_mb"
         const val KEY_SHOW_NAME = "show_name"
+        const val KEY_FTP = "ftp_enabled"
+        const val KEY_FTP_PIN = "ftp_pin"
     }
 }
