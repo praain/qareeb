@@ -33,6 +33,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.FileOutputStream
 import java.net.Inet4Address
 import java.net.NetworkInterface
 import java.util.UUID
@@ -157,11 +158,15 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun saveProfile(name: String, photoUri: Uri?) {
+    fun saveProfile(name: String, photoUri: Uri?, cropped: android.graphics.Bitmap? = null) {
         val clean = name.trim()
         if (clean.isEmpty()) return
         viewModelScope.launch(Dispatchers.IO) {
-            val photo = if (photoUri != null) copyPhoto(photoUri) else profile?.photoPath
+            val photo = when {
+                cropped != null -> saveCroppedPhoto(cropped)
+                photoUri != null -> copyPhoto(photoUri)
+                else -> profile?.photoPath
+            }
             val updated = Profile(clean, photo)
             profile = updated
             store.save(updated)
@@ -722,6 +727,17 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
         } catch (e: Exception) {
             null
         }
+    }
+
+    private fun saveCroppedPhoto(bitmap: android.graphics.Bitmap): String? = try {
+        val dir = File(getApplication<Application>().filesDir, "profile").apply { mkdirs() }
+        val target = File(dir, "avatar.jpg")
+        FileOutputStream(target).use { out ->
+            bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 92, out)
+        }
+        target.absolutePath
+    } catch (e: Exception) {
+        profile?.photoPath
     }
 
     private fun copyPhoto(uri: Uri): String? {

@@ -8,28 +8,27 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -42,8 +41,14 @@ import com.qareeb.app.R
 val REQUIRED_PERMISSIONS: List<String> = buildList {
     add(Manifest.permission.RECORD_AUDIO)
     add(Manifest.permission.CAMERA)
+    add(Manifest.permission.READ_CONTACTS)
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         add(Manifest.permission.POST_NOTIFICATIONS)
+        add(Manifest.permission.READ_MEDIA_IMAGES)
+        add(Manifest.permission.READ_MEDIA_VIDEO)
+        add(Manifest.permission.READ_MEDIA_AUDIO)
+    } else {
+        add(Manifest.permission.READ_EXTERNAL_STORAGE)
     }
 }
 
@@ -60,6 +65,13 @@ fun openAppSettings(context: Context) {
     runCatching { context.startActivity(intent) }
 }
 
+/**
+ * The gate the app opens on while a permission is still missing.
+ *
+ * There is no text and no button: the request fires automatically from the caller. Android stops
+ * showing the dialog after two refusals, so the lock itself opens this app's settings page, which
+ * is the only route left once that happens.
+ */
 @Composable
 fun PermissionsScreen(
     deniedBefore: Boolean,
@@ -67,7 +79,12 @@ fun PermissionsScreen(
     onOpenSettings: () -> Unit
 ) {
     val context = LocalContext.current
-    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+    ) {
+        StarfieldBackground()
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -77,57 +94,35 @@ fun PermissionsScreen(
         ) {
             Box(
                 modifier = Modifier
-                    .size(88.dp)
+                    .size(112.dp)
                     .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primaryContainer),
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
+                    .border(
+                        1.dp,
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.55f),
+                        CircleShape
+                    )
+                    .clickable {
+                        openAppSettings(context)
+                        onOpenSettings()
+                    },
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Lock,
-                    contentDescription = null,
+                    contentDescription = stringResource(R.string.perm_open_settings),
                     tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(40.dp)
+                    modifier = Modifier.size(46.dp)
                 )
             }
-            Spacer(modifier = Modifier.height(22.dp))
+            Spacer(modifier = Modifier.height(24.dp))
             Text(
                 text = stringResource(R.string.perm_title),
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.SemiBold,
-                textAlign = TextAlign.Center
+                textAlign = TextAlign.Center,
+                color = Color.White
             )
-            Spacer(modifier = Modifier.height(12.dp))
-            Text(
-                text = stringResource(R.string.perm_body),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center
-            )
-            if (deniedBefore) {
-                Spacer(modifier = Modifier.height(12.dp))
-                Text(
-                    text = stringResource(R.string.perm_denied),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                    textAlign = TextAlign.Center
-                )
-            }
-            Spacer(modifier = Modifier.height(28.dp))
-            Button(
-                onClick = onRequest,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp)
-            ) {
-                Text(stringResource(R.string.perm_grant))
-            }
-            Spacer(modifier = Modifier.height(10.dp))
-            TextButton(onClick = {
-                openAppSettings(context)
-                onOpenSettings()
-            }) {
-                Text(stringResource(R.string.perm_open_settings))
-            }
         }
     }
 }

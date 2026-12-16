@@ -8,6 +8,10 @@
     <string name="onboarding_photo_add">إضافة صورة</string>
     <string name="onboarding_photo_change">تغيير الصورة</string>
     <string name="onboarding_continue">متابعة</string>
+    <string name="onboarding_crop_title">تعديل الصورة</string>
+    <string name="onboarding_crop_hint">اسحب بإصبعين للتكبير والتصغير، وحرّك الصورة لحد ما تظبط.</string>
+    <string name="onboarding_crop_loading">جارٍ تحميل الصورة…</string>
+    <string name="onboarding_crop_done">تم</string>
     <string name="onboarding_name_required">الاسم مطلوب</string>
     <string name="devices_title">الأجهزة القريبة</string>
     <string name="devices_subtitle">على نفس شبكة الواي فاي</string>
