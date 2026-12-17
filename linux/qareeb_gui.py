@@ -1744,7 +1744,7 @@ function renderFiles() {
       const icon = e.dir ? "📁" : "📄";
       const left = e.dir
         ? '<span class="badge">مجلد</span>'
-        : '<span class="hint mono">' + humanSize(e.size) + '</span>';
+        : '<span class="hint mono" dir="ltr">' + humanSize(e.size) + '</span>';
       const box = e.dir ? "" : '<input type="checkbox" class="pick" data-path="' + esc(full) + '"' +
         (filesSel.has(full) ? " checked" : "") + '>';
       return '<div class="fileitem" data-entry="' + esc(full) + '" data-dir="' + (e.dir ? "1" : "") + '">' +
@@ -1866,8 +1866,8 @@ function render() {
     ftpLoadedFor = selected;
     loadFtpFiles();
   }
-  if (tab === "files" && state.files && state.files.wired && selected && filesLoadedFor !== selected) {
-    filesLoadedFor = selected;
+  if (tab === "files" && state.files && state.files.wired && filesLoadedFor !== "auto") {
+    filesLoadedFor = "auto";
     loadFiles(filesPath);
   }
 }
@@ -1963,7 +1963,7 @@ document.querySelectorAll(".tab").forEach(el => el.onclick = () => {
   tab = el.dataset.tab;
   document.getElementById("panel-" + tab).classList.add("active");
   if (tab === "admin") loadFtpFiles();
-  if (tab === "files" && state && state.files && state.files.wired) loadFiles(filesPath);
+  if (tab === "files" && state && state.files && state.files.wired) { filesLoadedFor = "auto"; loadFiles(filesPath); }
 });
 document.getElementById("refresh").onclick = async () => { await api("/api/refresh", {}); refresh(); toast("بدور على الأجهزة..."); };
 document.getElementById("send").onclick = sendText;
