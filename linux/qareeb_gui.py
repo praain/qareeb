@@ -16,6 +16,7 @@ import importlib.machinery
 import importlib.util
 import json
 import os
+import shutil
 import socket
 import subprocess
 import sys
@@ -110,6 +111,13 @@ class App:
         self.signals = []
         self.sig_seq = 0
         self.first_seen = {}
+        self.files = (DemoPhoneFiles(self, args.files_demo) if getattr(args, "files_demo", "")
+                      else PhoneFiles(self))
+        self.transfers = {}
+        self.transfer_seq = 0
+        self.files_dest = os.path.abspath(os.path.expanduser(
+            getattr(args, "files_dest", "") or settings.get("files_dest")
+            or os.path.join(os.path.expanduser("~"), "Downloads", "qareeb")))
 
     def log_event(self, text):
         with self.lock:
@@ -588,6 +596,117 @@ class App:
         self.log_event("فتحت %s" % os.path.basename(real))
         return {"ok": True}
 
+    # -- files off the phone ----------------------------------------------
+
+    def start_transfer(self, name, size, dest, reader):
+        """One file off the phone, written in the background.
+
+        The reader is anything that yields byte chunks: today the demo folder, later
+        the socket frames the phone sends. The writing, the .part rename and the
+        never-overwrite naming are the same either way.
+        """
+        with self.lock:
+            self.transfer_seq += 1
+            transfer_id = "f%d" % self.transfer_seq
+        transfer = None
+        try:
+            transfer = Transfer(transfer_id, name, size, dest, self._transfer_changed)
+        except OSError as exc:
+            raise LookupError("مش قادر أكتب في المجلد: %s" % exc)
+        with self.lock:
+            self.transfers[transfer_id] = transfer
+
+        def run():
+            try:
+                for chunk in reader():
+                    transfer.write(chunk)
+                transfer.finish()
+                self.log_event("نزلت %s (%s)" % (transfer.name, core.human(transfer.size)))
+            except Exception as exc:
+                transfer.fail(exc)
+                self.log_event("فشل سحب %s: %s" % (transfer.name, exc))
+
+        threading.Thread(target=run, daemon=True).start()
+        return transfer
+
+    def _transfer_changed(self, transfer):
+        with self.lock:
+            self.transfers[transfer.id] = transfer
+
+    def files_state(self):
+        with self.lock:
+            transfers = [t.snapshot() for t in self.transfers.values()][-40:]
+        return {
+            "wired": bool(getattr(self.files, "wired", False)),
+            "trust": self.files.trust(),
+            "dest": self.files_dest,
+            "home": os.path.expanduser("~"),
+            "transfers": transfers,
+            "demo": bool(getattr(self.files, "demo", False)),
+        }
+
+    def files_list(self, path=""):
+        return self.files.list(path)
+
+    def files_trust(self, action):
+        action = str(action or "status")
+        if action == "request":
+            result = self.files.request_trust()
+            self.log_event("طلبت توثيق اللابتوب على الموبايل")
+            return {"trust": result}
+        if action == "revoke":
+            self.log_event("شلت توثيق اللابتوب من الموبايل")
+            return {"trust": self.files.revoke_trust()}
+        return {"trust": self.files.trust()}
+
+    def files_pull(self, paths, dest=""):
+        chosen = os.path.abspath(os.path.expanduser(str(dest or self.files_dest)))
+        try:
+            os.makedirs(chosen, exist_ok=True)
+        except OSError as exc:
+            raise LookupError("مش قادر أعمل المجلد: %s" % exc)
+        self.files_dest = chosen
+        settings = load_settings()
+        settings["files_dest"] = chosen
+        save_settings(settings)
+        result = self.files.pull([str(p) for p in (paths or [])], chosen)
+        result["dest"] = chosen
+        return result
+
+    def files_open(self, path=""):
+        target = os.path.abspath(os.path.expanduser(str(path or self.files_dest)))
+        if not os.path.isdir(target):
+            raise LookupError("المجلد مش موجود")
+        opener = None
+        for name in ("xdg-open", "gio", "open"):
+            opener = shutil.which(name)
+            if opener:
+                break
+        if not opener:
+            raise LookupError("مفيش برنامج لفتح المجلدات على النظام ده")
+        args = [opener, "open", target] if opener.endswith("gio") else [opener, target]
+        subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return {"ok": True, "path": target}
+
+    def local_dirs(self, path=""):
+        """The laptop's own folders, for picking where pulled files land."""
+        target = os.path.abspath(os.path.expanduser(str(path or os.path.expanduser("~"))))
+        if not os.path.isdir(target):
+            raise LookupError("المجلد مش موجود")
+        dirs = []
+        try:
+            for name in sorted(os.listdir(target), key=str.lower):
+                if name.startswith("."):
+                    continue
+                full = os.path.join(target, name)
+                if os.path.isdir(full):
+                    dirs.append({"name": name, "path": full})
+        except OSError as exc:
+            raise LookupError("مش قادر أقرا المجلد: %s" % exc)
+        parent = os.path.dirname(target)
+        return {"path": target, "parent": parent if parent != target else "",
+                "dirs": dirs, "writable": os.access(target, os.W_OK)}
+
     def state(self):
         with self.lock:
             chats = {peer: list(items) for peer, items in self.chats.items()}
@@ -602,6 +721,7 @@ class App:
             "chats": chats,
             "protocol": "QRB1 v1",
             "call": self.call_snapshot(),
+            "files": self.files_state(),
             "log": list(self.log[-120:]),
             "ftp": {
                 "on": self.ftp_server is not None,
@@ -670,6 +790,200 @@ class App:
         save_settings(settings)
         self.discovery.ftp_port = self.ftp_port
         return {"ok": True}
+
+
+
+# --------------------------------------------------------------- phone files
+
+class FilesUnwired(LookupError):
+    """The phone's file frames are not in this build yet."""
+
+
+def unique_path(folder, name):
+    """name.ext, then name (2).ext, name (3).ext - never overwrite what is already there."""
+    base = core.safe_name(name) or "file"
+    stem, dot, suffix = base.rpartition(".")
+    if not dot:
+        stem, suffix = base, ""
+    candidate = os.path.join(folder, base)
+    counter = 2
+    while os.path.exists(candidate):
+        tail = ("%s (%d)" % (stem, counter)) + (("." + suffix) if suffix else "")
+        candidate = os.path.join(folder, tail)
+        counter += 1
+    return candidate
+
+
+class Transfer:
+    """One file coming off the phone: written to a .part file, renamed when complete."""
+
+    def __init__(self, transfer_id, name, size, dest, on_change):
+        self.id = transfer_id
+        self.name = core.safe_name(name) or "file"
+        self.size = int(size or 0)
+        self.dest = dest
+        self.on_change = on_change
+        self.received = 0
+        self.state = "running"
+        self.error = ""
+        os.makedirs(dest, exist_ok=True)
+        self.path = unique_path(dest, self.name)
+        self.part = self.path + ".part"
+        self.handle = open(self.part, "wb")
+
+    def write(self, chunk):
+        self.handle.write(chunk)
+        self.received += len(chunk)
+        self.on_change(self)
+
+    def finish(self):
+        try:
+            self.handle.flush()
+            os.fsync(self.handle.fileno())
+        finally:
+            self.handle.close()
+        os.replace(self.part, self.path)
+        self.state = "done"
+        self.on_change(self)
+        return self.path
+
+    def fail(self, reason):
+        self.error = str(reason or "فشل")
+        self.state = "failed"
+        try:
+            self.handle.close()
+        except OSError:
+            pass
+        try:
+            if os.path.exists(self.part):
+                os.remove(self.part)
+        except OSError:
+            pass
+        self.on_change(self)
+
+    def snapshot(self):
+        return {"id": self.id, "name": self.name, "size": self.size, "received": self.received,
+                "state": self.state, "path": self.path if self.state == "done" else "",
+                "dest": self.dest, "error": self.error}
+
+
+class PhoneFiles:
+    """The phone's folders, over the Qareeb link.
+
+    Listing folders and pulling files from a device the phone has trusted is being
+    added to the Android side right now. Until those frames are in hand this
+    adapter refuses to invent a protocol: it reports itself unwired and the panel
+    says the phone needs the newer build. The panel, the destination folder and the
+    writing of the files are finished and tested through DemoPhoneFiles below.
+    """
+
+    wired = False
+    demo = False
+
+    def __init__(self, app):
+        self.app = app
+
+    def trust(self):
+        return {"wired": False, "trusted": False, "pending": False, "name": "", "fingerprint": ""}
+
+    def request_trust(self):
+        raise FilesUnwired("الموبايل محتاج نسخة قريب الجديدة عشان توثّق اللابتوب")
+
+    def revoke_trust(self):
+        return {"ok": True}
+
+    def list(self, path=""):
+        raise FilesUnwired("قايمة ملفات الموبايل محتاجة نسخة قريب الجديدة")
+
+    def pull(self, paths, dest):
+        raise FilesUnwired("سحب الملفات من الموبايل محتاج نسخة قريب الجديدة")
+
+
+class DemoPhoneFiles:
+    """A local folder standing in for the phone, for the tests and for trying the panel.
+
+    Only reachable with --files-demo, never in a normal run, and the panel says it
+    is a stand-in at the top so nobody mistakes it for his phone.
+    """
+
+    wired = True
+    demo = True
+
+    def __init__(self, app, root):
+        self.app = app
+        self.root = os.path.abspath(os.path.expanduser(root))
+        os.makedirs(self.root, exist_ok=True)
+        self.trusted = False
+        self.pending = False
+
+    def _inside(self, path):
+        clean = os.path.normpath("/" + str(path or "").strip("/"))
+        full = os.path.abspath(os.path.join(self.root, clean.lstrip("/")))
+        if full != self.root and not full.startswith(self.root + os.sep):
+            raise LookupError("المسار ده خارج مجلد الموبايل")
+        return full, clean
+
+    def trust(self):
+        return {"wired": True, "trusted": self.trusted, "pending": self.pending,
+                "name": self.app.name, "fingerprint": "QRB-" + self.app.id[:8].upper(),
+                "demo": True}
+
+    def request_trust(self):
+        self.pending = True
+        threading.Timer(1.2, self._approve).start()
+        return self.trust()
+
+    def _approve(self):
+        self.pending = False
+        self.trusted = True
+        self.app.log_event("وثّقت اللابتوب على الموبايل (تجريبي)")
+
+    def revoke_trust(self):
+        self.trusted = False
+        return self.trust()
+
+    def list(self, path=""):
+        full, clean = self._inside(path)
+        if not os.path.isdir(full):
+            raise LookupError("المجلد مش موجود على الموبايل")
+        entries = []
+        for name in sorted(os.listdir(full), key=lambda n: (not os.path.isdir(os.path.join(full, n)), n.lower())):
+            if name.startswith("."):
+                continue
+            target = os.path.join(full, name)
+            try:
+                stat = os.stat(target)
+            except OSError:
+                continue
+            entries.append({"name": name, "dir": os.path.isdir(target),
+                            "size": 0 if os.path.isdir(target) else stat.st_size,
+                            "mtime": int(stat.st_mtime * 1000)})
+        parent = "/".join(clean.strip("/").split("/")[:-1])
+        return {"path": clean.strip("/"), "parent": parent, "entries": entries,
+                "trusted": self.trusted}
+
+    def pull(self, paths, dest):
+        if not self.trusted:
+            raise LookupError("الموبايل لسه مش واثق في اللابتوب، وثّقه الأول")
+        queue = []
+        for path in paths:
+            full, clean = self._inside(path)
+            if not os.path.isfile(full):
+                raise LookupError("الملف مش موجود: %s" % path)
+            queue.append((full, os.path.basename(full)))
+        for full, name in queue:
+            self.app.start_transfer(name, os.path.getsize(full), dest,
+                                    reader=lambda f=full: self._chunks(f))
+        return {"ok": True, "count": len(queue)}
+
+    @staticmethod
+    def _chunks(path):
+        with open(path, "rb") as handle:
+            while True:
+                chunk = handle.read(core.CHUNK_SIZE)
+                if not chunk:
+                    return
+                yield chunk
 
 
 # ------------------------------------------------------------------ web layer
@@ -831,13 +1145,46 @@ PAGE = r"""<!doctype html>
     </div>
     <div class="panel" id="panel-files">
       <div class="card">
-        <h3>سيرفر الـFTP بتاعي</h3>
-        <div class="row"><code id="myFtp">-</code><button id="copyFtp">نسخ</button></div>
-        <div class="hint">افتح العنوان ده من مدير الملفات على الموبايل أو أي جهاز على نفس الشبكة. الملفات بتتحفظ في <span id="myFolder"></span>.</div>
+        <h3>ملفات الموبايل</h3>
+        <div class="row">
+          <span class="badge" id="trustBadge">-</span>
+          <span class="grow hint" id="trustHint"></span>
+          <button id="trustBtn">وثّق اللابتوب</button>
+        </div>
+        <div class="hint">التوثيق مرة واحدة على الموبايل. بعدها اللابتوب ده يقدر يشوف مجلدات الموبايل ويسحب منها من غير ما توافق على كل ملف.</div>
       </div>
       <div class="card">
-        <h3>ابعت ملف للموبايل</h3>
-        <div class="row"><button id="ftpPut">اختار ملف وارفعه</button><input type="file" id="ftpInput" style="display:none">
+        <div class="row">
+          <button id="filesUp" title="مجلد فوق">⬆</button>
+          <code class="grow" id="filesPath" style="overflow:hidden;text-overflow:ellipsis">/</code>
+          <button id="filesRefresh">تحديث</button>
+        </div>
+        <div class="filelist" id="phoneFiles"><div class="empty">افتح اللوحة عشان تشوف ملفات الموبايل</div></div>
+        <div class="row">
+          <label class="switch"><input type="checkbox" id="filesAll"> <span>تحديد الكل</span></label>
+          <span class="hint grow" id="filesPicked"></span>
+        </div>
+      </div>
+      <div class="card">
+        <h3>هينزل فين</h3>
+        <div class="row"><input type="text" id="filesDest" placeholder="مسار المجلد على اللاب"><button id="filesPick">اختار مجلد</button></div>
+        <div id="dirPicker" style="display:none">
+          <div class="row"><button id="dirUp">⬆</button><code class="grow" id="dirPath" style="overflow:hidden;text-overflow:ellipsis"></code><button id="dirUse">استخدم ده</button></div>
+          <div class="filelist" id="dirList"></div>
+        </div>
+        <div class="row"><button class="primary" id="filesPull">اسحب المحدد</button>
+          <button id="filesOpenFolder">افتح المجلد</button>
+          <span class="hint" id="filesHint"></span></div>
+      </div>
+      <div class="card">
+        <h3>اللي نزل</h3>
+        <div class="log" id="transfers"><div class="empty">لسه مفيش ملفات نزلت</div></div>
+      </div>
+      <div class="card">
+        <h3>أو عن طريق FTP</h3>
+        <div class="row"><code id="myFtp">-</code><button id="copyFtp">نسخ</button></div>
+        <div class="hint">افتح العنوان ده من مدير الملفات على الموبايل أو أي جهاز على نفس الشبكة. الملفات بتتحفظ في <span id="myFolder"></span>.</div>
+        <div class="row"><button id="ftpPut">ارفع ملف للموبايل</button><input type="file" id="ftpInput" style="display:none">
           <span class="hint" id="ftpPeerHint">اختار جهاز الأول</span></div>
         <div class="hint">بيروح على مجلد الاستقبال في التطبيق عن طريق FTP على البورت 2221.</div>
       </div>
@@ -1343,12 +1690,185 @@ async function pollSignals() {
 }
 function startPolling() { if (pollerOn) return; pollerOn = true; pollSignals(); }
 
+/* ------------------------------------------------------- files off the phone */
+let filesPath = "", filesEntries = [], filesSel = new Set(), filesLoadedFor = null;
+let dirPath = "", dirDirs = [];
+
+function humanSize(n) {
+  if (!n) return "0 B";
+  const u = ["B", "KB", "MB", "GB"]; let i = 0, v = n;
+  while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
+  return (i ? v.toFixed(1) : v) + " " + u[i];
+}
+function filesJoin(base, name) { return (base ? base.replace(/\/+$/, "") + "/" : "") + name; }
+
+function renderFiles() {
+  const f = (state && state.files) || {};
+  const trust = f.trust || {};
+  const badge = document.getElementById("trustBadge");
+  const hint = document.getElementById("trustHint");
+  const btn = document.getElementById("trustBtn");
+  btn.disabled = false;
+  if (!f.wired) {
+    badge.textContent = "محتاج نسخة الموبايل الجديدة";
+    badge.className = "badge";
+    hint.textContent = "قايمة مجلدات الموبايل والسحب من غير موافقة كل مرة محتاجين نسخة قريب الجديدة على الموبايل. لحد ما تنزل، سحب الملفات شغال من تاب الإدارة عن طريق FTP بالـPIN.";
+    btn.textContent = "وثّق اللابتوب";
+    btn.disabled = true;
+  } else if (trust.trusted) {
+    badge.textContent = "الموبايل واثق في اللابتوب";
+    badge.className = "badge on";
+    hint.textContent = (trust.name ? trust.name + " · " : "") + (trust.fingerprint || "") + (f.demo ? " · وضع تجريبي" : "");
+    btn.textContent = "شيل التوثيق";
+  } else if (trust.pending) {
+    badge.textContent = "مستني موافقتك على الموبايل";
+    badge.className = "badge";
+    hint.textContent = "روح للموبايل: الإدارة ← الأجهزة الموثوقة، ووافق على «" + (trust.name || "اللابتوب") + "» (" + (trust.fingerprint || "") + ").";
+    btn.textContent = "استنى شوية…";
+    btn.disabled = true;
+  } else {
+    badge.textContent = "غير موثّق";
+    badge.className = "badge";
+    hint.textContent = "اضغط وثّق، وبعدين وافق على «" + (trust.name || "اللابتوب") + "» من تطبيق الموبايل مرة واحدة.";
+    btn.textContent = "وثّق اللابتوب";
+  }
+
+  const list = document.getElementById("phoneFiles");
+  if (!f.wired) {
+    list.innerHTML = '<div class="empty">مفيش قايمة لسه</div>';
+  } else if (!filesEntries.length) {
+    list.innerHTML = '<div class="empty">المجلد فاضي، أو اضغط تحديث</div>';
+  } else {
+    list.innerHTML = filesEntries.map(e => {
+      const full = filesJoin(filesPath, e.name);
+      const icon = e.dir ? "📁" : "📄";
+      const left = e.dir
+        ? '<span class="badge">مجلد</span>'
+        : '<span class="hint mono">' + humanSize(e.size) + '</span>';
+      const box = e.dir ? "" : '<input type="checkbox" class="pick" data-path="' + esc(full) + '"' +
+        (filesSel.has(full) ? " checked" : "") + '>';
+      return '<div class="fileitem" data-entry="' + esc(full) + '" data-dir="' + (e.dir ? "1" : "") + '">' +
+        box + '<span>' + icon + '</span><span class="grow">' + esc(e.name) + '</span>' + left + '</div>';
+    }).join("");
+    list.querySelectorAll("[data-entry]").forEach(row => {
+      const full = row.dataset.entry;
+      const isDir = row.dataset.dir === "1";
+      row.onclick = ev => {
+        if (ev.target.classList.contains("pick")) return;
+        if (isDir) loadFiles(full);
+        else {
+          const box = row.querySelector(".pick");
+          box.checked = !box.checked;
+          if (box.checked) filesSel.add(full); else filesSel.delete(full);
+          renderFiles();
+        }
+      };
+    });
+    list.querySelectorAll(".pick").forEach(box => box.onchange = () => {
+      if (box.checked) filesSel.add(box.dataset.path); else filesSel.delete(box.dataset.path);
+      renderFiles();
+    });
+  }
+  document.getElementById("filesPath").textContent = "/" + (filesPath || "");
+  document.getElementById("filesUp").disabled = !filesPath;
+  const picked = filesEntries.filter(e => !e.dir && filesSel.has(filesJoin(filesPath, e.name)));
+  const bytes = picked.reduce((sum, e) => sum + (e.size || 0), 0);
+  document.getElementById("filesPicked").textContent = picked.length
+    ? (picked.length + " ملف · " + humanSize(bytes)) : "اختار ملفات من القايمة";
+  document.getElementById("filesPull").disabled = !f.wired || !picked.length || !(trust.trusted);
+  const all = filesEntries.filter(e => !e.dir);
+  const allBox = document.getElementById("filesAll");
+  allBox.checked = all.length > 0 && all.every(e => filesSel.has(filesJoin(filesPath, e.name)));
+  allBox.disabled = !f.wired || !all.length;
+
+  const dest = document.getElementById("filesDest");
+  if (document.activeElement !== dest && f.dest) dest.value = f.dest;
+
+  const transfers = f.transfers || [];
+  const box = document.getElementById("transfers");
+  box.innerHTML = transfers.length ? transfers.slice().reverse().map(t => {
+    const pct = t.size ? Math.min(100, Math.round(t.received * 100 / t.size)) : (t.state === "done" ? 100 : 0);
+    const stateText = t.state === "done" ? "خلص" : t.state === "failed" ? ("فشل: " + (t.error || "")) : (pct + "%");
+    return '<div><span class="t">' + (t.state === "done" ? "✓" : t.state === "failed" ? "✕" : "↓") + '</span>' +
+      '<span class="grow">' + esc(t.name) + '</span><span class="t">' + humanSize(t.received) + ' / ' +
+      humanSize(t.size) + ' · ' + esc(stateText) + '</span></div>';
+  }).join("") : '<div class="empty">لسه مفيش ملفات نزلت</div>';
+}
+
+async function loadFiles(path) {
+  try {
+    const res = await api("/api/files/list", {path: path || ""});
+    filesPath = res.path || "";
+    filesEntries = res.entries || [];
+    filesSel = new Set();
+    filesLoadedFor = selected;
+    renderFiles();
+  } catch (e) {
+    filesEntries = [];
+    filesPath = path || "";
+    renderFiles();
+    toast("مش قادر أجيب القايمة: " + e.message);
+  }
+}
+
+async function pullFiles() {
+  const paths = filesEntries.filter(e => !e.dir && filesSel.has(filesJoin(filesPath, e.name)))
+    .map(e => filesJoin(filesPath, e.name));
+  if (!paths.length) return toast("اختار ملف الأول");
+  const dest = document.getElementById("filesDest").value.trim();
+  const btn = document.getElementById("filesPull");
+  btn.disabled = true;
+  try {
+    const res = await api("/api/files/pull", {paths, dest});
+    toast("بسحب " + res.count + " ملف إلى " + res.dest);
+    filesSel = new Set();
+    refresh();
+  } catch (e) { toast("فشل السحب: " + e.message); }
+  btn.disabled = false;
+}
+
+async function loadDirs(path) {
+  try {
+    const res = await api("/api/files/dirs", {path: path || ""});
+    dirPath = res.path;
+    dirDirs = res.dirs || [];
+    document.getElementById("dirPath").textContent = dirPath;
+    document.getElementById("dirList").innerHTML = dirDirs.length
+      ? dirDirs.map(d => '<div class="fileitem" data-dir="' + esc(d.path) + '"><span>📁</span><span class="grow">' +
+          esc(d.name) + '</span></div>').join("")
+      : '<div class="empty">مفيش مجلدات جوه ده</div>';
+    document.getElementById("dirList").querySelectorAll("[data-dir]").forEach(row =>
+      row.onclick = () => loadDirs(row.dataset.dir));
+    document.getElementById("dirUp").onclick = () => { if (res.parent) loadDirs(res.parent); };
+    document.getElementById("dirUse").onclick = () => {
+      document.getElementById("filesDest").value = dirPath;
+      document.getElementById("dirPicker").style.display = "none";
+      toast("هينزل في " + dirPath);
+    };
+  } catch (e) { toast("مش قادر أقرا المجلد: " + e.message); }
+}
+
+async function trustAction() {
+  const f = (state && state.files) || {};
+  const trust = f.trust || {};
+  const action = trust.trusted ? "revoke" : "request";
+  try {
+    await api("/api/files/trust", {action});
+    toast(action === "revoke" ? "شلت التوثيق" : "اطلب الموافقة من الموبايل دلوقتي");
+    refresh();
+  } catch (e) { toast("مش قادر: " + e.message); }
+}
+
 function render() {
   if (!state) return;
-  renderPeers(); renderChat(); renderFtp(); renderAdmin();
+  renderPeers(); renderChat(); renderFtp(); renderAdmin(); renderFiles();
   if (tab === "admin" && selected && ftpLoadedFor !== selected) {
     ftpLoadedFor = selected;
     loadFtpFiles();
+  }
+  if (tab === "files" && state.files && state.files.wired && selected && filesLoadedFor !== selected) {
+    filesLoadedFor = selected;
+    loadFiles(filesPath);
   }
 }
 async function refresh() {
@@ -1443,6 +1963,7 @@ document.querySelectorAll(".tab").forEach(el => el.onclick = () => {
   tab = el.dataset.tab;
   document.getElementById("panel-" + tab).classList.add("active");
   if (tab === "admin") loadFtpFiles();
+  if (tab === "files" && state && state.files && state.files.wired) loadFiles(filesPath);
 });
 document.getElementById("refresh").onclick = async () => { await api("/api/refresh", {}); refresh(); toast("بدور على الأجهزة..."); };
 document.getElementById("send").onclick = sendText;
@@ -1457,6 +1978,30 @@ document.getElementById("disconnect").onclick = async () => {
   try { await api("/api/disconnect", {peer: selected}); toast("اتفصل"); refresh(); }
   catch (e) { toast("مش قادر أفصل: " + e.message); }
 };
+document.getElementById("filesRefresh").onclick = () => loadFiles(filesPath);
+document.getElementById("filesUp").onclick = () => {
+  const parts = (filesPath || "").split("/").filter(Boolean);
+  parts.pop();
+  loadFiles(parts.join("/"));
+};
+document.getElementById("filesAll").onchange = e => {
+  filesEntries.filter(x => !x.dir).forEach(x => {
+    const full = filesJoin(filesPath, x.name);
+    if (e.target.checked) filesSel.add(full); else filesSel.delete(full);
+  });
+  renderFiles();
+};
+document.getElementById("filesPull").onclick = pullFiles;
+document.getElementById("filesPick").onclick = () => {
+  const picker = document.getElementById("dirPicker");
+  picker.style.display = picker.style.display === "none" ? "block" : "none";
+  if (picker.style.display === "block") loadDirs(document.getElementById("filesDest").value.trim());
+};
+document.getElementById("filesOpenFolder").onclick = async () => {
+  try { await api("/api/files/open", {path: document.getElementById("filesDest").value.trim()}); toast("اتفتح"); }
+  catch (e) { toast("مش قادر أفتحه: " + e.message); }
+};
+document.getElementById("trustBtn").onclick = trustAction;
 document.getElementById("callVoice").onclick = () => startCall(false);
 document.getElementById("callVideo").onclick = () => startCall(true);
 document.getElementById("reconnect").onclick = async () => {
@@ -1625,6 +2170,21 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/reconnect":
                 payload = self._payload()
                 self._json(self.app.reconnect(payload.get("peer")))
+            elif path == "/api/files/list":
+                payload = self._payload()
+                self._json(self.app.files_list(payload.get("path") or ""))
+            elif path == "/api/files/trust":
+                payload = self._payload()
+                self._json(self.app.files_trust(payload.get("action")))
+            elif path == "/api/files/pull":
+                payload = self._payload()
+                self._json(self.app.files_pull(payload.get("paths") or [], payload.get("dest") or ""))
+            elif path == "/api/files/open":
+                payload = self._payload()
+                self._json(self.app.files_open(payload.get("path") or ""))
+            elif path == "/api/files/dirs":
+                payload = self._payload()
+                self._json(self.app.local_dirs(payload.get("path") or ""))
             elif path == "/api/call/start":
                 payload = self._payload()
                 self._json(self.app.start_call(payload.get("peer"), bool(payload.get("video"))))
@@ -1706,6 +2266,9 @@ def main(argv=None):
     parser.add_argument("--ftp-port", type=int, default=0,
                         help="port for this laptop's FTP server (default: 2221)")
     parser.add_argument("--no-browser", action="store_true", help="serve only, do not open a window")
+    parser.add_argument("--files-demo", default="",
+                        help="browse a local folder as if it were the phone (testing the files panel)")
+    parser.add_argument("--files-dest", default="", help="where pulled files land")
     parser.add_argument("--version", action="version", version="qareeb-gui " + core.VERSION)
     args = parser.parse_args(argv)
 

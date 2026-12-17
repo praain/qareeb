@@ -10,6 +10,7 @@ set -eu
 RAW="https://raw.githubusercontent.com/praain/qareeb/main/linux"
 DEST="${HOME}/.local/bin"
 APPS="${HOME}/.local/share/applications"
+ICONS="${HOME}/.local/share/icons/hicolor/512x512/apps"
 
 command -v python3 >/dev/null 2>&1 || {
     echo "python3 is required and was not found" >&2
@@ -20,7 +21,7 @@ python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 7) else 1)' || {
     exit 1
 }
 
-mkdir -p "$DEST" "$APPS"
+mkdir -p "$DEST" "$APPS" "$ICONS"
 
 here="$(dirname "$0" 2>/dev/null || echo .)"
 
@@ -41,6 +42,23 @@ fetch qareeb.py "$DEST/qareeb"
 fetch qareeb_gui.py "$DEST/qareeb-gui"
 chmod +x "$DEST/qareeb" "$DEST/qareeb-gui"
 
+# The app's own icon, when the repository has it. Without it the entry keeps a
+# stock network icon rather than pointing at a file that is not there.
+icon=""
+if [ -f "$here/qareeb.png" ]; then
+    cp "$here/qareeb.png" "$ICONS/qareeb.png" && icon="qareeb"
+elif command -v curl >/dev/null 2>&1 && curl -fsSL "$RAW/qareeb.png" -o "$ICONS/qareeb.png" 2>/dev/null; then
+    icon="qareeb"
+elif command -v wget >/dev/null 2>&1 && wget -qO "$ICONS/qareeb.png" "$RAW/qareeb.png" 2>/dev/null; then
+    icon="qareeb"
+fi
+if [ -n "$icon" ]; then
+    chmod 644 "$ICONS/qareeb.png"
+else
+    rm -f "$ICONS/qareeb.png"
+    icon="network-wireless"
+fi
+
 cat > "$APPS/qareeb.desktop" <<DESKTOP
 [Desktop Entry]
 Type=Application
@@ -49,15 +67,25 @@ Name[en]=Qareeb
 Comment=محادثة وإرسال ملفات مع الموبايل على نفس الشبكة
 Comment[en]=Messages and files with the phone on the same network
 Exec=$DEST/qareeb-gui
-Icon=network-wireless
+Icon=$icon
 Terminal=false
 Categories=Network;Chat;InstantMessaging;
 StartupNotify=true
 DESKTOP
 
+if command -v update-desktop-database >/dev/null 2>&1; then
+    update-desktop-database "$APPS" >/dev/null 2>&1 || true
+fi
+if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+    gtk-update-icon-cache -q -t "${HOME}/.local/share/icons/hicolor" >/dev/null 2>&1 || true
+fi
+
 echo "installed:"
 echo "  $DEST/qareeb-gui   the window (also in your applications menu as قريب)"
 echo "  $DEST/qareeb       the command-line client"
+if [ "$icon" = "qareeb" ]; then
+    echo "  $ICONS/qareeb.png  the icon in your applications menu"
+fi
 
 case ":${PATH}:" in
     *":$DEST:"*) ;;
