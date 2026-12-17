@@ -579,6 +579,10 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun handle(event: LanEvent) {
         when (event) {
+            is LanEvent.TrustRequested -> {
+                // The prompt is raised by the trustRequester callback; nothing else to do here.
+            }
+
             is LanEvent.Connected -> {
                 connectedPeers.add(event.peerId)
                 latencies[event.peerId] = event.rttMs
