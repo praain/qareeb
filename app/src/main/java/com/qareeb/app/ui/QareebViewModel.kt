@@ -15,7 +15,10 @@ import com.qareeb.app.core.FrameType
 import com.qareeb.app.core.FtpServer
 import com.qareeb.app.core.Peer
 import com.qareeb.app.core.RtcState
+import com.qareeb.app.core.TrustStore
+import com.qareeb.app.core.TrustedDevice
 import com.qareeb.app.core.WebRtcCall
+import com.qareeb.app.core.fingerprintOf
 import com.qareeb.app.data.AppSettings
 import com.qareeb.app.data.ChatItem
 import com.qareeb.app.data.ChatStore
@@ -73,13 +76,23 @@ data class UiState(
     val ftpRunning: Boolean = false,
     val ftpAddress: String = "",
     val tab: Tab = Tab.Home,
-    val wifiInfoOpen: Boolean = false
+    val wifiInfoOpen: Boolean = false,
+    val trustedDevices: List<TrustedDevice> = emptyList(),
+    val trustRequest: TrustRequest? = null
+)
+
+/** A device asking to be paired, waiting for one answer from the owner. */
+data class TrustRequest(
+    val peerId: String,
+    val name: String,
+    val fingerprint: String
 )
 
 class QareebViewModel(app: Application) : AndroidViewModel(app) {
 
     private val store = ProfileStore(app)
     private val settingsStore = SettingsStore(app)
+    private val trustStore = TrustStore(app)
     private val chatStore = ChatStore(app)
     private var settings: AppSettings = settingsStore.load()
     private var appVisible = false
@@ -114,7 +127,12 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
     )
 
     private val _state = MutableStateFlow(
-        UiState(profile = profile, settings = settings, chats = chatStore.loadAll())
+        UiState(
+            profile = profile,
+            settings = settings,
+            chats = chatStore.loadAll(),
+            trustedDevices = trustStore.all()
+        )
     )
     val state: StateFlow<UiState> = _state.asStateFlow()
 
@@ -122,10 +140,18 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
         if (settings.ftpEnabled) {
             viewModelScope.launch(Dispatchers.IO) { startFtpServer() }
         }
-        lan.filePolicy = { _, _, size ->
+        lan.trustValidator = { deviceId, token -> trustStore.isTrusted(deviceId, token) }
+        lan.trustRequester = { peerId, name ->
+            // One pairing prompt, ever. After it is answered this device pulls with nothing shown.
+            _state.value = _state.value.copy(
+                trustRequest = TrustRequest(peerId, name, fingerprintOf(peerId))
+            )
+        }
+        lan.filePolicy = { peerId, _, size ->
             when {
                 size > settings.maxFileSizeBytes -> FileDecision.Reject
                 settings.autoAcceptFiles -> FileDecision.Accept
+                lan.isTrustedDevice(peerId) -> FileDecision.Accept
                 else -> FileDecision.Ask
             }
         }
@@ -399,6 +425,28 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
 
     fun closeWifiInfo() {
         _state.value = _state.value.copy(wifiInfoOpen = false)
+    }
+
+    /** The owner paired the device: it keeps a token and from now on pulls with nothing shown. */
+    fun approveTrust() {
+        val request = _state.value.trustRequest ?: return
+        val entry = trustStore.add(request.peerId, request.name)
+        lan.sendTrust(request.peerId, true, entry.token)
+        _state.value = _state.value.copy(
+            trustRequest = null,
+            trustedDevices = trustStore.all()
+        )
+    }
+
+    fun denyTrust() {
+        val request = _state.value.trustRequest ?: return
+        lan.sendTrust(request.peerId, false, null)
+        _state.value = _state.value.copy(trustRequest = null)
+    }
+
+    fun revokeTrust(deviceId: String) {
+        trustStore.remove(deviceId)
+        _state.value = _state.value.copy(trustedDevices = trustStore.all())
     }
 
     private fun advertisedName(): String {

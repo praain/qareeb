@@ -12,10 +12,16 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -30,7 +36,12 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -223,8 +234,10 @@ private fun QareebRoot(viewModel: QareebViewModel, state: UiState) {
                     ftpAddress = state.ftpAddress,
                     ftpUser = viewModel.ftpUser,
                     ftpPin = viewModel.ftpPin,
+                    trustedDevices = state.trustedDevices,
                     onChange = viewModel::updateSettings,
                     onToggleFtp = viewModel::setFtpEnabled,
+                    onRevokeTrust = viewModel::revokeTrust,
                     onClearHistory = viewModel::clearHistory,
                     onBack = { viewModel.selectTab(Tab.Home) }
                 )
@@ -234,5 +247,37 @@ private fun QareebRoot(viewModel: QareebViewModel, state: UiState) {
 
     if (state.showDistanceInfo) {
         DistanceInfoDialog(onDismiss = { viewModel.showDistanceInfo(false) })
+    }
+
+    // One pairing question, once per device. After it is answered the device pulls with nothing
+    // shown on the phone.
+    val pairing = state.trustRequest
+    if (pairing != null) {
+        AlertDialog(
+            onDismissRequest = { },
+            title = { Text(stringResource(R.string.trust_title)) },
+            text = {
+                Column {
+                    Text(stringResource(R.string.trust_body))
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(pairing.name, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        pairing.fingerprint,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 13.sp
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = viewModel::approveTrust) {
+                    Text(stringResource(R.string.trust_pair))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = viewModel::denyTrust) {
+                    Text(stringResource(R.string.trust_later))
+                }
+            }
+        )
     }
 }

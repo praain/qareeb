@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileInputStream
@@ -54,6 +55,8 @@ sealed interface LanEvent {
     data class CallEnded(val peerId: String) : LanEvent
     data class FileDeclined(val peerId: String, val name: String, val size: Long) : LanEvent
     data class FileRejected(val peerId: String, val transferId: String) : LanEvent
+    /** An unknown device asked to be trusted; the owner has to answer. */
+    data class TrustRequested(val peerId: String, val name: String) : LanEvent
 }
 
 private class Session(
@@ -66,6 +69,10 @@ private class Session(
 
     @Volatile
     var peerName: String = ""
+
+    /** True once this session presented a token the owner granted to that device. */
+    @Volatile
+    var trusted: Boolean = false
 }
 
 /**
@@ -93,6 +100,14 @@ class Lan(
     /** Decides what to do with an incoming file. Null accepts everything. */
     @Volatile
     var filePolicy: ((peerId: String, name: String, size: Long) -> FileDecision)? = null
+
+    /** Checks a device id and token against the trust store. */
+    @Volatile
+    var trustValidator: ((deviceId: String, token: String) -> Boolean)? = null
+
+    /** Called when a device without a valid token asks to be trusted. */
+    @Volatile
+    var trustRequester: ((peerId: String, name: String) -> Unit)? = null
 
     /** Where received files are written, shown in the storage settings. */
     val receivedFolder: String
@@ -260,6 +275,8 @@ class Lan(
             if (expectedId != null && peerId != expectedId) return false
             session.peerId = peerId
             session.peerName = reply.optString("name", peerId)
+            val token = reply.optString("token", "")
+            session.trusted = token.isNotEmpty() && trustValidator?.invoke(peerId, token) == true
         } catch (e: Exception) {
             return false
         }
@@ -405,7 +422,31 @@ class Lan(
 
                         FrameType.CALL_END -> _events.tryEmit(LanEvent.CallEnded(session.peerId))
 
-                        FrameType.HELLO, FrameType.BYE, FrameType.RECEIPT -> Unit
+                        FrameType.TRUST_REQUEST -> {
+                            val json = JSONObject(frame.text())
+                            val name = json.optString("name", session.peerName)
+                            val token = json.optString("token", "")
+                            if (token.isNotEmpty() && trustValidator?.invoke(session.peerId, token) == true) {
+                                session.trusted = true
+                                sendTrust(session.peerId, true, token)
+                            } else {
+                                _events.tryEmit(LanEvent.TrustRequested(session.peerId, name))
+                                trustRequester?.invoke(session.peerId, name)
+                            }
+                        }
+
+                        FrameType.LIST_DIR -> sendListing(
+                            session,
+                            JSONObject(frame.text()).optString("path", "")
+                        )
+
+                        FrameType.PULL -> pullFile(
+                            session,
+                            JSONObject(frame.text()).optString("path", "")
+                        )
+
+                        FrameType.HELLO, FrameType.BYE, FrameType.RECEIPT,
+                        FrameType.TRUST_REPLY, FrameType.LIST_RESULT -> Unit
                     }
                 }
             } catch (e: Exception) {
@@ -420,6 +461,116 @@ class Lan(
                 _events.tryEmit(LanEvent.Disconnected(session.peerId))
                 closeSession(session)
             }
+        }
+    }
+
+    /** Answers a trust request: the token only when the owner approved. */
+    fun sendTrust(peerId: String, granted: Boolean, token: String?) {
+        val payload = JSONObject().put("granted", granted)
+        if (granted && token != null) payload.put("token", token)
+        sendControl(peerId, FrameType.TRUST_REPLY, payload)
+        if (granted) sessions[peerId]?.trusted = true
+    }
+
+    /** True when the device on this link presented a token the owner granted. */
+    fun isTrustedDevice(peerId: String): Boolean = sessions[peerId]?.trusted == true
+
+    private fun sendListing(session: Session, path: String) {
+        val reply = JSONObject().put("path", path)
+        val entries = JSONArray()
+        reply.put("entries", entries)
+        if (!session.trusted) {
+            reply.put("error", "untrusted")
+        } else {
+            val dir = resolve(path)
+            when {
+                dir == null -> reply.put("error", "outside")
+                !dir.exists() -> reply.put("error", "not_found")
+                !dir.isDirectory -> reply.put("error", "not_dir")
+                else -> dir.listFiles()
+                    ?.sortedWith(compareBy({ !it.isDirectory }, { it.name.lowercase() }))
+                    ?.forEach { item ->
+                        entries.put(
+                            JSONObject()
+                                .put("name", item.name)
+                                .put("dir", item.isDirectory)
+                                .put("size", if (item.isDirectory) 0L else item.length())
+                                .put("mtime", item.lastModified())
+                        )
+                    }
+            }
+        }
+        try {
+            session.writer.write(FrameType.LIST_RESULT, reply.toString().toByteArray(Charsets.UTF_8))
+        } catch (e: Exception) {
+            // The link went away mid-answer.
+        }
+    }
+
+    /** Streams one file to a trusted device over the same frames a normal send uses. */
+    private fun pullFile(session: Session, path: String) {
+        fun refuse(error: String) {
+            try {
+                session.writer.write(
+                    FrameType.FILE_REJECT,
+                    JSONObject().put("path", path).put("error", error)
+                        .toString().toByteArray(Charsets.UTF_8)
+                )
+            } catch (e: Exception) {
+                // Nothing to report to.
+            }
+        }
+        if (!session.trusted) return refuse("untrusted")
+        val file = resolve(path) ?: return refuse("outside")
+        if (!file.exists() || !file.isFile) return refuse("not_found")
+        val id = "p${counter.incrementAndGet()}"
+        val name = file.name
+        val mime = guessMime(name)
+        val peerId = session.peerId
+        scope.launch {
+            try {
+                val start = JSONObject()
+                    .put("id", id)
+                    .put("name", name)
+                    .put("size", file.length())
+                    .put("mime", mime)
+                session.writer.write(FrameType.FILE_START, start.toString().toByteArray(Charsets.UTF_8))
+                FileInputStream(file).use { input ->
+                    val buffer = ByteArray(Wire.CHUNK_SIZE)
+                    while (isActive) {
+                        val read = input.read(buffer)
+                        if (read <= 0) break
+                        session.writer.write(FrameType.FILE_CHUNK, buffer.copyOf(read))
+                    }
+                }
+                session.writer.write(FrameType.FILE_END, id.toByteArray(Charsets.UTF_8))
+                _events.tryEmit(LanEvent.FileSent(peerId, id, name, file.absolutePath, file.length(), mime))
+            } catch (e: Exception) {
+                refuse("failed")
+            }
+        }
+    }
+
+    /** Resolves a path inside the shared folder, refusing anything that escapes it. */
+    private fun resolve(relative: String): File? = try {
+        val root = incomingDir.canonicalFile
+        val target = File(root, relative).canonicalFile
+        if (target == root || target.path.startsWith(root.path + File.separator)) target else null
+    } catch (e: Exception) {
+        null
+    }
+
+    private fun guessMime(name: String): String {
+        return when (name.substringAfterLast('.', "").lowercase()) {
+            "jpg", "jpeg" -> "image/jpeg"
+            "png" -> "image/png"
+            "gif" -> "image/gif"
+            "mp4" -> "video/mp4"
+            "mp3" -> "audio/mpeg"
+            "pdf" -> "application/pdf"
+            "txt" -> "text/plain"
+            "zip" -> "application/zip"
+            else -> "application/octet-stream"
         }
     }
 

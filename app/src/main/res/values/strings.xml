@@ -168,4 +168,13 @@
     <string name="wifi_info_location_off">أندرويد مخبّي اسم الشبكة وقوتها لما خدمة الموقع تكون مقفولة. افتحها من الشريط العلوي وهتظهر هنا.</string>
     <string name="wifi_info_note">قوة الإشارة تقدير تقريبي للقرب من الراوتر، مش مسافة بالمتر.</string>
     <string name="home_network_info">معلومات الشبكة</string>
+    <!-- paired devices -->
+    <string name="trust_title">اقتران جهاز</string>
+    <string name="trust_body">اقترن بالجهاز ده مرة واحدة، وبعدها يسحب الملفات من قريب من غير ما يسألك تاني.</string>
+    <string name="trust_pair">اقترن</string>
+    <string name="trust_later">مش دلوقتي</string>
+    <string name="settings_trusted">أجهزة مقترنة</string>
+    <string name="settings_trusted_empty">مفيش أجهزة مقترنة لحد الآن</string>
+    <string name="settings_trusted_hint">الأجهزة دي بتشوف ملفات قريب وتسحبها من غير إذن كل مرة.</string>
+    <string name="settings_revoke">إلغاء</string>
 </resources>

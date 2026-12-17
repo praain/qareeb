@@ -46,10 +46,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.qareeb.app.R
+import com.qareeb.app.core.TrustedDevice
 import com.qareeb.app.data.Accent
 import com.qareeb.app.data.AppSettings
 import com.qareeb.app.data.ThemeMode
@@ -65,8 +67,10 @@ fun SettingsScreen(
     ftpAddress: String,
     ftpUser: String,
     ftpPin: String,
+    trustedDevices: List<TrustedDevice>,
     onChange: (AppSettings) -> Unit,
     onToggleFtp: (Boolean) -> Unit,
+    onRevokeTrust: (String) -> Unit,
     onClearHistory: () -> Unit,
     onBack: () -> Unit
 ) {
@@ -255,6 +259,51 @@ fun SettingsScreen(
                     description = stringResource(R.string.settings_show_name_desc),
                     checked = settings.showNameToDevices
                 ) { onChange(settings.copy(showNameToDevices = it)) }
+            }
+
+            SettingsSection(stringResource(R.string.settings_trusted)) {
+                if (trustedDevices.isEmpty()) {
+                    Text(
+                        text = stringResource(R.string.settings_trusted_empty),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.6f)
+                    )
+                } else {
+                    trustedDevices.forEach { device ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = device.name,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = Color.White
+                                )
+                                Text(
+                                    text = device.fingerprint,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = Color.White.copy(alpha = 0.5f)
+                                )
+                            }
+                            TextButton(onClick = { onRevokeTrust(device.deviceId) }) {
+                                Text(
+                                    text = stringResource(R.string.settings_revoke),
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                            }
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = stringResource(R.string.settings_trusted_hint),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White.copy(alpha = 0.45f)
+                )
             }
 
             SettingsSection(stringResource(R.string.settings_storage)) {

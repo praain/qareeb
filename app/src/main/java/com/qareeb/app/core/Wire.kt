@@ -52,7 +52,23 @@ enum class FrameType(val code: Int) {
     CALL_END(11),
     FILE_REJECT(12),
     CALL_SDP(13),
-    CALL_ICE(14);
+    CALL_ICE(14),
+
+    /** A device asking to be trusted for silent file access: {"id", "name"}. */
+    TRUST_REQUEST(15),
+
+    /** The phone's answer: {"granted": true, "token": "<32 hex>"} or {"granted": false}. */
+    TRUST_REPLY(16),
+
+    /** Trusted device asks for a folder listing: {"path": "relative/path"}. */
+    LIST_DIR(17),
+
+    /** The answer: {"path", "entries": [{"name","dir","size","mtime"}], "error"?}. */
+    LIST_RESULT(18),
+
+    /** Trusted device asks for one file: {"path": "relative/path"}. The reply is the usual
+     *  FILE_START / FILE_CHUNK / FILE_END stream, or FILE_REJECT with an "error". */
+    PULL(19);
 
     companion object {
         fun fromCode(code: Int): FrameType? = entries.firstOrNull { it.code == code }
