@@ -93,7 +93,7 @@ def main():
                              env=dict(os.environ, HOME=install_home))
     check("the installed copy starts from ~/.local/bin (no .py suffix)",
           installer.returncode == 0 and version.returncode == 0
-          and version.stdout.strip() == "qareeb-gui 0.1.0",
+          and version.stdout.strip() == "qareeb-gui 0.2.0",
           installer.stdout + installer.stderr + version.stdout + version.stderr)
     phone_dir = os.path.join(base, "phone")
     laptop_dir = os.path.join(base, "laptop")
@@ -170,7 +170,8 @@ def main():
     peer_info = (admin.get("peers") or [{}])[0]
     check("admin view has the device details it needs",
           bool(peer_info.get("port")) and bool(peer_info.get("host")) and admin.get("protocol") == "QRB1 v1"
-          and "seen" in peer_info, json.dumps(peer_info, ensure_ascii=False))
+          and "seen" in peer_info and peer_info.get("ftp_port") and "rtt_ms" in peer_info
+          and "connected_at" in peer_info, json.dumps(peer_info, ensure_ascii=False))
 
     pulled = post_json(base_url + "/api/ftp/pullall", {"peer": peer_id})
     check("pull-all copies the phone's files without a prompt on the phone",

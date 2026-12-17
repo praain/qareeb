@@ -101,6 +101,15 @@ class App:
         self.chats = {}
         self.peer_names = {}
         self.log = []
+        # Calls: the browser window owns the audio and video; this side owns the
+        # signalling that rides the Qareeb link, plus the call state both sides see.
+        self.client.calls_enabled = True
+        self.call_cond = threading.Condition(threading.RLock())
+        self.call = {"state": "idle", "peer": "", "name": "", "video": False,
+                     "muted": False, "camera": False, "error": "", "since": 0, "started": 0}
+        self.signals = []
+        self.sig_seq = 0
+        self.first_seen = {}
 
     def log_event(self, text):
         with self.lock:
@@ -185,6 +194,69 @@ class App:
                 self.add(peer, {"mine": False, "kind": "system", "text": "انقطع الاتصال",
                                 "ts": int(time.time() * 1000)})
                 self.log_event("انقطع الاتصال بـ %s" % event.get("name", peer))
+                with self.call_cond:
+                    in_call = self.call["state"] != "idle" and self.call["peer"] == peer
+                if in_call:
+                    self.push_signal("ended", reason="انقطع الاتصال")
+                    self._call_reset("انقطع الاتصال بالجهاز")
+                    self.add(peer, {"mine": False, "kind": "system", "text": "المكالمة اتقطعت",
+                                    "ts": int(time.time() * 1000)})
+            elif kind == "call-invite":
+                name = event.get("name") or self.peer_names.get(peer, "")
+                with self.call_cond:
+                    busy = self.call["state"] != "idle"
+                    if not busy:
+                        now = int(time.time() * 1000)
+                        self.call.update({"state": "incoming", "peer": peer, "name": name,
+                                          "video": bool(event.get("video")), "muted": False,
+                                          "camera": bool(event.get("video")), "error": "",
+                                          "since": now, "started": now})
+                        self.call_cond.notify_all()
+                if busy:
+                    conn = self.client.conns.get(peer)
+                    if conn is not None:
+                        self.client.send_control(conn, core.CALL_DECLINE, {})
+                    self.log_event("مكالمة من %s اترفضت: في مكالمة شغالة" % name)
+                else:
+                    self.push_signal("invite", peer=peer, name=name, video=bool(event.get("video")))
+                    self.log_event("مكالمة %s جاية من %s" % (
+                        "فيديو" if event.get("video") else "صوت", name))
+            elif kind == "call-accepted":
+                with self.call_cond:
+                    live = self.call["state"] == "outgoing" and self.call["peer"] == peer
+                    if live:
+                        self.call["state"] = "connecting"
+                        self.call_cond.notify_all()
+                if live:
+                    self.push_signal("accepted", peer=peer)
+                    self.log_event("%s رد على المكالمة" % event.get("name", peer))
+            elif kind == "call-sdp":
+                with self.call_cond:
+                    live = self.call["state"] != "idle" and self.call["peer"] == peer
+                if live:
+                    self.push_signal("sdp", peer=peer, kind=event.get("type", "offer"),
+                                     sdp=event.get("sdp", ""))
+            elif kind == "call-ice":
+                with self.call_cond:
+                    live = self.call["state"] != "idle" and self.call["peer"] == peer
+                if live:
+                    self.push_signal("ice", peer=peer, mid=event.get("mid", ""),
+                                     index=event.get("index", 0),
+                                     candidate=event.get("candidate", ""))
+            elif kind == "call-declined":
+                with self.call_cond:
+                    live = self.call["state"] != "idle" and self.call["peer"] == peer
+                if live:
+                    self.push_signal("declined", peer=peer)
+                    self._call_reset("الجهاز رفض المكالمة")
+                    self.log_event("%s رفض المكالمة" % event.get("name", peer))
+            elif kind == "call-ended":
+                with self.call_cond:
+                    live = self.call["state"] != "idle" and self.call["peer"] == peer
+                if live:
+                    self.push_signal("ended", reason="الطرف التاني قفل")
+                    self._call_reset("المكالمة خلصت")
+                    self.log_event("%s قفل المكالمة" % event.get("name", peer))
 
     def add(self, peer, item):
         self.chats.setdefault(peer, []).append(item)
@@ -197,24 +269,49 @@ class App:
         found = {}
         now = time.time()
         for peer in self.discovery.snapshot():
+            seen_at = peer.get("last_seen") or now
             found[peer["id"]] = {
-                "id": peer["id"], "name": peer["name"], "host": peer["host"],
+                "id": peer["id"], "name": peer["name"], "host": peer["host"], "ip": peer["host"],
                 "port": peer["port"], "ftp": peer.get("ftp", 0),
+                "source": peer.get("source", ""),
                 "online": True, "connected": False,
-                "seen": max(0, int(now - peer.get("last_seen", now))),
+                "seen": max(0, int(now - seen_at)), "seen_at": int(seen_at * 1000),
+                "connected_at": 0, "rtt_ms": 0, "last_activity": None,
+                "protocol": "QRB1 v1", "state": "على الشبكة",
             }
         for peer_id, conn in list(self.client.conns.items()):
             if conn.closed:
                 continue
             entry = found.setdefault(peer_id, {
                 "id": peer_id, "name": conn.peer_name or self.peer_names.get(peer_id, peer_id),
-                "host": conn.host, "port": conn.port, "ftp": 0, "online": True,
+                "host": conn.host, "ip": conn.host, "port": conn.port, "ftp": 0,
+                "source": "connection", "online": True, "seen": 0,
+                "seen_at": int(time.time() * 1000),
             })
-            entry["connected"] = True
-            entry["name"] = conn.peer_name or entry["name"]
+            last = conn.last_rx or conn.connected_at
+            entry.update({
+                "host": conn.host, "ip": conn.host, "port": conn.port,
+                "ftp": entry.get("ftp", 0), "connected": True, "online": True,
+                "seen": max(0, int(now - last)), "seen_at": int(last * 1000),
+                "connected_at": int(conn.connected_at * 1000),
+                "rtt_ms": conn.rtt_ms,
+                "last_activity": max(0, int(now - last)),
+                "protocol": "QRB1 v1", "state": "متصل",
+                "name": conn.peer_name or entry.get("name") or peer_id,
+            })
         for peer_id, name in self.peer_names.items():
-            found.setdefault(peer_id, {"id": peer_id, "name": name, "host": "", "port": 0,
-                                       "ftp": 0, "online": False, "connected": False})
+            found.setdefault(peer_id, {"id": peer_id, "name": name, "host": "", "ip": "", "port": 0,
+                                       "ftp": 0, "source": "", "online": False, "connected": False,
+                                       "seen": None, "seen_at": 0, "connected_at": 0, "rtt_ms": 0,
+                                       "last_activity": None, "protocol": "QRB1 v1",
+                                       "state": "غير متصل"})
+        for peer_id, entry in found.items():
+            entry["first_seen"] = self.first_seen.setdefault(peer_id, int(now * 1000))
+            entry["ftp_port"] = entry.get("ftp") or core.FTP_PORT
+            entry["ftp_known"] = bool(entry.get("ftp"))
+            entry["state"] = ("متصل" if entry.get("connected")
+                              else ("على الشبكة" if entry.get("online") else "غير متصل"))
+            entry.setdefault("source", "")
         return sorted(found.values(), key=lambda p: (not p["connected"], not p["online"], p["name"]))
 
     def find_peer(self, peer_id):
@@ -295,6 +392,167 @@ class App:
         self.log_event("فصلت الاتصال بـ %s" % (conn.peer_name or peer_id))
         return {"ok": True}
 
+    def reconnect(self, peer_id):
+        """Drop the link and build a fresh one, the button beside disconnect."""
+        peer = self.find_peer(peer_id)
+        if not peer.get("host"):
+            raise LookupError("الجهاز مش موجود على الشبكة دلوقتي")
+        old = self.client.conns.get(peer_id)
+        if old is not None:
+            old.close()
+            deadline = time.time() + 2.0
+            while time.time() < deadline and not old.closed:
+                time.sleep(0.05)
+        conn = self.client.connect(peer)
+        self.log_event("عاودت الاتصال بـ %s (%s:%d)" % (conn.peer_name or peer["name"],
+                                                       conn.host, conn.port))
+        return {"ok": True, "peer": conn.peer_id, "name": conn.peer_name,
+                "host": conn.host, "port": conn.port, "rtt_ms": conn.rtt_ms}
+
+    # -- calls -------------------------------------------------------------
+
+    def call_snapshot(self):
+        with self.call_cond:
+            snap = dict(self.call)
+            snap["seq"] = self.sig_seq
+        if not snap.get("name") and snap.get("peer"):
+            snap["name"] = self.peer_names.get(snap["peer"], "")
+        return snap
+
+    def push_signal(self, signal_type, **fields):
+        with self.call_cond:
+            self.sig_seq += 1
+            item = {"seq": self.sig_seq, "type": signal_type}
+            item.update(fields)
+            self.signals.append(item)
+            if len(self.signals) > 400:
+                del self.signals[:200]
+            self.call_cond.notify_all()
+            return item
+
+    def wait_signals(self, since=0, timeout=12.0):
+        """Long poll: hand the window the call frames that arrived since `since`."""
+        deadline = time.time() + max(0.0, min(float(timeout or 0), 25.0))
+        with self.call_cond:
+            while True:
+                fresh = [item for item in self.signals if item["seq"] > int(since or 0)]
+                if fresh or time.time() >= deadline:
+                    return {"seq": self.sig_seq, "signals": fresh, "call": self.call_snapshot()}
+                self.call_cond.wait(max(0.05, deadline - time.time()))
+
+    def _call_reset(self, error=""):
+        with self.call_cond:
+            self.call.update({"state": "idle", "peer": "", "name": "", "video": False,
+                              "muted": False, "camera": False, "error": error,
+                              "since": 0, "started": 0})
+            self.call_cond.notify_all()
+
+    def _call_peer_conn(self):
+        with self.call_cond:
+            peer_id = self.call["peer"]
+            state = self.call["state"]
+        if state == "idle" or not peer_id:
+            raise LookupError("مفيش مكالمة شغالة")
+        conn = self.client.conns.get(peer_id)
+        if conn is None or conn.closed:
+            raise LookupError("الاتصال بالجهاز انقطع، جرّب تاني")
+        return peer_id, conn
+
+    def start_call(self, peer_id, video=False):
+        if not peer_id:
+            raise LookupError("اختار جهاز الأول")
+        with self.call_cond:
+            if self.call["state"] != "idle":
+                raise ValueError("في مكالمة شغالة بالفعل")
+        conn = self.ensure_conn(peer_id)
+        peer = self.find_peer(peer_id)
+        name = peer.get("name") or conn.peer_name
+        with self.call_cond:
+            now = int(time.time() * 1000)
+            self.call.update({"state": "outgoing", "peer": peer_id, "name": name,
+                              "video": bool(video), "muted": False, "camera": bool(video),
+                              "error": "", "since": now, "started": now})
+            self.call_cond.notify_all()
+        if not self.client.send_control(conn, core.CALL_INVITE, {"video": bool(video)}):
+            self._call_reset("مش قادر أبعت طلب المكالمة")
+            raise ValueError("مش قادر أبعت طلب المكالمة")
+        self.log_event("مكالمة %s لـ %s" % ("فيديو" if video else "صوت", name))
+        return self.call_snapshot()
+
+    def accept_call(self):
+        peer_id, conn = self._call_peer_conn()
+        with self.call_cond:
+            if self.call["state"] != "incoming":
+                raise ValueError("مفيش مكالمة جاية أرد عليها")
+            self.call["state"] = "connecting"
+            self.call_cond.notify_all()
+        if not self.client.send_control(conn, core.CALL_ACCEPT, {}):
+            self._call_reset("مش قادر أرد على المكالمة")
+            raise ValueError("مش قادر أرد على المكالمة")
+        self.log_event("رديت على مكالمة %s" % self.peer_names.get(peer_id, peer_id))
+        return self.call_snapshot()
+
+    def decline_call(self):
+        peer_id, conn = self._call_peer_conn()
+        self.client.send_control(conn, core.CALL_DECLINE, {})
+        self.log_event("رفضت مكالمة %s" % self.peer_names.get(peer_id, peer_id))
+        self._call_reset("رفضت المكالمة")
+        return self.call_snapshot()
+
+    def end_call(self):
+        with self.call_cond:
+            peer_id = self.call["peer"]
+            active = self.call["state"] != "idle"
+        if active and peer_id:
+            conn = self.client.conns.get(peer_id)
+            if conn is not None and not conn.closed:
+                self.client.send_control(conn, core.CALL_END, {})
+            self.log_event("قفلت مكالمة %s" % self.peer_names.get(peer_id, peer_id))
+        self._call_reset()
+        return self.call_snapshot()
+
+    def send_sdp(self, kind, sdp):
+        peer_id, conn = self._call_peer_conn()
+        kind = "answer" if str(kind) == "answer" else "offer"
+        if not sdp:
+            raise ValueError("SDP فاضي")
+        self.client.send_control(conn, core.CALL_SDP, {"type": kind, "sdp": str(sdp)})
+        return {"ok": True}
+
+    def send_ice(self, mid, index, candidate):
+        peer_id, conn = self._call_peer_conn()
+        if not candidate:
+            return {"ok": True}
+        self.client.send_control(conn, core.CALL_ICE, {
+            "mid": str(mid or ""), "index": int(index or 0), "candidate": str(candidate)})
+        return {"ok": True}
+
+    def call_media_state(self, state, error=""):
+        """The window reports what the media side is doing: connected, failed, muted, camera."""
+        with self.call_cond:
+            live = self.call["state"] != "idle"
+            if live:
+                if state == "active":
+                    if self.call["state"] != "active":
+                        self.call["since"] = int(time.time() * 1000)
+                    self.call["state"] = "active"
+                elif state == "failed":
+                    self.call["error"] = error or "المكالمة فشلت"
+                self.call_cond.notify_all()
+        if state == "failed" and live:
+            self.log_event("المكالمة فشلت: %s" % (error or ""))
+            self._call_reset(error or "المكالمة فشلت")
+        return self.call_snapshot()
+
+    def call_flags(self, muted=None, camera=None):
+        with self.call_cond:
+            if muted is not None:
+                self.call["muted"] = bool(muted)
+            if camera is not None:
+                self.call["camera"] = bool(camera)
+            self.call_cond.notify_all()
+        return self.call_snapshot()
+
     def ftp_pullall(self, peer_id):
         user, pin = self.settings_login()
         peer = self.find_peer(peer_id)
@@ -343,6 +601,7 @@ class App:
             "peers": self.peers(),
             "chats": chats,
             "protocol": "QRB1 v1",
+            "call": self.call_snapshot(),
             "log": list(self.log[-120:]),
             "ftp": {
                 "on": self.ftp_server is not None,
@@ -505,6 +764,32 @@ PAGE = r"""<!doctype html>
   .log .t { color: var(--muted); flex: none; direction: ltr; }
   .badge { font-size: 11px; border-radius: 999px; padding: 2px 8px; background: var(--variant); color: var(--muted); }
   .badge.on { background: var(--primary-soft); color: var(--primary); }
+  .callbar { padding: 2px 2px 8px; }
+  .callbar button { padding: 8px 12px; font-size: 13px; }
+  .call-overlay { position: fixed; inset: 0; background: rgba(8,12,11,.88); display: none;
+    align-items: center; justify-content: center; z-index: 20; }
+  .call-overlay.show { display: flex; }
+  .call-box { width: min(880px, 94vw); background: var(--surface); border: 1px solid var(--outline);
+    border-radius: 20px; padding: 16px; display: flex; flex-direction: column; gap: 12px; direction: rtl; }
+  .call-head { display: flex; align-items: center; gap: 10px; }
+  .call-head .t { font-weight: 700; flex: 1; }
+  .call-head .timer { font-variant-numeric: tabular-nums; color: var(--muted); direction: ltr; }
+  .call-videos { position: relative; background: #0B0F0E; border-radius: 14px; overflow: hidden;
+    min-height: 240px; display: flex; align-items: center; justify-content: center; }
+  .call-videos video { width: 100%; max-height: 50vh; background: #0B0F0E; display: block; object-fit: contain; }
+  .call-videos #localVideo { position: absolute; inset-inline-end: 12px; bottom: 12px; width: 26%;
+    max-width: 190px; border-radius: 12px; border: 1px solid rgba(255,255,255,.28); background: #000; }
+  .call-videos.voice #remoteVideo { display: none; }
+  .call-videos.voice { min-height: 120px; }
+  .call-msg { text-align: center; color: var(--muted); font-size: 13px; min-height: 18px; }
+  .call-controls { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+  .call-controls button { min-width: 104px; }
+  .call-controls button.on { background: var(--primary-soft); color: var(--primary);
+    border-color: transparent; font-weight: 700; }
+  .call-devices { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center;
+    font-size: 12px; color: var(--muted); }
+  .call-devices select { font: inherit; padding: 7px 9px; border-radius: 10px; border: 1px solid var(--outline);
+    background: var(--surface); color: var(--text); max-width: 44vw; }
 </style>
 </head>
 <body>
@@ -530,6 +815,12 @@ PAGE = r"""<!doctype html>
       <div class="tab" data-tab="settings">الإعدادات</div>
     </div>
     <div class="panel active" id="panel-chat">
+      <div class="row callbar">
+        <span class="hint" id="peerHint">اختار جهاز من القائمة على الشمال</span>
+        <span style="flex:1"></span>
+        <button id="callVoice" title="مكالمة صوتية للجهاز المختار">مكالمة صوتية</button>
+        <button id="callVideo" title="مكالمة فيديو للجهاز المختار">مكالمة فيديو</button>
+      </div>
       <div class="messages" id="messages"><div class="empty">اختار جهاز من القائمة على الشمال</div></div>
       <div class="composer">
         <button id="attach" title="ابعت ملف">+ ملف</button>
@@ -556,7 +847,8 @@ PAGE = r"""<!doctype html>
         <h3>تفاصيل الجهاز</h3>
         <table class="kv" id="deviceInfo"><tr><td>اختار جهاز</td><td></td></tr></table>
         <div class="row"><button class="danger" id="disconnect">افصل الاتصال</button>
-          <span class="hint">الفصل بيقطع الرابط الحالي بس، الجهاز بيفضل ظاهر.</span></div>
+          <button id="reconnect">إعادة الاتصال</button>
+          <span class="hint">الفصل بيقطع الرابط الحالي بس، الجهاز بيفضل ظاهر. إعادة الاتصال بتقفل الرابط وتبني واحد جديد.</span></div>
       </div>
       <div class="card">
         <h3>ملفات الموبايل - سحب مباشر من غير سؤال على الموبايل</h3>
@@ -598,6 +890,21 @@ PAGE = r"""<!doctype html>
     </div>
   </section>
 </main>
+<div class="call-overlay" id="callOverlay">
+  <div class="call-box">
+    <div class="call-head"><span class="t" id="callTitle">مكالمة</span><span class="timer" id="callTimer"></span></div>
+    <div class="call-videos" id="callVideos">
+      <video id="remoteVideo" autoplay playsinline></video>
+      <video id="localVideo" autoplay playsinline muted></video>
+    </div>
+    <div class="call-msg" id="callMsg"></div>
+    <div class="call-controls" id="callControls"></div>
+    <div class="call-devices" id="callDevices">
+      <label>المايك <select id="micSelect"></select></label>
+      <label>الكاميرا <select id="camSelect"></select></label>
+    </div>
+  </div>
+</div>
 <div class="toast" id="toast"></div>
 <script>
 let state = null, selected = null, tab = "chat", ftpLoadedFor = null, knownOnline = {};
@@ -660,6 +967,8 @@ function renderPeers() {
 function renderChat() {
   const box = document.getElementById("messages");
   const peer = (state.peers || []).find(p => p.id === selected);
+  const hint = document.getElementById("peerHint");
+  if (hint) hint.textContent = peer ? (peer.name + (peer.connected ? " · متصل" : "")) : "اختار جهاز من القائمة على الشمال";
   if (!selected || !peer) { box.innerHTML = '<div class="empty">اختار جهاز من القائمة على الشمال</div>'; return; }
   const items = (state.chats || {})[selected] || [];
   if (!items.length) { box.innerHTML = '<div class="empty">مفيش رسايل لسه. اكتب تحت وابعت، أو اسحب ملف على الشات.</div>'; return; }
@@ -680,22 +989,44 @@ function renderChat() {
   });
   box.scrollTop = box.scrollHeight;
 }
+function agoText(seconds) {
+  if (seconds === null || seconds === undefined) return "-";
+  if (seconds <= 1) return "الآن";
+  if (seconds < 60) return "من " + seconds + " ثانية";
+  if (seconds < 3600) return "من " + Math.round(seconds / 60) + " دقيقة";
+  return "من " + Math.round(seconds / 3600) + " ساعة";
+}
+function timeText(ms) {
+  return ms ? new Date(ms).toLocaleTimeString("ar-EG", {hour: "2-digit", minute: "2-digit", second: "2-digit"}) : "-";
+}
+function dateTimeText(ms) {
+  return ms ? new Date(ms).toLocaleString("ar-EG", {day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit"}) : "-";
+}
 function renderAdmin() {
   const peer = (state.peers || []).find(p => p.id === selected);
   const info = document.getElementById("deviceInfo");
   if (!peer) { info.innerHTML = "<tr><td>اختار جهاز</td><td></td></tr>"; }
   else {
+    const ftp = peer.ftp_known ? (peer.ftp_port + " (من البث)") : (peer.ftp_port + " (افتراضي)");
+    const live = peer.connected
+      ? "متصل · " + agoText(peer.last_activity) + " آخر نشاط"
+      : (peer.online ? "على الشبكة، مفيش رابط مفتوح" : "غير متصل");
     info.innerHTML = `
       <tr><td>الاسم</td><td>${esc(peer.name)}</td></tr>
-      <tr><td>المعرّف</td><td>${esc(peer.id.slice(0, 16))}</td></tr>
-      <tr><td>العنوان</td><td>${esc(peer.host || "-")}</td></tr>
+      <tr><td>المعرّف</td><td>${esc(peer.id)}</td></tr>
+      <tr><td>عنوان IP</td><td>${esc(peer.host || peer.ip || "-")}</td></tr>
       <tr><td>بورت قريب</td><td>${peer.port || "-"}</td></tr>
-      <tr><td>بورت FTP</td><td>${peer.ftp || 2221}</td></tr>
-      <tr><td>البروتوكول</td><td>QRB1 v1</td></tr>
-      <tr><td>الحالة</td><td><span class="badge ${peer.connected ? "on" : ""}">${peer.connected ? "متصل" : (peer.online ? "على الشبكة" : "غير متصل")}</span></td></tr>
-      <tr><td>آخر ظهور</td><td>${peer.seen === 0 ? "الآن" : (peer.seen ? peer.seen + " ثانية" : "-")}</td></tr>`;
+      <tr><td>بورت FTP</td><td>${esc(ftp)}</td></tr>
+      <tr><td>البروتوكول</td><td>${esc(peer.protocol || "QRB1 v1")}</td></tr>
+      <tr><td>حالة الاتصال</td><td><span class="badge ${peer.connected ? "on" : ""}">${esc(live)}</span></td></tr>
+      <tr><td>آخر ظهور</td><td>${esc(agoText(peer.seen))} · ${timeText(peer.seen_at)}</td></tr>
+      <tr><td>الرابط مفتوح من</td><td>${peer.connected_at ? dateTimeText(peer.connected_at) : "-"}</td></tr>
+      <tr><td>زمن الـHELLO</td><td>${peer.rtt_ms ? peer.rtt_ms + " ms" : "-"}</td></tr>
+      <tr><td>مصدر الاكتشاف</td><td>${esc(peer.source === "mdns" ? "mDNS" : peer.source === "beacon" ? "بث UDP" : peer.source === "connection" ? "رابط TCP" : "-")}</td></tr>
+      <tr><td>أول ما شفته</td><td>${dateTimeText(peer.first_seen)}</td></tr>`;
   }
   document.getElementById("disconnect").disabled = !(peer && peer.connected);
+  document.getElementById("reconnect").disabled = !(peer && peer.host);
   const log = (state.log || []).slice().reverse();
   document.getElementById("log").innerHTML = log.length
     ? log.map(item => `<div><span class="t">${clock(item.ts)}</span><span>${esc(item.text)}</span></div>`).join("")
@@ -718,6 +1049,300 @@ function renderFtp() {
   document.getElementById("setPhonePin").value = s.phone_pin || "";
   document.getElementById("setFolder").value = s.folder;
 }
+/* ------------------------------------------------------------------- calls */
+let call = {state: "idle", peer: "", name: "", video: false, muted: false, camera: false, error: ""};
+let pc = null, localStream = null, signalSeq = 0, pollerOn = false;
+let pendingIce = [], pendingSdp = null, micId = "", camId = "";
+let callTicker = null, ringTimer = null, audioCtx = null, connectedAt = 0;
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+function peerName(id) { const p = (state.peers || []).find(x => x.id === id); return p ? p.name : ""; }
+function callVisible(show) { document.getElementById("callOverlay").classList.toggle("show", show); }
+
+function callTitle() {
+  return (call.name || peerName(call.peer) || "مكالمة") + (call.video ? " · فيديو" : " · صوت");
+}
+function renderCall() {
+  if (!callVisibleNow()) return;
+  document.getElementById("callTitle").textContent = callTitle();
+  const labels = {outgoing: "بجرس على الموبايل...", incoming: "مكالمة جاية",
+                  connecting: "بجهّز الصوت والصورة...", active: "المكالمة شغالة"};
+  document.getElementById("callMsg").textContent = call.error || labels[call.state] || "";
+  document.getElementById("callVideos").classList.toggle("voice", !call.video);
+  const controls = document.getElementById("callControls");
+  const button = (id, text, cls) => `<button id="${id}" class="${cls || ""}">${text}</button>`;
+  if (call.state === "incoming") {
+    controls.innerHTML = button("acceptCall", "أرد", "primary") + button("declineCall", "أرفض", "danger");
+  } else if (call.state === "idle") {
+    controls.innerHTML = button("closeCall", "تمام");
+  } else {
+    controls.innerHTML = button("muteCall", call.muted ? "المايك مقفول" : "كتم المايك", call.muted ? "on" : "")
+      + (call.video ? button("camCall", call.camera ? "الكاميرا شغالة" : "الكاميرا مقفولة", call.camera ? "on" : "") : "")
+      + button("endCall", "إنهاء", "danger");
+  }
+  const devices = document.getElementById("callDevices");
+  devices.style.display = (call.state === "incoming" || call.state === "idle") ? "none" : "flex";
+  const wire = (id, fn) => { const el = document.getElementById(id); if (el) el.onclick = fn; };
+  wire("acceptCall", () => answerCall());
+  wire("declineCall", () => refuseCall());
+  wire("endCall", () => hangUp());
+  wire("closeCall", () => callVisible(false));
+  wire("muteCall", () => toggleMute());
+  wire("camCall", () => toggleCamera());
+}
+function callVisibleNow() { return document.getElementById("callOverlay").classList.contains("show"); }
+function setCallState(next, message) {
+  call.state = next;
+  if (message !== undefined) call.error = message;
+  renderCall();
+}
+
+async function grabMedia(video) {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    throw new Error("المتصفح مش بيدعم المايك والكاميرا");
+  }
+  const audio = {echoCancellation: true, noiseSuppression: true, autoGainControl: true};
+  if (micId) audio.deviceId = {exact: micId};
+  const constraints = {audio};
+  if (video) {
+    constraints.video = {width: {ideal: 1280}, height: {ideal: 720}, frameRate: {ideal: 30}};
+    if (camId) constraints.video.deviceId = {exact: camId};
+  } else {
+    constraints.video = false;
+  }
+  return navigator.mediaDevices.getUserMedia(constraints);
+}
+
+function buildPeer() {
+  const conn = new RTCPeerConnection({iceServers: []});
+  conn.onicecandidate = e => {
+    if (!e.candidate) return;
+    api("/api/call/ice", {mid: e.candidate.sdpMid || "", index: e.candidate.sdpMLineIndex || 0,
+                          candidate: e.candidate.candidate}).catch(() => {});
+  };
+  conn.ontrack = e => {
+    const remote = document.getElementById("remoteVideo");
+    remote.srcObject = e.streams && e.streams[0] ? e.streams[0] : new MediaStream([e.track]);
+    remote.play().catch(() => {});
+  };
+  conn.onconnectionstatechange = () => {
+    const now = conn.connectionState;
+    if (now === "connected") {
+      connectedAt = Date.now();
+      api("/api/call/state", {state: "active"}).catch(() => {});
+      setCallState("active", "");
+      startTicker();
+    } else if (now === "failed") {
+      api("/api/call/state", {state: "failed", error: "الوسائط مش قادرة تعدي"}).catch(() => {});
+      toast("المكالمة فشلت: الوسائط مش قادرة تعدي");
+      teardown(false);
+    } else if (now === "disconnected" && call.state === "active") {
+      document.getElementById("callMsg").textContent = "الإشارة بتقطع...";
+    }
+  };
+  return conn;
+}
+
+function attachLocalMedia() {
+  localStream.getTracks().forEach(track => pc.addTrack(track, localStream));
+  const local = document.getElementById("localVideo");
+  local.srcObject = localStream;
+  local.muted = true;
+  local.play().catch(() => {});
+}
+
+async function refreshDevices() {
+  let devices = [];
+  try { devices = await navigator.mediaDevices.enumerateDevices(); } catch (e) { return; }
+  const cams = devices.filter(d => d.kind === "videoinput");
+  const mics = devices.filter(d => d.kind === "audioinput");
+  const camSel = document.getElementById("camSelect"), micSel = document.getElementById("micSelect");
+  camSel.innerHTML = cams.map((d, i) => `<option value="${esc(d.deviceId)}">${esc(d.label || ("كاميرا " + (i + 1)))}</option>`).join("");
+  micSel.innerHTML = mics.map((d, i) => `<option value="${esc(d.deviceId)}">${esc(d.label || ("مايك " + (i + 1)))}</option>`).join("");
+  const liveCam = localStream && localStream.getVideoTracks()[0];
+  const liveMic = localStream && localStream.getAudioTracks()[0];
+  if (liveCam) { const id = liveCam.getSettings().deviceId; if (id) { camId = id; camSel.value = id; } }
+  if (liveMic) { const id = liveMic.getSettings().deviceId; if (id) { micId = id; micSel.value = id; } }
+  camSel.disabled = !call.video || cams.length < 2;
+  micSel.disabled = mics.length < 2;
+}
+
+async function switchDevice(kind, id) {
+  if (!id || !pc || !localStream) return;
+  const constraints = kind === "video"
+    ? {video: {deviceId: {exact: id}, width: {ideal: 1280}, height: {ideal: 720}}}
+    : {audio: {deviceId: {exact: id}, echoCancellation: true, noiseSuppression: true}};
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia(constraints); }
+  catch (e) { toast("مش قادر أفتح الجهاز ده: " + e.message); return; }
+  const track = kind === "video" ? stream.getVideoTracks()[0] : stream.getAudioTracks()[0];
+  if (!track) return;
+  const sender = pc.getSenders().find(s => s.track && s.track.kind === track.kind);
+  if (sender) await sender.replaceTrack(track);
+  const old = kind === "video" ? localStream.getVideoTracks()[0] : localStream.getAudioTracks()[0];
+  if (old) { localStream.removeTrack(old); old.stop(); }
+  localStream.addTrack(track);
+  track.enabled = kind === "video" ? call.camera : !call.muted;
+  if (kind === "video") { camId = id; document.getElementById("localVideo").srcObject = localStream; }
+  else { micId = id; }
+  toast(kind === "video" ? "الكاميرا اتغيرت" : "المايك اتغير");
+}
+
+function startTicker() {
+  stopTicker();
+  const tick = () => {
+    const el = document.getElementById("callTimer");
+    if (!el) return;
+    const seconds = connectedAt ? Math.floor((Date.now() - connectedAt) / 1000) : 0;
+    el.textContent = String(Math.floor(seconds / 60)).padStart(2, "0") + ":" + String(seconds % 60).padStart(2, "0");
+  };
+  tick();
+  callTicker = setInterval(tick, 1000);
+}
+function stopTicker() {
+  if (callTicker) { clearInterval(callTicker); callTicker = null; }
+  const el = document.getElementById("callTimer");
+  if (el) el.textContent = "";
+}
+function startRing() {
+  stopRing();
+  const beep = () => {
+    try {
+      audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+      const osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
+      osc.type = "sine"; osc.frequency.value = 660; gain.gain.value = 0.06;
+      osc.connect(gain); gain.connect(audioCtx.destination);
+      osc.start();
+      setTimeout(() => { try { osc.stop(); } catch (e) {} }, 320);
+    } catch (e) {}
+  };
+  beep();
+  ringTimer = setInterval(beep, 1800);
+}
+function stopRing() { if (ringTimer) { clearInterval(ringTimer); ringTimer = null; } }
+
+function teardown(tellServer) {
+  stopRing(); stopTicker();
+  if (pc) { try { pc.close(); } catch (e) {} pc = null; }
+  if (localStream) { localStream.getTracks().forEach(t => t.stop()); localStream = null; }
+  const remote = document.getElementById("remoteVideo");
+  const local = document.getElementById("localVideo");
+  if (remote) remote.srcObject = null;
+  if (local) local.srcObject = null;
+  pendingIce = []; pendingSdp = null; connectedAt = 0;
+  call = {state: "idle", peer: "", name: "", video: false, muted: false, camera: false, error: ""};
+  callVisible(false);
+  if (tellServer) api("/api/call/end", {}).catch(() => {});
+}
+function hangUp() { api("/api/call/end", {}).catch(() => {}); teardown(false); }
+function refuseCall() { api("/api/call/decline", {}).catch(() => {}); teardown(false); }
+
+async function startCall(video) {
+  if (call.state !== "idle") return toast("في مكالمة شغالة بالفعل");
+  if (!selected) return toast("اختار جهاز الأول");
+  call = {state: "outgoing", peer: selected, name: peerName(selected), video: !!video,
+          muted: false, camera: !!video, error: ""};
+  callVisible(true); renderCall();
+  try { localStream = await grabMedia(!!video); }
+  catch (e) {
+    teardown(false);
+    return toast("مش قادر أفتح المايك أو الكاميرا: " + e.message);
+  }
+  pc = buildPeer(); attachLocalMedia(); await refreshDevices();
+  try { await api("/api/call/start", {peer: selected, video: !!video}); }
+  catch (e) { teardown(false); return toast("مش قادر أبدأ المكالمة: " + e.message); }
+  startPolling();
+}
+
+async function answerCall() {
+  if (call.state !== "incoming") return;
+  stopRing();
+  setCallState("connecting", "");
+  try { localStream = await grabMedia(call.video); }
+  catch (e) {
+    api("/api/call/decline", {}).catch(() => {});
+    teardown(false);
+    return toast("مش قادر أفتح المايك أو الكاميرا: " + e.message);
+  }
+  pc = buildPeer(); attachLocalMedia(); await refreshDevices();
+  try { await api("/api/call/accept", {}); }
+  catch (e) { teardown(false); return toast("مش قادر أرد: " + e.message); }
+  if (pendingSdp) { const held = pendingSdp; pendingSdp = null; await applyRemote(held); }
+  startPolling();
+}
+
+function toggleMute() {
+  call.muted = !call.muted;
+  if (localStream) localStream.getAudioTracks().forEach(t => t.enabled = !call.muted);
+  api("/api/call/flags", {muted: call.muted}).catch(() => {});
+  renderCall();
+}
+function toggleCamera() {
+  call.camera = !call.camera;
+  if (localStream) localStream.getVideoTracks().forEach(t => t.enabled = call.camera);
+  api("/api/call/flags", {camera: call.camera}).catch(() => {});
+  renderCall();
+}
+
+async function applyRemote(sig) {
+  if (!pc) { pendingSdp = sig; return; }
+  const description = {type: sig.kind === "answer" ? "answer" : "offer", sdp: sig.sdp};
+  try { await pc.setRemoteDescription(description); }
+  catch (e) { toast("وصف الوسائط مرفوض: " + e.message); return; }
+  for (const candidate of pendingIce.splice(0)) {
+    try { await pc.addIceCandidate(candidate); } catch (e) {}
+  }
+  if (description.type === "offer") {
+    const answer = await pc.createAnswer();
+    await pc.setLocalDescription(answer);
+    await api("/api/call/sdp", {type: "answer", sdp: pc.localDescription.sdp});
+  }
+  setCallState("connecting", "");
+}
+
+async function handleSignal(sig) {
+  if (sig.type === "invite") {
+    if (call.state !== "idle") return;
+    call = {state: "incoming", peer: sig.peer, name: sig.name || peerName(sig.peer), video: !!sig.video,
+            muted: false, camera: !!sig.video, error: ""};
+    callVisible(true); renderCall(); startRing();
+    notify("مكالمة " + (sig.video ? "فيديو " : "صوت ") + "من " + (call.name || "جهاز"));
+    return;
+  }
+  if (sig.type === "accepted") {
+    if (!pc || call.state !== "outgoing") return;
+    try {
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      await api("/api/call/sdp", {type: "offer", sdp: pc.localDescription.sdp});
+      setCallState("connecting", "");
+    } catch (e) { toast("فشل تجهيز العرض: " + e.message); }
+    return;
+  }
+  if (sig.type === "sdp") { pendingSdp = sig; if (pc) { const held = pendingSdp; pendingSdp = null; await applyRemote(held); } return; }
+  if (sig.type === "ice") {
+    const candidate = {candidate: sig.candidate, sdpMid: sig.mid || null, sdpMLineIndex: sig.index || 0};
+    if (!pc || !pc.remoteDescription) { pendingIce.push(candidate); return; }
+    try { await pc.addIceCandidate(candidate); } catch (e) {}
+    return;
+  }
+  if (sig.type === "declined") { teardown(false); toast("الجهاز رفض المكالمة"); return; }
+  if (sig.type === "ended") { teardown(false); toast(sig.reason || "المكالمة خلصت"); return; }
+}
+
+async function pollSignals() {
+  while (pollerOn) {
+    let data;
+    try { data = await api("/api/call/signals?since=" + signalSeq + "&timeout=12"); }
+    catch (e) { await sleep(1500); continue; }
+    signalSeq = data.seq || signalSeq;
+    for (const sig of (data.signals || [])) {
+      try { await handleSignal(sig); } catch (e) {}
+    }
+  }
+}
+function startPolling() { if (pollerOn) return; pollerOn = true; pollSignals(); }
+
 function render() {
   if (!state) return;
   renderPeers(); renderChat(); renderFtp(); renderAdmin();
@@ -727,7 +1352,19 @@ function render() {
   }
 }
 async function refresh() {
-  try { state = await api("/api/state"); render(); } catch (e) {}
+  try {
+    state = await api("/api/state");
+    render();
+    const server = state.call || {};
+    if (server.state === "incoming" && call.state === "idle") {
+      call = {state: "incoming", peer: server.peer, name: server.name, video: !!server.video,
+              muted: false, camera: !!server.video, error: ""};
+      callVisible(true); renderCall(); startRing();
+      notify("مكالمة " + (server.video ? "فيديو " : "صوت ") + "من " + (server.name || "جهاز"));
+    } else if (server.state === "idle" && call.state !== "idle" && !pc) {
+      teardown(false);
+    }
+  } catch (e) {}
 }
 async function sendText() {
   const input = document.getElementById("text");
@@ -820,6 +1457,19 @@ document.getElementById("disconnect").onclick = async () => {
   try { await api("/api/disconnect", {peer: selected}); toast("اتفصل"); refresh(); }
   catch (e) { toast("مش قادر أفصل: " + e.message); }
 };
+document.getElementById("callVoice").onclick = () => startCall(false);
+document.getElementById("callVideo").onclick = () => startCall(true);
+document.getElementById("reconnect").onclick = async () => {
+  if (!selected) { toast("اختار جهاز الأول"); return; }
+  const button = document.getElementById("reconnect");
+  button.disabled = true;
+  try { const res = await api("/api/reconnect", {peer: selected}); toast("اتصل تاني بـ " + res.name + " (" + res.rtt_ms + " ms)"); }
+  catch (e) { toast("مش قادر أعيد الاتصال: " + e.message); }
+  button.disabled = false;
+  refresh();
+};
+document.getElementById("micSelect").onchange = e => switchDevice("audio", e.target.value);
+document.getElementById("camSelect").onchange = e => switchDevice("video", e.target.value);
 document.getElementById("saveSettings").onclick = saveSettings;
 document.getElementById("copyFtp").onclick = () => {
   const text = document.getElementById("myFtp").textContent;
@@ -839,6 +1489,7 @@ dropZone.addEventListener("drop", e => {
 try { if (window.Notification && Notification.permission === "default") Notification.requestPermission(); } catch (e) {}
 refresh();
 setInterval(refresh, 1200);
+startPolling();
 const startTab = (location.hash || "").replace("#", "");
 if (["files", "admin", "settings"].includes(startTab)) {
   const el = document.querySelector('.tab[data-tab="' + startTab + '"]');
@@ -912,6 +1563,12 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/state":
             self._json(self.app.state())
             return
+        if path == "/api/call/signals":
+            query = urllib.parse.parse_qs(parsed.query)
+            since = int((query.get("since") or ["0"])[0] or 0)
+            timeout = float((query.get("timeout") or ["12"])[0] or 12)
+            self._json(self.app.wait_signals(since, timeout))
+            return
         if path == "/api/download":
             target = urllib.parse.parse_qs(parsed.query).get("path", [""])[0]
             root = os.path.realpath(self.app.recv) + os.sep
@@ -965,6 +1622,34 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/disconnect":
                 payload = self._payload()
                 self._json(self.app.disconnect(payload.get("peer")))
+            elif path == "/api/reconnect":
+                payload = self._payload()
+                self._json(self.app.reconnect(payload.get("peer")))
+            elif path == "/api/call/start":
+                payload = self._payload()
+                self._json(self.app.start_call(payload.get("peer"), bool(payload.get("video"))))
+            elif path == "/api/call/accept":
+                self._json(self.app.accept_call())
+            elif path == "/api/call/decline":
+                self._json(self.app.decline_call())
+            elif path == "/api/call/end":
+                self._json(self.app.end_call())
+            elif path == "/api/call/sdp":
+                payload = self._payload()
+                self._json(self.app.send_sdp(payload.get("type"), payload.get("sdp")))
+            elif path == "/api/call/ice":
+                payload = self._payload()
+                self._json(self.app.send_ice(payload.get("mid"), payload.get("index"),
+                                             payload.get("candidate")))
+            elif path == "/api/call/state":
+                payload = self._payload()
+                self._json(self.app.call_media_state(str(payload.get("state") or ""),
+                                                     str(payload.get("error") or "")))
+            elif path == "/api/call/flags":
+                payload = self._payload()
+                muted = payload.get("muted")
+                camera = payload.get("camera")
+                self._json(self.app.call_flags(muted, camera))
             elif path == "/api/open":
                 payload = self._payload()
                 self._json(self.app.open_file(payload.get("path")))

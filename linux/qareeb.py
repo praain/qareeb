@@ -9,7 +9,8 @@ Speaks the same protocol as the Android app in this repository:
   * transport   - the app's framed TCP protocol, version 1:
                   "QRB1" (4) | type (1) | flags (1) | length (4, big endian) | payload
   * frames      - HELLO, TEXT, FILE_START, FILE_CHUNK, FILE_END, FILE_REJECT,
-                  CALL_INVITE, CALL_ACCEPT, CALL_DECLINE, CALL_END
+                  CALL_INVITE, CALL_ACCEPT, CALL_DECLINE, CALL_END, CALL_SDP,
+                  CALL_ICE
 
 Only the Python 3 standard library is used, so there is nothing to compile and
 nothing to install beyond python3 (which every Debian or Parrot install has).
@@ -35,7 +36,7 @@ import threading
 import time
 import uuid
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 
 # ---------------------------------------------------------------- wire format
 
@@ -58,12 +59,14 @@ CALL_ACCEPT = 9
 CALL_DECLINE = 10
 CALL_END = 11
 FILE_REJECT = 12
+CALL_SDP = 13
+CALL_ICE = 14
 
 FRAME_NAMES = {
     HELLO: "HELLO", TEXT: "TEXT", FILE_START: "FILE_START", FILE_CHUNK: "FILE_CHUNK",
     FILE_END: "FILE_END", RECEIPT: "RECEIPT", BYE: "BYE", CALL_INVITE: "CALL_INVITE",
     CALL_ACCEPT: "CALL_ACCEPT", CALL_DECLINE: "CALL_DECLINE", CALL_END: "CALL_END",
-    FILE_REJECT: "FILE_REJECT",
+    FILE_REJECT: "FILE_REJECT", CALL_SDP: "CALL_SDP", CALL_ICE: "CALL_ICE",
 }
 
 
@@ -100,6 +103,9 @@ class Conn:
         self.peer_name = ""
         self.wlock = threading.Lock()
         self.closed = False
+        self.connected_at = time.time()
+        self.last_rx = None
+        self.rtt_ms = 0
 
     def send(self, ftype, payload=b""):
         if len(payload) > MAX_PAYLOAD:
@@ -472,6 +478,9 @@ class Client:
         self.current = None
         self.running = True
         self.listener = None
+        # The console has no audio, so it declines calls; the desktop window sets this
+        # and answers the signalling itself.
+        self.calls_enabled = False
 
     def notify(self, event):
         """Hand an event to whoever is watching (the desktop window, the console)."""
@@ -505,6 +514,7 @@ class Client:
     def _serve(self, sock, addr):
         sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         conn = Conn(sock, addr[0], addr[1])
+        started = time.time()
         try:
             handshake(conn, self.my_id, self.my_name, self.port)
         except ProtocolError as exc:
@@ -512,6 +522,7 @@ class Client:
                 warn("%s tried to connect but %s" % (addr[0], exc))
             conn.close()
             return
+        conn.rtt_ms = max(1, int((time.time() - started) * 1000))
         self.register(conn)
         if not self.quiet:
             say("%s connected from %s" % (conn.peer_name, addr[0]))
@@ -532,7 +543,9 @@ class Client:
         sock.settimeout(None)
         sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         conn = Conn(sock, peer["host"], peer["port"])
+        started = time.time()
         handshake(conn, self.my_id, self.my_name, self.port, expect_id=peer.get("id") or None)
+        conn.rtt_ms = max(1, int((time.time() - started) * 1000))
         self.register(conn)
         self.notify({"kind": "connected", "peer": conn.peer_id, "name": conn.peer_name})
         if not self.quiet:
@@ -568,6 +581,7 @@ class Client:
                 if frame is None:
                     break
                 ftype, payload = frame
+                conn.last_rx = time.time()
                 if ftype == TEXT:
                     try:
                         body = json.loads(payload.decode("utf-8", "replace") or "{}")
@@ -621,10 +635,43 @@ class Client:
                         body = {}
                     fail("%s refused the file (id %s)" % (conn.peer_name, body.get("id", "")))
                 elif ftype == CALL_INVITE:
-                    conn.send_json(CALL_DECLINE, {})
-                    say("%s is calling - declined, this client has no audio" % conn.peer_name)
-                elif ftype in (CALL_ACCEPT, CALL_DECLINE, CALL_END):
-                    say("%s: %s" % (conn.peer_name, frame_name(ftype).replace("_", " ").lower()))
+                    try:
+                        body = json.loads(payload.decode("utf-8", "replace") or "{}")
+                    except ValueError:
+                        body = {}
+                    if not self.calls_enabled:
+                        conn.send_json(CALL_DECLINE, {})
+                        say("%s is calling - declined, this console has no audio "
+                            "(qareeb-gui answers calls)" % conn.peer_name)
+                    else:
+                        self.notify({"kind": "call-invite", "peer": conn.peer_id,
+                                     "name": conn.peer_name,
+                                     "video": bool(body.get("video"))})
+                elif ftype == CALL_ACCEPT:
+                    self.notify({"kind": "call-accepted", "peer": conn.peer_id,
+                                 "name": conn.peer_name})
+                elif ftype == CALL_DECLINE:
+                    self.notify({"kind": "call-declined", "peer": conn.peer_id,
+                                 "name": conn.peer_name})
+                elif ftype == CALL_END:
+                    self.notify({"kind": "call-ended", "peer": conn.peer_id,
+                                 "name": conn.peer_name})
+                elif ftype in (CALL_SDP, CALL_ICE):
+                    try:
+                        body = json.loads(payload.decode("utf-8", "replace") or "{}")
+                    except ValueError:
+                        body = {}
+                    if ftype == CALL_SDP:
+                        self.notify({"kind": "call-sdp", "peer": conn.peer_id,
+                                     "name": conn.peer_name,
+                                     "type": str(body.get("type") or "offer"),
+                                     "sdp": str(body.get("sdp") or "")})
+                    else:
+                        self.notify({"kind": "call-ice", "peer": conn.peer_id,
+                                     "name": conn.peer_name,
+                                     "mid": str(body.get("mid") or ""),
+                                     "index": int(body.get("index") or 0),
+                                     "candidate": str(body.get("candidate") or "")})
                 # HELLO, BYE and RECEIPT need no action.
         except (ProtocolError, OSError) as exc:
             if not self.quiet:
@@ -654,6 +701,14 @@ class Client:
             "text": text,
             "ts": int(time.time() * 1000),
         })
+
+    def send_control(self, conn, ftype, obj=None):
+        """One signalling frame (call setup) on the session that is already open."""
+        try:
+            conn.send_json(ftype, obj or {})
+            return True
+        except (OSError, ProtocolError):
+            return False
 
     def send_file(self, conn, path, display_name=None):
         size = os.path.getsize(path)
