@@ -89,6 +89,12 @@ class App:
         self.port = self.client.start_server(0)
         self.ftp_server = None
         self.ftp_port = 0
+        self.theme_mode = str(settings.get("mode") or "system").lower()
+        if self.theme_mode not in ("system", "light", "dark", "space"):
+            self.theme_mode = "system"
+        self.theme_accent = str(settings.get("accent") or "teal").lower()
+        if self.theme_accent not in ("teal", "blue", "purple", "amber", "rose"):
+            self.theme_accent = "teal"
         self.ftp_on = bool(settings.get("ftp_on", True))
         self.ftp_wanted_port = int(getattr(args, "ftp_port", 0) or settings.get("ftp_port")
                                    or core.FTP_PORT)
@@ -826,6 +832,8 @@ class App:
             },
             "settings": {
                 "name": self.name,
+                "mode": self.theme_mode,
+                "accent": self.theme_accent,
                 "ftp_on": self.ftp_on,
                 "ftp_port": self.ftp_wanted_port,
                 "ftp_user": self.ftp_user,
@@ -857,6 +865,16 @@ class App:
                     self.start_ftp()
             except OSError:
                 pass
+        if payload.get("mode") is not None:
+            mode = str(payload.get("mode") or "system").lower()
+            if mode in ("system", "light", "dark", "space"):
+                self.theme_mode = mode
+                settings["mode"] = mode
+        if payload.get("accent") is not None:
+            accent = str(payload.get("accent") or "teal").lower()
+            if accent in ("teal", "blue", "purple", "amber", "rose"):
+                self.theme_accent = accent
+                settings["accent"] = accent
         if "ftp_on" in payload:
             self.ftp_on = bool(payload["ftp_on"])
             settings["ftp_on"] = self.ftp_on
@@ -1202,32 +1220,57 @@ class DemoPhoneFiles:
 # ------------------------------------------------------------------ web layer
 
 PAGE = r"""<!doctype html>
-<html lang="ar" dir="rtl">
+<html lang="ar" dir="rtl" data-mode="light" data-accent="teal">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>قريب</title>
 <style>
+  /* The app's own theme, read from Theme.kt: three bases (light, true-black dark,
+     deep-navy space) and the five accents, with the same container colours. */
   :root {
-    --primary: #0B6B5B; --on-primary: #FFFFFF; --primary-soft: #CDE8DF;
+    --radius-card: 26px; --radius-row: 22px; --radius-item: 18px;
+    --gap: 12px; --pad-card: 16px;
+    --primary: #0B6B5B; --on-primary: #FFFFFF; --primary-soft: #C8E8DF;
     --bg: #FAF9F6; --surface: #FFFFFF; --text: #1A1C1B; --muted: #4A4F4D;
     --variant: #EFEDE7; --outline: #C9C6BE; --error: #B3261E;
+    --card-fill: #FFFFFF; --card-line: #C9C6BE; --header-fill: #FFFFFF; --header-ink: #1A1C1B;
   }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --primary: #6FD3BC; --on-primary: #00382F; --primary-soft: #324B45;
-      --bg: #0F1513; --surface: #151C1A; --text: #E1E3E0; --muted: #BFC9C5;
-      --variant: #1E2724; --outline: #3F4946; --error: #F2B8B5;
-    }
+  html[data-mode="dark"] {
+    --bg: #000000; --surface: #000000; --text: #EDEDED; --muted: #B5B5B5;
+    --variant: #141414; --outline: #3A3A3A; --error: #F2B8B5;
+    --card-fill: rgba(255,255,255,.06); --card-line: rgba(255,255,255,.10);
+    --header-fill: rgba(255,255,255,.05); --header-ink: #EDEDED;
   }
+  html[data-mode="space"] {
+    --bg: #060A14; --surface: #0D1526; --text: #E4EAF6; --muted: #AEBBD1;
+    --variant: #1A2438; --outline: #2C3A54; --error: #FFB4AB;
+    --card-fill: rgba(255,255,255,.06); --card-line: rgba(255,255,255,.10);
+    --header-fill: rgba(255,255,255,.05); --header-ink: #E4EAF6;
+  }
+  html[data-accent="teal"][data-mode="light"] { --primary: #0B6B5B; --primary-soft: #C8E8DF; --on-primary: #FFFFFF; }
+  html[data-accent="teal"][data-mode="dark"], html[data-accent="teal"][data-mode="space"] { --primary: #6FD3BC; --primary-soft: #005046; --on-primary: #00140F; }
+  html[data-accent="blue"][data-mode="light"] { --primary: #1B5E9E; --primary-soft: #D3E4FF; --on-primary: #FFFFFF; }
+  html[data-accent="blue"][data-mode="dark"], html[data-accent="blue"][data-mode="space"] { --primary: #8FC2FF; --primary-soft: #0B3A6B; --on-primary: #00140F; }
+  html[data-accent="purple"][data-mode="light"] { --primary: #6236A8; --primary-soft: #EADCFF; --on-primary: #FFFFFF; }
+  html[data-accent="purple"][data-mode="dark"], html[data-accent="purple"][data-mode="space"] { --primary: #CDB6FF; --primary-soft: #3B2168; --on-primary: #00140F; }
+  html[data-accent="amber"][data-mode="light"] { --primary: #8A5A00; --primary-soft: #FFDFA0; --on-primary: #FFFFFF; }
+  html[data-accent="amber"][data-mode="dark"], html[data-accent="amber"][data-mode="space"] { --primary: #F2C069; --primary-soft: #5C4200; --on-primary: #00140F; }
+  html[data-accent="rose"][data-mode="light"] { --primary: #8C2F49; --primary-soft: #FFD9E1; --on-primary: #FFFFFF; }
+  html[data-accent="rose"][data-mode="dark"], html[data-accent="rose"][data-mode="space"] { --primary: #FFB1C4; --primary-soft: #6E243A; --on-primary: #00140F; }
   * { box-sizing: border-box; }
   body {
     margin: 0; background: var(--bg); color: var(--text); height: 100vh;
     font-family: "Noto Naskh Arabic", "Noto Sans Arabic", "Cantarell", "DejaVu Sans", system-ui, sans-serif;
     display: flex; flex-direction: column; font-size: 15px;
   }
+  #sky { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 0; display: none; }
+  html[data-mode="space"] #sky { display: block; }
+  html[data-mode="space"] body { background: transparent; }
+  .app { position: relative; z-index: 1; display: flex; flex-direction: column; height: 100vh; }
   header { display: flex; align-items: center; gap: 12px; padding: 12px 18px;
-    background: var(--primary); color: var(--on-primary); direction: rtl; }
+    background: var(--header-fill); color: var(--header-ink); direction: rtl;
+    border-bottom: 1px solid var(--card-line); }
   header .brand { font-size: 20px; font-weight: 700; letter-spacing: .5px; }
   header .me { opacity: .9; font-size: 13px; }
   header .spacer { flex: 1; }
@@ -1238,7 +1281,8 @@ PAGE = r"""<!doctype html>
   .aside-head { display: flex; align-items: center; gap: 8px; padding: 12px 14px; border-bottom: 1px solid var(--outline); }
   .aside-head h2 { font-size: 15px; margin: 0; flex: 1; }
   .devices { overflow-y: auto; flex: 1; }
-  .device { display: flex; align-items: center; gap: 10px; padding: 12px 14px; cursor: pointer; border-bottom: 1px solid var(--variant); }
+  .device { display: flex; align-items: center; gap: 10px; padding: 12px 14px; cursor: pointer;
+    border-bottom: 1px solid var(--card-line); border-radius: var(--radius-row); }
   .device:hover { background: var(--variant); }
   .device.active { background: var(--primary-soft); }
   .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--outline); flex: none; }
@@ -1271,11 +1315,14 @@ PAGE = r"""<!doctype html>
   button.danger { color: var(--error); border-color: var(--error); }
   button:disabled { opacity: .5; cursor: default; }
   .row { display: flex; gap: 10px; align-items: center; }
-  .card { background: var(--surface); border: 1px solid var(--outline); border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
-  .card h3 { margin: 0; font-size: 14px; color: var(--primary); }
+  .card { background: var(--card-fill); border: 1px solid var(--card-line); border-radius: var(--radius-card);
+    padding: var(--pad-card); display: flex; flex-direction: column; gap: 10px; }
+  html[data-mode="light"] .card { background: var(--surface); border-color: var(--outline); }
+  .card h3 { margin: 0; font-size: 14px; color: var(--primary); font-weight: 700; }
   .hint { font-size: 12px; color: var(--muted); line-height: 1.6; }
   .filelist { display: flex; flex-direction: column; gap: 6px; max-height: 34vh; overflow-y: auto; }
-  .fileitem { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--variant); border-radius: 10px; }
+  .fileitem { display: flex; align-items: center; gap: 8px; padding: 8px 10px;
+    border: 1px solid var(--card-line); border-radius: var(--radius-item); }
   .fileitem .grow { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .empty { color: var(--muted); text-align: center; margin: auto; font-size: 13px; line-height: 1.9; }
   label.switch { display: flex; align-items: center; gap: 8px; cursor: pointer; }
@@ -1320,6 +1367,8 @@ PAGE = r"""<!doctype html>
 </style>
 </head>
 <body>
+<canvas id="sky"></canvas>
+<div class="app">
 <header>
   <div class="brand">قريب</div>
   <div class="me" id="me"></div>
@@ -1424,6 +1473,21 @@ PAGE = r"""<!doctype html>
     </div>
     <div class="panel" id="panel-settings">
       <div class="card">
+        <h3>المظهر</h3>
+        <div class="row" id="modeRow" style="gap:6px;flex-wrap:wrap">
+          <button data-mode="system">حسب النظام</button>
+          <button data-mode="light">فاتح</button>
+          <button data-mode="dark">داكن</button>
+          <button data-mode="space">فضائي</button>
+        </div>
+        <div class="hint">نفس أوضاع التطبيق: فاتح، داكن بأسود حقيقي، وفضائي بالنجوم.</div>
+      </div>
+      <div class="card">
+        <h3>اللون الأساسي</h3>
+        <div class="row" id="accentRow" style="gap:8px"></div>
+        <div class="hint">نفس الخمس ألوان اللي في التطبيق.</div>
+      </div>
+      <div class="card">
         <h3>اسمي على الشبكة</h3>
         <div class="row"><input type="text" id="setName"></div>
         <div class="hint">ده الاسم اللي بيظهر في تطبيق الموبايل.</div>
@@ -1450,6 +1514,7 @@ PAGE = r"""<!doctype html>
     </div>
   </section>
 </main>
+</div>
 <div class="call-overlay" id="callOverlay">
   <div class="call-box">
     <div class="call-head"><span class="t" id="callTitle">مكالمة</span><span class="timer" id="callTimer"></span></div>
@@ -1903,6 +1968,70 @@ async function pollSignals() {
 }
 function startPolling() { if (pollerOn) return; pollerOn = true; pollSignals(); }
 
+/* ------------------------------------------------------------------- theme */
+const ACCENTS = [["teal", "#0B6B5B", "#6FD3BC", "أخضر مزرق"], ["blue", "#1B5E9E", "#8FC2FF", "أزرق"],
+                 ["purple", "#6236A8", "#CDB6FF", "بنفسجي"], ["amber", "#8A5A00", "#F2C069", "عنبري"],
+                 ["rose", "#8C2F49", "#FFB1C4", "وردي"]];
+
+function settingsOf() { return (state && state.settings) || {}; }
+function resolveMode() {
+  const mode = settingsOf().mode || "system";
+  if (mode !== "system") return mode;
+  return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+}
+function applyTheme() {
+  const mode = resolveMode();
+  document.documentElement.dataset.mode = mode;
+  document.documentElement.dataset.accent = settingsOf().accent || "teal";
+  paintSky(mode);
+  document.querySelectorAll("#modeRow button").forEach(b =>
+    b.classList.toggle("primary", b.dataset.mode === (settingsOf().mode || "system")));
+  const row = document.getElementById("accentRow");
+  if (row) {
+    row.innerHTML = ACCENTS.map(([key, light, dark, label]) =>
+      '<button class="swatch" data-accent="' + key + '" title="' + label + '" style="width:34px;height:34px;' +
+      'border-radius:50%;padding:0;background:' + (mode === "light" ? light : dark) + ';' +
+      (key === (settingsOf().accent || "teal") ? "outline:2px solid var(--text);outline-offset:2px;" : "") +
+      '"></button>').join("");
+    row.querySelectorAll("[data-accent]").forEach(b => b.onclick = () => saveTheme({accent: b.dataset.accent}));
+  }
+}
+
+/** The app's still night sky: one scatter, painted once, never animated. */
+function paintSky(mode) {
+  const canvas = document.getElementById("sky");
+  if (!canvas) return;
+  if (mode !== "space") { canvas.style.display = "none"; return; }
+  canvas.style.display = "block";
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const w = Math.floor(window.innerWidth * dpr), h = Math.floor(window.innerHeight * dpr);
+  canvas.width = w; canvas.height = h;
+  const ctx = canvas.getContext("2d");
+  const grad = ctx.createLinearGradient(0, 0, 0, h);
+  grad.addColorStop(0, "#03050A"); grad.addColorStop(.55, "#060A12"); grad.addColorStop(1, "#020306");
+  ctx.fillStyle = grad; ctx.fillRect(0, 0, w, h);
+  let seed = 7;
+  const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
+  const count = Math.round(Math.min(260, Math.max(60, (w * h / 5200) * 0.55)));
+  for (let i = 0; i < count; i++) {
+    const x = rnd() * w, y = rnd() * h, r = (0.6 + rnd() * 1.5) * dpr;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, 7);
+    ctx.fillStyle = "rgba(235,242,255," + (0.35 + rnd() * 0.65).toFixed(2) + ")"; ctx.fill();
+  }
+  for (let i = 0; i < Math.max(3, Math.round(count / 12)); i++) {
+    const x = rnd() * w, y = rnd() * h;
+    ctx.beginPath(); ctx.arc(x, y, 2.1 * dpr, 0, 7); ctx.fillStyle = "rgba(255,255,255,.92)"; ctx.fill();
+    ctx.beginPath(); ctx.arc(x, y, 4.5 * dpr, 0, 7); ctx.fillStyle = "rgba(200,230,255,.22)"; ctx.fill();
+  }
+}
+
+async function saveTheme(patch) {
+  try {
+    await api("/api/settings", patch);
+    refresh();
+  } catch (e) { toast("مش قادر أحفظ المظهر: " + e.message); }
+}
+
 /* ------------------------------------------------------- files off the phone */
 let filesPath = "", filesEntries = [], filesSel = new Set(), filesLoadedFor = null;
 let dirPath = "", dirDirs = [];
@@ -2074,7 +2203,7 @@ async function trustAction() {
 
 function render() {
   if (!state) return;
-  renderPeers(); renderChat(); renderFtp(); renderAdmin(); renderFiles();
+  renderPeers(); renderChat(); renderFtp(); renderAdmin(); renderFiles(); applyTheme();
   if (tab === "admin" && selected && ftpLoadedFor !== selected) {
     ftpLoadedFor = selected;
     loadFtpFiles();
@@ -2191,6 +2320,14 @@ document.getElementById("disconnect").onclick = async () => {
   try { await api("/api/disconnect", {peer: selected}); toast("اتفصل"); refresh(); }
   catch (e) { toast("مش قادر أفصل: " + e.message); }
 };
+document.querySelectorAll("#modeRow button").forEach(b =>
+  b.onclick = () => saveTheme({mode: b.dataset.mode}));
+window.addEventListener("resize", () => paintSky(resolveMode()));
+try {
+  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
+    if ((settingsOf().mode || "system") === "system") applyTheme();
+  });
+} catch (e) {}
 document.getElementById("filesRefresh").onclick = () => loadFiles(filesPath);
 document.getElementById("filesUp").onclick = () => {
   const parts = (filesPath || "").split("/").filter(Boolean);
