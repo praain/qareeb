@@ -10,6 +10,7 @@ Run:  python3 linux/tests/files_protocol_test.py
 """
 
 import argparse
+import hashlib
 import json
 import os
 import socket
@@ -156,7 +157,7 @@ class Phone:
     def _pull(self, sock, path):
         data = self.files.get(path.strip("/"))
         if data is None:
-            send_json(sock, FILE_REJECT, {"id": "", "error": "not_found"})
+            send_json(sock, FILE_REJECT, {"path": path, "error": "not_found"})
             return
         name = path.strip("/").split("/")[-1]
         send_json(sock, FILE_START, {"id": "t1", "name": name, "size": len(data),
@@ -171,6 +172,14 @@ class Phone:
             self.server.close()
         except OSError:
             pass
+
+
+def free_port():
+    probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    probe.bind(("127.0.0.1", 0))
+    port = probe.getsockname()[1]
+    probe.close()
+    return port
 
 
 def post_json(url, payload):
@@ -193,8 +202,10 @@ def get(url):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--port", type=int, default=8891)
+    parser.add_argument("--port", type=int, default=0)
     args = parser.parse_args()
+    if not args.port:
+        args.port = free_port()
 
     base = tempfile.mkdtemp(prefix="qareeb-proto-")
     home = os.path.join(base, "home")
@@ -249,6 +260,11 @@ def main():
           granted.get("trust", {}).get("trusted") is True, granted)
     check("the phone was asked with our id and name",
           TRUST_REQUEST in phone.requests, phone.requests)
+    digest = hashlib.sha256(phone.device_id.encode()).hexdigest().upper()
+    wanted = digest[:4] + "-" + digest[4:8]
+    check("the fingerprint is the phone's own: first 4 bytes of SHA-256 of the id",
+          granted.get("trust", {}).get("fingerprint") == wanted,
+          (granted.get("trust", {}).get("fingerprint"), wanted))
 
     listing = post_json(url + "/api/files/list", {"path": ""})
     names = [e["name"] for e in listing.get("entries", [])]
@@ -286,6 +302,20 @@ def main():
         time.sleep(0.2)
     check("after pairing, HELLO carries the token the phone gave us",
           phone.seen_tokens and phone.seen_tokens[-1] == TOKEN, phone.seen_tokens)
+
+    refused = post_json(url + "/api/files/pull", {"paths": ["مفيش.pdf"], "dest": dest})
+    deadline = time.time() + 12
+    failed_record = {}
+    while time.time() < deadline:
+        records = [t for t in get(url + "/api/state")["files"]["transfers"]
+                   if t["name"] == "مفيش.pdf" and t["state"] == "failed"]
+        if records:
+            failed_record = records[0]
+            break
+        time.sleep(0.2)
+    check("a FILE_REJECT for a path shows that file as failed with the phone's reason",
+          bool(failed_record) and "مش موجود" in failed_record.get("error", ""),
+          (refused, failed_record))
 
     revoked = post_json(url + "/api/files/trust", {"action": "revoke"})
     after = post_json(url + "/api/files/pull", {"paths": ["تقرير.pdf"], "dest": dest})

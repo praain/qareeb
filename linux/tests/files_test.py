@@ -13,6 +13,8 @@ Run:  python3 linux/tests/files_test.py
 import argparse
 import json
 import os
+import re
+import socket
 import subprocess
 import sys
 import tempfile
@@ -30,6 +32,14 @@ checks = []
 def check(name, ok, detail=""):
     checks.append((name, ok))
     print(("PASS  " if ok else "FAIL  ") + name + ("" if ok else "  -- " + str(detail)[-600:]))
+
+
+def free_port():
+    probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    probe.bind(("127.0.0.1", 0))
+    port = probe.getsockname()[1]
+    probe.close()
+    return port
 
 
 def post_json(url, payload):
@@ -75,9 +85,13 @@ def stop(proc):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--port", type=int, default=8893)
-    parser.add_argument("--plain-port", type=int, default=8892)
+    parser.add_argument("--port", type=int, default=0)
+    parser.add_argument("--plain-port", type=int, default=0)
     args = parser.parse_args()
+    if not args.port:
+        args.port = free_port()
+    if not args.plain_port:
+        args.plain_port = free_port()
 
     base = tempfile.mkdtemp(prefix="qareeb-files-")
     home = os.path.join(base, "home")
@@ -135,9 +149,11 @@ def main():
     requested = post_json(url + "/api/files/trust", {"action": "request"})
     check("asking to be trusted puts it in a waiting state",
           requested.get("trust", {}).get("pending") is True, requested)
-    check("the waiting state names the laptop and a fingerprint",
+    check("the waiting state names the laptop and a fingerprint in the phone's format",
           requested.get("trust", {}).get("name") == "لابتوب إبراهيم"
-          and requested.get("trust", {}).get("fingerprint", "").startswith("QRB-"), requested)
+          and re.fullmatch(r"[0-9A-F]{4}-[0-9A-F]{4}",
+                           requested.get("trust", {}).get("fingerprint", "") or "") is not None,
+          requested)
 
     deadline = time.time() + 8
     trusted = False

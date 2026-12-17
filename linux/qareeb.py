@@ -663,6 +663,7 @@ class Client:
                     fail("%s refused the file (id %s)" % (conn.peer_name, body.get("id", "")))
                     self.notify({"kind": "file-reject", "peer": conn.peer_id,
                                  "id": str(body.get("id") or ""),
+                                 "path": str(body.get("path") or ""),
                                  "error": str(body.get("error") or "")})
                 elif ftype == TRUST_REPLY:
                     try:

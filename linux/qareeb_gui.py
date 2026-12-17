@@ -12,6 +12,7 @@ so it needs nothing beyond python3 and a browser that Parrot already has.
 """
 
 import argparse
+import hashlib
 import importlib.machinery
 import importlib.util
 import json
@@ -187,7 +188,7 @@ class App:
         elif kind == "file" and self.pull_queue:
             self._pull_finished(event.get("name", ""), event.get("path", ""), event.get("size"))
         elif kind == "file-reject" and self.pull_queue:
-            self._pull_failed(self.pull_queue[0], event.get("error") or "رفض الموبايل الملف")
+            self._pull_rejected(event.get("path"), event.get("error"))
         with self.lock:
             if event.get("name"):
                 self.peer_names[peer] = event["name"]
@@ -792,6 +793,14 @@ class App:
         if self.pull_queue:
             self.pull_queue.pop(0)
 
+    def _pull_rejected(self, path, error):
+        name = os.path.basename(str(path or "")) or (self.pull_queue[0] if self.pull_queue else "")
+        reason = {"untrusted": "الموبايل مش واثق في اللابتوب",
+                  "outside": "المسار خارج مجلد الموبايل",
+                  "not_found": "الملف مش موجود على الموبايل",
+                  "failed": "الموبايل فشل في قراية الملف"}.get(error, error or "رفض الموبايل الملف")
+        self._pull_failed(name, reason)
+
     def state(self):
         with self.lock:
             chats = {peer: list(items) for peer, items in self.chats.items()}
@@ -882,6 +891,14 @@ class App:
 
 class FilesUnwired(LookupError):
     """The phone's file frames are not in this build yet."""
+
+
+def device_fingerprint(device_id):
+    """The same string the phone shows: the first 4 bytes of SHA-256 of the device
+    id, uppercase hex, in two groups - 3F9A-C21D - so the two screens can be read
+    side by side."""
+    digest = hashlib.sha256(str(device_id or "").encode("utf-8")).hexdigest().upper()
+    return digest[:4] + "-" + digest[4:8]
 
 
 def unique_path(folder, name):
@@ -1037,7 +1054,7 @@ class LivePhoneFiles:
                     "name": "", "fingerprint": "", "connected": False}
         return {"wired": True, "trusted": bool(self.app.tokens.get(peer_id)),
                 "pending": self.pending, "name": conn.peer_name,
-                "fingerprint": "QRB-" + peer_id[:8].upper(), "connected": True}
+                "fingerprint": device_fingerprint(peer_id), "connected": True}
 
     def request_trust(self):
         peer_id, conn = self.app.files_peer()
@@ -1121,7 +1138,7 @@ class DemoPhoneFiles:
 
     def trust(self):
         return {"wired": True, "trusted": self.trusted, "pending": self.pending,
-                "name": self.app.name, "fingerprint": "QRB-" + self.app.id[:8].upper(),
+                "name": self.app.name, "fingerprint": device_fingerprint(self.app.id),
                 "demo": True}
 
     def request_trust(self):
