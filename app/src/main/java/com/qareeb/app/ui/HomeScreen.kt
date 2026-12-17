@@ -54,9 +54,14 @@ fun HomeScreen(
     onTab: (Tab) -> Unit
 ) {
     val context = LocalContext.current
-    val wifi by produceState(initialValue = WifiStatus(), key1 = Unit) {
+    val wifi by produceState(initialValue = readWifiStatus(context), key1 = Unit) {
         while (true) {
-            value = readWifiStatus(context)
+            val next = readWifiStatus(context)
+            // Only recompose when something on screen actually changed: the raw signal strength
+            // moves every few seconds and would redraw the whole screen for nothing.
+            if (next.connected != value.connected || next.ssid != value.ssid || next.level != value.level) {
+                value = next
+            }
             delay(3000)
         }
     }

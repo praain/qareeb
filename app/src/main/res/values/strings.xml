@@ -129,7 +129,7 @@
     <string name="perm_open_settings">فتح إعدادات التطبيق</string>
     <string name="perm_denied">تم رفض صلاحية. افتح إعدادات التطبيق وامنحها من هناك، ثم ارجع.</string>
     <string name="settings_admin">Admin mode</string>
-    <string name="settings_admin_desc">Ignores the FTP password: any device on the same network can open and download the phone's files without one.</string>
+    <string name="settings_admin_desc">Ignores the FTP password: any device on the same network can open and download files from this phone without one.</string>
     <string name="settings_admin_on">Warning: the password is off.</string>
     <string name="tab_home">الرئيسية</string>
     <string name="tab_devices">الأجهزة</string>

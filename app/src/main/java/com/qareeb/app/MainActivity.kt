@@ -4,19 +4,12 @@ import android.Manifest
 import android.app.Activity
 import android.content.Context
 import android.content.pm.PackageManager
-import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -70,7 +63,6 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Notifications.ensureChannels(this)
-        preferHighestRefreshRate(this)
         setContent {
             val state by viewModel.state.collectAsState()
             QareebTheme(mode = state.settings.mode, accent = state.settings.accent) {
@@ -160,20 +152,12 @@ private fun QareebRoot(viewModel: QareebViewModel, state: UiState) {
         else -> "tab:${state.tab.name}"
     }
 
-    // Screens fade and scale into each other instead of snapping.
+    // No transition at all: the screens swap instantly. A fade or a slide keeps two screens
+    // drawing at the same time for the length of the animation, which is exactly when the stutter
+    // showed, so the cheapest thing that still looks right is no animation.
     Box(modifier = Modifier.fillMaxSize()) {
         StarfieldBackground()
-        AnimatedContent(
-            targetState = screen,
-            transitionSpec = {
-            // Scale and fade run on the GPU: no layout pass per frame while the screens change.
-            (fadeIn(animationSpec = tween(200)) +
-                scaleIn(initialScale = 0.97f, animationSpec = tween(220)))
-                .togetherWith(fadeOut(animationSpec = tween(150)))
-        },
-            label = "screen",
-            modifier = Modifier.fillMaxSize()
-        ) { key ->
+        val key = screen
         when {
             key == "permissions" -> PermissionsScreen()
 
@@ -241,39 +225,9 @@ private fun QareebRoot(viewModel: QareebViewModel, state: UiState) {
                 )
             }
         }
-        }
     }
 
     if (state.showDistanceInfo) {
         DistanceInfoDialog(onDismiss = { viewModel.showDistanceInfo(false) })
-    }
-}
-
-/**
- * Asks the display for the fastest mode it has at the current resolution, so a 120Hz panel runs at
- * 120 instead of the default 60. Phones without a high refresh mode keep what they had.
- */
-private fun preferHighestRefreshRate(activity: Activity) {
-    try {
-        val display = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            activity.display
-        } else {
-            @Suppress("DEPRECATION")
-            activity.windowManager.defaultDisplay
-        } ?: return
-        val modes = display.supportedModes ?: return
-        val current = display.mode ?: return
-        val sameSize = modes.filter {
-            it.physicalWidth == current.physicalWidth && it.physicalHeight == current.physicalHeight
-        }
-        val candidates = if (sameSize.isNotEmpty()) sameSize else modes.toList()
-        val best = candidates.maxByOrNull { it.refreshRate } ?: return
-        if (best.modeId != current.modeId && best.refreshRate > current.refreshRate) {
-            activity.window.attributes = activity.window.attributes.apply {
-                preferredDisplayModeId = best.modeId
-            }
-        }
-    } catch (e: Exception) {
-        // Leave the display at its default mode.
     }
 }
