@@ -1,0 +1,889 @@
+<!doctype html>
+<html lang="ar" dir="rtl" data-mode="space" data-accent="teal">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#060A14">
+<title>قريب — النسخة التجريبية</title>
+<style>
+  :root {
+    --bg: #060A14; --surface: #0D1526; --text: #E4EAF6; --muted: #AEBBD1;
+    --variant: #1A2438; --outline: #2C3A54; --error: #FFB4AB;
+    --primary: #6FD3BC; --container: #005046; --on-container: #8BF0D8; --on-primary: #00140F;
+    --glass: rgba(13, 21, 38, .84); --glass-line: rgba(120, 160, 220, .18);
+    --near: #34C759; --medium: #FFC24B; --far: #FF5D5D; --unknown: #9E9E9E;
+  }
+  html[data-mode="light"] {
+    --bg: #FAF9F6; --surface: #FFFFFF; --text: #1A1C1B; --muted: #4A4F4D;
+    --variant: #EFEDE7; --outline: #C9C6BE; --error: #B3261E;
+    --glass: rgba(255, 255, 255, .92); --glass-line: rgba(20, 40, 35, .10);
+  }
+  html[data-mode="dark"] {
+    --bg: #000000; --surface: #000000; --text: #EDEDED; --muted: #B5B5B5;
+    --variant: #141414; --outline: #3A3A3A; --error: #F2B8B5;
+    --glass: rgba(10, 10, 10, .88); --glass-line: rgba(255, 255, 255, .10);
+  }
+  html[data-accent="teal"][data-mode="light"] { --primary: #0B6B5B; --container: #C8E8DF; --on-container: #00201A; --on-primary: #FFFFFF; }
+  html[data-accent="teal"][data-mode="dark"], html[data-accent="teal"][data-mode="space"] { --primary: #6FD3BC; --container: #005046; --on-container: #8BF0D8; --on-primary: #00140F; }
+  html[data-accent="blue"][data-mode="light"] { --primary: #1B5E9E; --container: #D3E4FF; --on-container: #001C38; --on-primary: #FFFFFF; }
+  html[data-accent="blue"][data-mode="dark"], html[data-accent="blue"][data-mode="space"] { --primary: #8FC2FF; --container: #0B3A6B; --on-container: #D3E4FF; --on-primary: #00140F; }
+  html[data-accent="purple"][data-mode="light"] { --primary: #6236A8; --container: #EADCFF; --on-container: #22005D; --on-primary: #FFFFFF; }
+  html[data-accent="purple"][data-mode="dark"], html[data-accent="purple"][data-mode="space"] { --primary: #CDB6FF; --container: #3B2168; --on-container: #EADCFF; --on-primary: #00140F; }
+  html[data-accent="amber"][data-mode="light"] { --primary: #8A5A00; --container: #FFDFA0; --on-container: #2B1B00; --on-primary: #FFFFFF; }
+  html[data-accent="amber"][data-mode="dark"], html[data-accent="amber"][data-mode="space"] { --primary: #F2C069; --container: #5C4200; --on-container: #FFDFA0; --on-primary: #00140F; }
+  html[data-accent="rose"][data-mode="light"] { --primary: #8C2F49; --container: #FFD9E1; --on-container: #3A0418; --on-primary: #FFFFFF; }
+  html[data-accent="rose"][data-mode="dark"], html[data-accent="rose"][data-mode="space"] { --primary: #FFB1C4; --container: #6E243A; --on-container: #FFD9E1; --on-primary: #00140F; }
+
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text); overflow: hidden;
+    font-family: "Noto Naskh Arabic", "Noto Sans Arabic", "Cairo", "Tajawal", "Segoe UI", system-ui, sans-serif;
+    font-size: 15px; line-height: 1.5;
+  }
+  #sky { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 0; }
+  html[data-mode="light"] #sky { display: none; }
+  .app { position: relative; z-index: 1; height: 100dvh; display: flex; flex-direction: column; max-width: 520px; margin: 0 auto; }
+
+  .statusbar { display: flex; align-items: center; gap: 8px; padding: 8px 20px 2px; font-size: 12px; color: var(--muted); }
+  .statusbar .grow { flex: 1; }
+  .statusbar .battery { width: 22px; height: 11px; border: 1px solid var(--muted); border-radius: 3px; position: relative; }
+  .statusbar .battery::after { content: ""; position: absolute; inset: 1.5px; right: 5px; background: var(--muted); border-radius: 1px; }
+
+  .screens { flex: 1; min-height: 0; position: relative; }
+  .screen { position: absolute; inset: 0; overflow-y: auto; padding: 0 18px 20px; display: none; -webkit-overflow-scrolling: touch; }
+  .screen.active { display: block; animation: fade .18s ease; }
+  @keyframes fade { from { opacity: .4; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+
+  h1, h2, h3 { margin: 0; }
+  .title { font-size: 24px; font-weight: 700; padding: 6px 2px 2px; }
+  .subtitle { color: var(--muted); font-size: 13px; padding: 0 2px 12px; }
+  .card {
+    background: var(--glass); border: 1px solid var(--glass-line); border-radius: 20px;
+    padding: 16px; margin-bottom: 12px; backdrop-filter: blur(14px);
+  }
+  .card h3 { font-size: 13px; color: var(--muted); font-weight: 600; margin-bottom: 8px; letter-spacing: .2px; }
+  .row { display: flex; align-items: center; gap: 10px; }
+  .grow { flex: 1; min-width: 0; }
+  .mono { direction: ltr; font-variant-numeric: tabular-nums; font-family: ui-monospace, "DejaVu Sans Mono", monospace; }
+  .muted { color: var(--muted); font-size: 12.5px; line-height: 1.7; }
+  .big { font-size: 30px; font-weight: 700; letter-spacing: -.5px; }
+  .ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  button, .chip, .seg, .tab { font: inherit; color: inherit; }
+  button { cursor: pointer; border-radius: 14px; border: 1px solid var(--outline); background: transparent; padding: 10px 14px; }
+  button.primary { background: var(--primary); color: var(--on-primary); border-color: transparent; font-weight: 700; }
+  button.soft { background: var(--container); color: var(--on-container); border-color: transparent; }
+  button.danger { color: var(--error); border-color: var(--error); }
+  button:active { transform: scale(.97); }
+  .iconbtn { width: 40px; height: 40px; padding: 0; display: grid; place-items: center; border-radius: 50%; }
+  .iconbtn svg { width: 20px; height: 20px; fill: currentColor; }
+
+  .bottomnav {
+    display: flex; gap: 2px; padding: 6px 10px calc(6px + env(safe-area-inset-bottom));
+    background: var(--glass); border-top: 1px solid var(--glass-line); backdrop-filter: blur(18px);
+  }
+  .bottomnav.hidden { display: none; }
+  .tab { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 2px; border-radius: 14px; font-size: 11px; color: var(--muted); background: none; border: none; }
+  .tab svg { width: 22px; height: 22px; fill: currentColor; }
+  .tab.active { color: var(--primary); background: color-mix(in srgb, var(--primary) 12%, transparent); font-weight: 700; }
+
+  .device { display: flex; align-items: center; gap: 12px; padding: 13px 4px; border-bottom: 1px solid var(--glass-line); }
+  .device:last-child { border-bottom: none; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--outline); flex: none; }
+  .dot.on { background: var(--near); box-shadow: 0 0 0 4px color-mix(in srgb, var(--near) 20%, transparent); }
+  .avatar { width: 44px; height: 44px; border-radius: 50%; object-fit: cover; background: var(--variant); flex: none; }
+  .badge { font-size: 11px; padding: 2px 9px; border-radius: 999px; background: var(--variant); color: var(--muted); white-space: nowrap; flex: none; }
+  .badge.on { background: color-mix(in srgb, var(--near) 18%, transparent); color: var(--near); }
+
+  .bubble { max-width: 78%; padding: 10px 14px; border-radius: 16px; background: var(--surface); border: 1px solid var(--glass-line); margin-bottom: 8px; line-height: 1.6; }
+  .bubble.mine { margin-inline-start: auto; background: var(--container); color: var(--on-container); border-color: transparent; }
+  .bubble .time { display: block; font-size: 10.5px; opacity: .65; margin-top: 4px; }
+  .bubble.file { display: flex; gap: 10px; align-items: center; }
+  .bubble.file .fname { font-weight: 600; }
+
+  .switch { display: flex; align-items: center; gap: 12px; padding: 10px 0; }
+  .switch .grow { display: flex; flex-direction: column; }
+  .toggle { width: 46px; height: 27px; border-radius: 999px; background: var(--variant); border: 1px solid var(--outline); position: relative; flex: none; transition: background .15s; }
+  .toggle::after { content: ""; position: absolute; top: 2px; inset-inline-start: 2px; width: 21px; height: 21px; border-radius: 50%; background: var(--muted); transition: transform .15s, background .15s; }
+  .toggle.on { background: var(--primary); border-color: transparent; }
+  .toggle.on::after { transform: translateX(-19px); background: var(--on-primary); }
+  html[dir="rtl"] .toggle.on::after { transform: translateX(-19px); }
+
+  .seg { display: flex; gap: 6px; background: var(--variant); border-radius: 14px; padding: 4px; }
+  .seg button { flex: 1; border: none; border-radius: 11px; padding: 8px 6px; font-size: 13px; background: transparent; color: var(--muted); }
+  .seg button.active { background: var(--surface); color: var(--text); font-weight: 700; box-shadow: 0 1px 6px rgba(0,0,0,.25); }
+
+  .swatches { display: flex; gap: 10px; padding-top: 4px; }
+  .swatch { width: 38px; height: 38px; border-radius: 50%; border: 2px solid transparent; padding: 0; }
+  .swatch.active { border-color: var(--text); }
+  .sizes { display: flex; gap: 8px; flex-wrap: wrap; }
+  .sizes button { padding: 7px 12px; font-size: 13px; border-radius: 999px; }
+  .sizes button.active { background: var(--container); color: var(--on-container); border-color: transparent; font-weight: 700; }
+
+  .composer { position: sticky; bottom: 0; display: flex; gap: 8px; padding: 8px 0 4px; background: linear-gradient(to top, var(--bg) 70%, transparent); }
+  .composer input { flex: 1; min-width: 0; font: inherit; padding: 12px 14px; border-radius: 16px; border: 1px solid var(--outline); background: var(--surface); color: var(--text); outline: none; }
+  .composer input:focus { border-color: var(--primary); }
+
+  .sheet-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.55); z-index: 30; display: none; align-items: flex-end; justify-content: center; }
+  .sheet-backdrop.show { display: flex; }
+  .sheet { width: min(520px, 100%); background: var(--surface); border-radius: 24px 24px 0 0; padding: 18px 18px calc(18px + env(safe-area-inset-bottom)); border-top: 1px solid var(--glass-line); animation: up .2s ease; max-height: 82dvh; overflow-y: auto; }
+  @keyframes up { from { transform: translateY(20px); opacity: .6; } to { transform: none; opacity: 1; } }
+  .sheet h3 { font-size: 16px; margin-bottom: 12px; }
+  .sheet .action { display: flex; align-items: center; gap: 12px; width: 100%; text-align: start; padding: 14px 6px; border: none; border-bottom: 1px solid var(--glass-line); border-radius: 0; background: none; }
+  .sheet .action:last-of-type { border-bottom: none; }
+  .avatars { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; padding: 4px 0 10px; }
+  .avatars img { width: 100%; aspect-ratio: 1; border-radius: 50%; object-fit: cover; border: 2px solid transparent; }
+  .avatars img.active { border-color: var(--primary); }
+
+  .toast { position: fixed; inset-inline: 0; bottom: 96px; margin: auto; width: max-content; max-width: 86%; background: var(--text); color: var(--bg); padding: 10px 16px; border-radius: 14px; font-size: 13px; opacity: 0; transform: translateY(8px); transition: .2s; pointer-events: none; z-index: 50; text-align: center; }
+  .toast.show { opacity: .96; transform: none; }
+
+  .banner { display: flex; gap: 10px; align-items: flex-start; background: color-mix(in srgb, var(--primary) 12%, transparent); border: 1px solid color-mix(in srgb, var(--primary) 30%, transparent); border-radius: 16px; padding: 12px 14px; margin: 4px 0 12px; font-size: 12.5px; line-height: 1.7; }
+  .banner button { padding: 2px 8px; font-size: 12px; border-radius: 8px; }
+
+  /* Wi-Fi ring */
+  .ringwrap { display: grid; place-items: center; margin: 6px 0 14px; }
+  .ring { position: relative; width: 210px; height: 210px; }
+  .ring svg { transform: rotate(135deg); }
+  .ring .track { stroke: var(--variant); }
+  .ring .fill { stroke: var(--near); transition: stroke-dashoffset .6s ease, stroke .4s ease; stroke-linecap: round; }
+  .ring .center { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; gap: 2px; }
+  .ring .dbm { font-size: 34px; font-weight: 700; letter-spacing: -1px; direction: ltr; }
+  .ring .band { font-size: 14px; font-weight: 600; }
+  .kv { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--glass-line); font-size: 14px; }
+  .kv:last-child { border-bottom: none; }
+  .kv span:first-child { color: var(--muted); }
+  input[type=range] { width: 100%; accent-color: var(--primary); }
+
+  /* onboarding + crop */
+  .onboard { display: flex; flex-direction: column; align-items: center; gap: 14px; padding-top: 26px; text-align: center; }
+  .brand { font-size: 40px; font-weight: 700; letter-spacing: 1px; color: var(--primary); }
+  .photocircle { width: 132px; height: 132px; border-radius: 50%; background: var(--variant); border: 2px dashed var(--outline); display: grid; place-items: center; overflow: hidden; }
+  .photocircle img { width: 100%; height: 100%; object-fit: cover; }
+  .field { width: 100%; text-align: start; }
+  .field label { font-size: 12.5px; color: var(--muted); display: block; margin-bottom: 6px; }
+  .field input { width: 100%; font: inherit; padding: 13px 14px; border-radius: 16px; border: 1px solid var(--outline); background: var(--surface); color: var(--text); outline: none; }
+  .cropstage { width: 100%; display: grid; place-items: center; touch-action: none; }
+  .cropcircle { width: 270px; height: 270px; border-radius: 50%; overflow: hidden; position: relative; background: #000; touch-action: none; }
+  .cropcircle img { position: absolute; left: 50%; top: 50%; transform-origin: center; will-change: transform; user-select: none; -webkit-user-drag: none; }
+  .cropgrid { position: absolute; inset: 0; border-radius: 50%; box-shadow: 0 0 0 999px rgba(0,0,0,.45); pointer-events: none; }
+</style>
+</head>
+<body>
+<canvas id="sky"></canvas>
+<div class="app">
+  <div class="statusbar">
+    <span id="clock">٩:٤١</span>
+    <span class="grow"></span>
+    <span>واي فاي</span>
+    <span>٨٦٪</span>
+    <span class="battery"></span>
+  </div>
+
+  <div class="screens">
+    <!-- onboarding -->
+    <div class="screen" id="screen-onboard">
+      <div class="onboard">
+        <div class="brand">قريب</div>
+        <div class="muted" style="max-width:300px">رسائل وملفات بين الهواتف على نفس شبكة الواي فاي، بدون إنترنت وبدون بيانات.</div>
+        <button class="photocircle" id="photoCircle" aria-label="صورة شخصية">
+          <span class="muted">إضافة صورة</span>
+        </button>
+        <div class="field">
+          <label for="nameInput">اسمك</label>
+          <input id="nameInput" placeholder="اكتب اسمك" autocomplete="name">
+        </div>
+        <button class="primary" id="onboardGo" style="width:100%;padding:14px">متابعة</button>
+        <div class="muted" style="font-size:11.5px;padding-top:6px">دي نسخة ويب للواجهة: بتفتح في المتصفح وبتتجرب بالإصبع، لكن التوصيل الحقيقي في تطبيق أندرويد.</div>
+      </div>
+    </div>
+
+    <!-- home -->
+    <div class="screen" id="screen-home">
+      <div class="title">الرئيسية</div>
+      <div class="subtitle" id="homeHello"></div>
+      <div class="card" id="netCard" style="cursor:pointer">
+        <h3>الشبكة الحالية</h3>
+        <div class="row">
+          <div class="grow">
+            <div style="font-size:19px;font-weight:700" id="homeSsid">بيت إبراهيم 5G</div>
+            <div class="muted"><span id="homeIp">192.168.1.24</span> · <span class="badge on">متصل</span></div>
+          </div>
+          <svg id="homeFan" width="42" height="42" viewBox="0 0 42 42" aria-hidden="true"></svg>
+          <svg width="18" height="18" viewBox="0 0 24 24" style="fill:var(--muted);transform:scaleX(-1)"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+        </div>
+      </div>
+      <div class="row" style="gap:10px;margin-bottom:12px">
+        <div class="card grow" style="margin:0"><h3>أجهزة متاحة</h3><div class="big" id="homeDevices">2</div></div>
+        <div class="card grow" style="margin:0"><h3>محادثات</h3><div class="big" id="homeChats">3</div></div>
+      </div>
+      <div class="card">
+        <h3>أحدث المحادثات</h3>
+        <div id="homeRecent"></div>
+      </div>
+      <div class="card">
+        <h3>جهازك</h3>
+        <div class="kv"><span>الاسم</span><span id="homeMe">—</span></div>
+        <div class="kv"><span>عنوانك على الشبكة</span><span class="mono">192.168.1.24</span></div>
+        <div class="kv"><span>معرّف الجهاز</span><span class="mono">QRB-4F2A9C71</span></div>
+      </div>
+    </div>
+
+    <!-- devices -->
+    <div class="screen" id="screen-devices">
+      <div class="title">الأجهزة القريبة</div>
+      <div class="subtitle">على نفس شبكة الواي فاي</div>
+      <div class="banner" id="devBanner">
+        <span>المتصفح ما يقدرش يكتشف تليفونات على الواي فاي. الأجهزة دي أمثلة عشان تجرب الشكل والتفاعل، والتوصيل الحقيقي في تطبيق أندرويد.</span>
+      </div>
+      <div class="row" style="margin-bottom:8px">
+        <div class="grow muted">٣ أجهزة في القايمة</div>
+        <button id="rescan" class="iconbtn" aria-label="تحديث البحث">
+          <svg viewBox="0 0 24 24"><path d="M12 5V1L7 6l5 5V7a6 6 0 11-6 6H4a8 8 0 108-8z"/></svg>
+        </button>
+      </div>
+      <div class="card" id="deviceList"></div>
+    </div>
+
+    <!-- chats -->
+    <div class="screen" id="screen-chats">
+      <div class="title">المحادثات</div>
+      <div class="subtitle">محفوظة على الجهاز</div>
+      <div class="card" id="chatList"></div>
+    </div>
+
+    <!-- thread -->
+    <div class="screen" id="screen-thread">
+      <div class="row" style="padding:6px 0 10px">
+        <button class="iconbtn" id="threadBack" aria-label="رجوع">
+          <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+        </button>
+        <img class="avatar" id="threadAvatar" alt="">
+        <div class="grow">
+          <div style="font-weight:700" id="threadName">—</div>
+          <div class="muted" id="threadStatus">متصل مباشرة</div>
+        </div>
+      </div>
+      <div id="messages"></div>
+      <div class="composer">
+        <input id="msgInput" placeholder="اكتب رسالة…" autocomplete="off">
+        <button class="primary" id="sendMsg">إرسال</button>
+      </div>
+      <div class="muted" style="text-align:center;padding-bottom:8px">الرسايل هنا محلية للعرض بس، مش بتوصل لأي جهاز.</div>
+    </div>
+
+    <!-- settings -->
+    <div class="screen" id="screen-settings">
+      <div class="title">الإعدادات</div>
+      <div class="subtitle">التغييرات بتتحفظ في المتصفح</div>
+
+      <div class="card">
+        <h3>المظهر</h3>
+        <div class="seg" id="modeSeg">
+          <button data-mode="system">حسب النظام</button>
+          <button data-mode="light">فاتح</button>
+          <button data-mode="dark">داكن</button>
+          <button data-mode="space">فضائي</button>
+        </div>
+      </div>
+      <div class="card">
+        <h3>اللون الأساسي</h3>
+        <div class="swatches" id="accentRow"></div>
+      </div>
+      <div class="card">
+        <h3>الإشعارات</h3>
+        <div class="switch"><div class="grow"><span>تشغيل الإشعارات</span></div><div class="toggle" data-key="notifications"></div></div>
+        <div class="switch"><div class="grow"><span>الصوت</span></div><div class="toggle" data-key="sound"></div></div>
+        <div class="switch"><div class="grow"><span>الاهتزاز</span></div><div class="toggle" data-key="vibration"></div></div>
+      </div>
+      <div class="card">
+        <h3>الملفات</h3>
+        <div class="switch"><div class="grow"><span>استقبال الملفات تلقائيًا</span><span class="muted">عند الإيقاف تُرفض الملفات الواردة ويُبلَّغ المرسل.</span></div><div class="toggle" data-key="autoAccept"></div></div>
+        <div style="margin-top:10px"><div class="muted" style="margin-bottom:6px">أقصى حجم للملف</div>
+          <div class="sizes" id="sizeRow"></div>
+        </div>
+      </div>
+      <div class="card">
+        <h3>FTP file transfer</h3>
+        <div class="switch"><div class="grow"><span>FTP server</span><span class="muted">Not encrypted. Use it on a network you trust.</span></div><div class="toggle" data-key="ftp"></div></div>
+        <div class="kv"><span>Address</span><span class="mono">ftp://192.168.1.24:2221</span></div>
+        <div class="kv"><span>User</span><span class="mono">qareeb</span></div>
+        <div class="kv"><span>Password</span><span class="mono">4821</span></div>
+      </div>
+      <div class="card">
+        <h3>الخصوصية</h3>
+        <div class="switch"><div class="grow"><span>إظهار اسمي للأجهزة الأخرى</span><span class="muted">عند الإيقاف يظهر معرّف الجهاز فقط.</span></div><div class="toggle" data-key="showName"></div></div>
+      </div>
+      <div class="card">
+        <h3>التخزين</h3>
+        <div class="kv"><span>مجلد استقبال الملفات</span><span class="mono" style="font-size:12px">Android/data/com.qareeb.app/files/received</span></div>
+      </div>
+      <div class="card">
+        <h3>عن التطبيق</h3>
+        <div class="kv"><span>الإصدار</span><span class="mono">0.1.0</span></div>
+        <div class="kv"><span>المستودع على GitHub</span><a href="https://github.com/praain/qareeb" style="color:var(--primary)" target="_blank" rel="noopener">praain/qareeb</a></div>
+      </div>
+      <button class="danger" id="resetAll" style="width:100%;margin-bottom:10px">مسح البيانات والبدء من جديد</button>
+    </div>
+
+    <!-- wifi -->
+    <div class="screen" id="screen-wifi">
+      <div class="row" style="padding:6px 0 4px">
+        <button class="iconbtn" id="wifiBack" aria-label="رجوع">
+          <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+        </button>
+        <div style="font-size:22px;font-weight:700">معلومات الشبكة</div>
+        <span class="grow"></span>
+        <button class="iconbtn" id="wifiRefresh" aria-label="تحديث">
+          <svg viewBox="0 0 24 24"><path d="M12 5V1L7 6l5 5V7a6 6 0 11-6 6H4a8 8 0 108-8z"/></svg>
+        </button>
+      </div>
+      <div class="card">
+        <h3>اسم الشبكة</h3>
+        <div style="font-size:26px;font-weight:700;line-height:1.3">بيت إبراهيم 5G</div>
+        <div class="row" style="margin-top:6px"><span class="dot on"></span><span class="muted">متصل</span></div>
+      </div>
+      <div class="ringwrap">
+        <div class="ring">
+          <svg viewBox="0 0 210 210" width="210" height="210">
+            <circle class="track" cx="105" cy="105" r="88" fill="none" stroke-width="16"
+                    stroke-dasharray="414 553" />
+            <circle class="fill" id="ringFill" cx="105" cy="105" r="88" fill="none" stroke-width="16"
+                    stroke-dasharray="0 553" />
+          </svg>
+          <div class="center">
+            <div class="dbm" id="ringDbm">-48</div>
+            <div class="muted" style="font-size:12px">dBm</div>
+            <div class="band" id="ringBand">قريب</div>
+          </div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="kv"><span>عنوان IP</span><span class="mono">192.168.1.24</span></div>
+        <div class="kv"><span>BSSID</span><span class="mono">8C:4B:14:2A:6F:11</span></div>
+        <div class="kv"><span>قوة الإشارة</span><span class="mono" id="kvDbm">-48 dBm</span></div>
+      </div>
+      <div class="card">
+        <h3>جرّب القوة</h3>
+        <input type="range" id="rssiRange" min="-92" max="-32" value="-48">
+        <div class="muted">الحلقة دي تقدير تقريبي للقرب من الراوتر من قوة الإشارة، مش مسافة بالمتر. القيمة هنا تجريبية للعرض؛ التطبيق بيقراها من النظام.</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="bottomnav hidden" id="bottomnav">
+    <button class="tab active" data-tab="home">
+      <svg viewBox="0 0 24 24"><path d="M12 3l9 8h-3v9h-5v-6h-2v6H6v-9H3z"/></svg><span>الرئيسية</span>
+    </button>
+    <button class="tab" data-tab="devices">
+      <svg viewBox="0 0 24 24"><path d="M4 6h16v10H4zM2 18h20v2H2z"/></svg><span>الأجهزة</span>
+    </button>
+    <button class="tab" data-tab="chats">
+      <svg viewBox="0 0 24 24"><path d="M4 4h16v12H8l-4 4z"/></svg><span>المحادثات</span>
+    </button>
+    <button class="tab" data-tab="settings">
+      <svg viewBox="0 0 24 24"><path d="M12 8a4 4 0 100 8 4 4 0 000-8zm9 4l-2-1 1-2-2-2-2 1-1-2h-3l-1 2-2-1-2 2 1 2-2 1v3l2 1-1 2 2 2 2-1 1 2h3l1-2 2 1 2-2-1-2 2-1z"/></svg><span>الإعدادات</span>
+    </button>
+  </div>
+</div>
+
+<div class="sheet-backdrop" id="sheet">
+  <div class="sheet" id="sheetBody"></div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+"use strict";
+const AVATARS = Array.from({length: 12}, (_, i) => "avatars/avatar_" + (i + 1) + ".png");
+const DEVICES = [
+  {id: "QRB-4F2A9C71", name: "هاتف سارة", ip: "192.168.1.24", online: true, avatar: 2, rtt: 6},
+  {id: "QRB-9B1E33D0", name: "جهاز المكتب", ip: "192.168.1.31", online: true, avatar: 5, rtt: 11},
+  {id: "QRB-71C0AA42", name: "تليفون الشغل", ip: "192.168.1.44", online: false, avatar: 8, rtt: 0}
+];
+const SEED = {
+  "QRB-4F2A9C71": [
+    {mine: false, text: "وصلت البيت، الشبكة شغالة عندك؟", ts: "٩:٣٢"},
+    {mine: true, text: "أيوة، شوفت جهازك في القائمة", ts: "٩:٣٣"},
+    {mine: false, file: "عقد-الإيجار.pdf", size: "٢٫٤ م.ب", ts: "٩:٣٤"},
+    {mine: true, text: "تمام، وصل الملف كامل", ts: "٩:٣٥"}
+  ],
+  "QRB-9B1E33D0": [{mine: false, text: "النسخة الجديدة جاهزة للاختبار", ts: "٨:٥٠"}],
+  "QRB-71C0AA42": [{mine: true, text: "هبعتلك الملف أول ما أوصل", ts: "أمس"}]
+};
+
+const KEY = "qareeb.web.v1";
+const DEFAULTS = {
+  name: "", avatar: "", photo: "", onboarded: false, mode: "space", accent: "teal",
+  notifications: true, sound: true, vibration: false, autoAccept: true, ftp: true,
+  showName: true, maxSize: 100, chats: {}, lastTab: "home"
+};
+
+let state = load();
+let tab = "home", thread = null, crop = null;
+
+function load() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(KEY) || "{}");
+    return Object.assign({}, DEFAULTS, raw);
+  } catch (e) { return Object.assign({}, DEFAULTS); }
+}
+function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} }
+function $(id) { return document.getElementById(id); }
+function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+function avatarFor(dev) { return state.avatar || AVATARS[(dev.avatar || 1) - 1]; }
+function myAvatar() { return state.photo || state.avatar || AVATARS[0]; }
+
+function toast(text) {
+  const el = $("toast");
+  el.textContent = text; el.classList.add("show");
+  clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove("show"), 2600);
+}
+
+/* ---------------------------------------------------------------- theme */
+function resolveMode() {
+  if (state.mode !== "system") return state.mode;
+  return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+}
+function applyTheme() {
+  const mode = resolveMode();
+  document.documentElement.dataset.mode = mode;
+  document.documentElement.dataset.accent = state.accent;
+  document.querySelector('meta[name=theme-color]').setAttribute("content",
+    mode === "light" ? "#FAF9F6" : mode === "dark" ? "#000000" : "#060A14");
+  document.querySelectorAll("#modeSeg button").forEach(b =>
+    b.classList.toggle("active", b.dataset.mode === state.mode));
+  document.querySelectorAll("#accentRow .swatch").forEach(b =>
+    b.classList.toggle("active", b.dataset.accent === state.accent));
+  paintSky();
+  paintFan();
+}
+
+/* ---------------------------------------------------------------- sky */
+function paintSky() {
+  const canvas = $("sky");
+  const mode = resolveMode();
+  if (mode === "light") { canvas.style.display = "none"; return; }
+  canvas.style.display = "block";
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const w = Math.floor(window.innerWidth * dpr), h = Math.floor(window.innerHeight * dpr);
+  canvas.width = w; canvas.height = h;
+  const ctx = canvas.getContext("2d");
+  const grad = ctx.createLinearGradient(0, 0, 0, h);
+  if (mode === "dark") {
+    grad.addColorStop(0, "#0A0A0A"); grad.addColorStop(1, "#000000");
+  } else {
+    grad.addColorStop(0, "#03050A"); grad.addColorStop(.55, "#060A12"); grad.addColorStop(1, "#020306");
+  }
+  ctx.fillStyle = grad; ctx.fillRect(0, 0, w, h);
+  // the same still sky the app paints once: a seeded scatter, no animation
+  let seed = 7;
+  const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
+  const count = Math.round(Math.min(260, Math.max(60, (w * h / 5200) * 0.55)));
+  for (let i = 0; i < count; i++) {
+    const x = rnd() * w, y = rnd() * h, r = (0.6 + rnd() * 1.5) * dpr;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, 7);
+    ctx.fillStyle = "rgba(235,242,255," + (0.35 + rnd() * 0.65).toFixed(2) + ")"; ctx.fill();
+  }
+  for (let i = 0; i < Math.max(3, Math.round(count / 12)); i++) {
+    const x = rnd() * w, y = rnd() * h;
+    ctx.beginPath(); ctx.arc(x, y, 2.1 * dpr, 0, 7); ctx.fillStyle = "rgba(255,255,255,.92)"; ctx.fill();
+    ctx.beginPath(); ctx.arc(x, y, 4.5 * dpr, 0, 7); ctx.fillStyle = "rgba(200,230,255,.22)"; ctx.fill();
+  }
+}
+
+/* ---------------------------------------------------------------- wifi fan */
+function paintFan() {
+  const svg = $("homeFan");
+  if (!svg) return;
+  const strong = $("homeFan").dataset.level ? Number(svg.dataset.level) : 3;
+  const level = strong;
+  const colour = level >= 3 ? "var(--near)" : level === 2 ? "var(--medium)" : level === 1 ? "var(--far)" : "rgba(255,255,255,.45)";
+  const radii = [11, 18, 25];
+  let out = '<circle cx="21" cy="37" r="3.2" fill="' + colour + '"/>';
+  radii.forEach((r, i) => {
+    const lit = i < level;
+    out += '<path d="M' + (21 - r) + ' 37 A' + r + ' ' + r + ' 0 0 1 ' + (21 + r) + ' 37" fill="none" ' +
+      'stroke="' + (lit ? colour : "rgba(255,255,255,.18)") + '" stroke-width="4.4" stroke-linecap="round"/>';
+  });
+  svg.innerHTML = out;
+}
+
+/* ---------------------------------------------------------------- wifi ring */
+function paintRing(rssi) {
+  const fraction = Math.max(0, Math.min(1, (rssi + 92) / 60));
+  const band = rssi >= -55 ? ["قريب", "var(--near)"] : rssi >= -70 ? ["متوسط", "var(--medium)"] : ["بعيد", "var(--far)"];
+  const arc = 2 * Math.PI * 88 * 0.75;
+  const fill = $("ringFill");
+  fill.style.strokeDasharray = (arc * fraction).toFixed(1) + " " + (2 * Math.PI * 88).toFixed(1);
+  fill.style.stroke = band[1];
+  $("ringDbm").textContent = rssi;
+  $("ringBand").textContent = band[0];
+  $("ringBand").style.color = band[1];
+  $("kvDbm").textContent = rssi + " dBm";
+  $("rssiRange").value = rssi;
+  const level = rssi >= -55 ? 3 : rssi >= -70 ? 2 : 1;
+  $("homeFan").dataset.level = level;
+  paintFan();
+}
+
+/* ---------------------------------------------------------------- navigation */
+function show(name) {
+  document.querySelectorAll(".screen").forEach(s => s.classList.remove("active"));
+  const el = $("screen-" + name);
+  if (el) el.classList.add("active");
+  $("bottomnav").classList.toggle("hidden", name === "onboard" || name === "crop");
+  document.querySelectorAll(".tab").forEach(t => t.classList.toggle("active", t.dataset.tab === tab));
+  const screen = el; if (screen) screen.scrollTop = 0;
+}
+function go(next) {
+  if (next === "onboard") { show("onboard"); return; }
+  tab = next;
+  state.lastTab = next; save();
+  if (next === "home") renderHome();
+  if (next === "devices") renderDevices();
+  if (next === "chats") renderChats();
+  if (next === "settings") renderSettings();
+  show(next);
+}
+
+/* ---------------------------------------------------------------- home */
+function renderHome() {
+  $("homeHello").textContent = state.name ? ("أهلاً " + state.name) : "أهلاً";
+  $("homeMe").textContent = state.name || "بدون اسم";
+  const online = DEVICES.filter(d => d.online).length;
+  $("homeDevices").textContent = online;
+  $("homeChats").textContent = Object.keys(state.chats).length;
+  const recent = Object.keys(state.chats).slice(-3).reverse();
+  $("homeRecent").innerHTML = recent.length ? recent.map(id => {
+    const dev = DEVICES.find(d => d.id === id); if (!dev) return "";
+    const last = state.chats[id][state.chats[id].length - 1];
+    return '<div class="device" data-open="' + id + '"><img class="avatar" src="' + avatarFor(dev) + '" alt="">' +
+      '<div class="grow"><div class="ellipsis" style="font-weight:600">' + esc(dev.name) + '</div>' +
+      '<div class="muted ellipsis">' + esc(last.text || last.file || "") + '</div></div>' +
+      '<span class="muted" style="font-size:11px">' + esc(last.ts || "") + '</span></div>';
+  }).join("") : '<div class="muted">لا محادثات بعد</div>';
+  $("homeRecent").querySelectorAll("[data-open]").forEach(el =>
+    el.onclick = () => openThread(el.dataset.open));
+  paintFan();
+}
+
+/* ---------------------------------------------------------------- devices */
+function renderDevices() {
+  $("deviceList").innerHTML = DEVICES.map(d => `
+    <div class="device" data-dev="${d.id}">
+      <span class="dot ${d.online ? "on" : ""}"></span>
+      <img class="avatar" src="${avatarFor(d)}" alt="">
+      <div class="grow">
+        <div class="ellipsis" style="font-weight:600">${esc(d.name)}</div>
+        <div class="muted mono" style="font-size:11.5px">${d.id} · ${d.ip}</div>
+      </div>
+      <span class="badge ${d.online ? "on" : ""}">${d.online ? "متصل" : "غير متاح"}</span>
+    </div>`).join("");
+  $("deviceList").querySelectorAll("[data-dev]").forEach(el =>
+    el.onclick = () => chooser(el.dataset.dev));
+}
+
+function chooser(id) {
+  const dev = DEVICES.find(d => d.id === id); if (!dev) return;
+  openSheet(`
+    <h3>${esc(dev.name)}</h3>
+    <button class="action" data-act="voice"><span style="font-size:20px">☎︎</span><span class="grow">مكالمة صوتية</span><span class="muted" style="font-size:11px">في التطبيق</span></button>
+    <button class="action" data-act="video"><span style="font-size:20px">▣</span><span class="grow">مكالمة فيديو</span><span class="muted" style="font-size:11px">في التطبيق</span></button>
+    <button class="action" data-act="chat"><span style="font-size:20px">✉︎</span><span class="grow">محادثة</span></button>
+    <button class="action" data-act="close"><span style="font-size:20px">✕</span><span class="grow">إغلاق</span></button>
+  `, sheet => {
+    sheet.querySelectorAll("[data-act]").forEach(b => b.onclick = () => {
+      const act = b.dataset.act;
+      closeSheet();
+      if (act === "chat") openThread(id);
+      else if (act === "voice" || act === "video") toast("المكالمات شغالة في تطبيق أندرويد ونسخة اللينكس، مش في المتصفح");
+    });
+  });
+}
+
+/* ---------------------------------------------------------------- chats */
+function renderChats() {
+  const ids = Object.keys(state.chats);
+  $("chatList").innerHTML = ids.length ? ids.map(id => {
+    const dev = DEVICES.find(d => d.id === id) || {name: id, avatar: 1};
+    const last = state.chats[id][state.chats[id].length - 1];
+    return '<div class="device" data-open="' + id + '"><img class="avatar" src="' + avatarFor(dev) + '" alt="">' +
+      '<div class="grow"><div class="ellipsis" style="font-weight:600">' + esc(dev.name) + '</div>' +
+      '<div class="muted ellipsis">' + esc(last.text || last.file || "") + '</div></div></div>';
+  }).join("") : '<div class="muted">لا محادثات محفوظة بعد. افتح جهازًا وابدأ.</div>';
+  $("chatList").querySelectorAll("[data-open]").forEach(el =>
+    el.onclick = () => openThread(el.dataset.open));
+}
+
+function openThread(id) {
+  thread = id;
+  if (!state.chats[id]) { state.chats[id] = []; save(); }
+  const dev = DEVICES.find(d => d.id === id) || {name: id, avatar: 1, online: false};
+  $("threadName").textContent = dev.name;
+  $("threadAvatar").src = avatarFor(dev);
+  $("threadStatus").textContent = dev.online ? "متصل مباشرة · زمن الاستجابة " + dev.rtt + " مللي ثانية" : "غير متصل";
+  renderMessages();
+  show("thread");
+}
+function renderMessages() {
+  const items = state.chats[thread] || [];
+  $("messages").innerHTML = items.length ? items.map(m => {
+    if (m.file) return '<div class="bubble file ' + (m.mine ? "mine" : "") + '"><span style="font-size:22px">▤</span>' +
+      '<div><div class="fname">' + esc(m.file) + '</div><div class="muted">' + esc(m.size || "") + '</div></div></div>';
+    return '<div class="bubble ' + (m.mine ? "mine" : "") + '">' + esc(m.text) +
+      '<span class="time">' + esc(m.ts || "") + '</span></div>';
+  }).join("") : '<div class="muted" style="text-align:center;padding:30px 0">لا رسائل بعد. ابدأ المحادثة.</div>';
+}
+function sendMessage() {
+  const input = $("msgInput");
+  const text = input.value.trim();
+  if (!text) return;
+  input.value = "";
+  const now = new Date().toLocaleTimeString("ar-EG", {hour: "2-digit", minute: "2-digit"});
+  (state.chats[thread] = state.chats[thread] || []).push({mine: true, text, ts: now});
+  save(); renderMessages();
+  setTimeout(() => toast("دي نسخة تجريبية — الرسالة اتحفظت هنا بس"), 120);
+}
+
+/* ---------------------------------------------------------------- settings */
+const ACCENTS = [["teal", "#0B6B5B", "#6FD3BC"], ["blue", "#1B5E9E", "#8FC2FF"],
+                 ["purple", "#6236A8", "#CDB6FF"], ["amber", "#8A5A00", "#F2C069"],
+                 ["rose", "#8C2F49", "#FFB1C4"]];
+function renderSettings() {
+  $("accentRow").innerHTML = ACCENTS.map(([key, light, dark]) =>
+    '<button class="swatch" data-accent="' + key + '" style="background:' +
+    (resolveMode() === "light" ? light : dark) + '" aria-label="' + key + '"></button>').join("");
+  $("accentRow").querySelectorAll(".swatch").forEach(b => b.onclick = () => {
+    state.accent = b.dataset.accent; save(); applyTheme(); renderSettings();
+  });
+  document.querySelectorAll("#modeSeg button").forEach(b => b.onclick = () => {
+    state.mode = b.dataset.mode; save(); applyTheme(); renderSettings();
+  });
+  document.querySelectorAll(".toggle[data-key]").forEach(t => {
+    t.classList.toggle("on", !!state[t.dataset.key]);
+    t.onclick = () => { state[t.dataset.key] = !state[t.dataset.key]; save(); t.classList.toggle("on", state[t.dataset.key]); };
+  });
+  const sizes = [50, 100, 200, 500];
+  $("sizeRow").innerHTML = sizes.map(s =>
+    '<button data-size="' + s + '" class="' + (state.maxSize === s ? "active" : "") + '">' + s + ' م.ب</button>').join("");
+  $("sizeRow").querySelectorAll("button").forEach(b => b.onclick = () => {
+    state.maxSize = Number(b.dataset.size); save(); renderSettings();
+  });
+  applyTheme();
+}
+
+/* ---------------------------------------------------------------- sheets */
+function openSheet(html, after) {
+  $("sheetBody").innerHTML = html;
+  $("sheet").classList.add("show");
+  if (after) after($("sheetBody"));
+}
+function closeSheet() { $("sheet").classList.remove("show"); }
+$("sheet").onclick = e => { if (e.target.id === "sheet") closeSheet(); };
+
+function photoSheet() {
+  openSheet(`
+    <h3>صورة شخصية</h3>
+    <button class="action" data-p="gallery"><span style="font-size:20px">🖼</span><span class="grow">المعرض</span></button>
+    <button class="action" data-p="camera"><span style="font-size:20px">📷</span><span class="grow">الكاميرا</span></button>
+    <button class="action" data-p="avatars"><span style="font-size:20px">🙂</span><span class="grow">الأفاتار</span></button>
+    <button class="action" data-p="close"><span style="font-size:20px">✕</span><span class="grow">إغلاق</span></button>
+  `, sheet => {
+    sheet.querySelectorAll("[data-p]").forEach(b => b.onclick = () => {
+      const kind = b.dataset.p;
+      if (kind === "close") return closeSheet();
+      if (kind === "avatars") return avatarSheet();
+      const input = document.createElement("input");
+      input.type = "file"; input.accept = "image/*";
+      if (kind === "camera") input.capture = "environment";
+      input.onchange = () => {
+        const file = input.files && input.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => openCrop(reader.result);
+        reader.readAsDataURL(file);
+      };
+      input.click();
+    });
+  });
+}
+
+function avatarSheet() {
+  openSheet(`<h3>الأفاتار</h3><div class="avatars">` + AVATARS.map((src, i) =>
+    '<img src="' + src + '" data-av="' + src + '" class="' + (state.avatar === src ? "active" : "") + '" alt="">').join("") +
+    `</div><button class="action" data-p="close"><span class="grow">إغلاق</span></button>`, sheet => {
+    sheet.querySelectorAll("[data-av]").forEach(img => img.onclick = () => {
+      state.avatar = img.dataset.av; state.photo = ""; save();
+      $("photoCircle").innerHTML = '<img src="' + state.avatar + '" alt="">';
+      closeSheet();
+    });
+    sheet.querySelector("[data-p=close]").onclick = closeSheet;
+  });
+}
+
+/* ---------------------------------------------------------------- crop */
+function openCrop(dataUrl) {
+  openSheet(`
+    <h3>تعديل الصورة</h3>
+    <div class="cropstage" id="cropStage">
+      <div class="cropcircle" id="cropCircle">
+        <img id="cropImg" src="${dataUrl}" alt="">
+        <div class="cropgrid"></div>
+      </div>
+    </div>
+    <div class="muted" style="text-align:center;padding:10px 0">اسحب بإصبعين للتكبير والتصغير، وحرّك الصورة لحد ما تظبط.</div>
+    <div class="row"><button class="grow" id="cropCancel">إلغاء</button>
+      <button class="primary grow" id="cropDone">تم</button></div>
+  `, () => {
+    const stage = $("cropStage"), circle = $("cropCircle"), img = $("cropImg");
+    const size = 270;
+    let zoom = 1, offset = {x: 0, y: 0}, base = 1, dispW = size, dispH = size;
+    const setup = () => {
+      const nw = img.naturalWidth || 1, nh = img.naturalHeight || 1;
+      base = Math.max(size / nw, size / nh);
+      dispW = nw * base; dispH = nh * base;
+      img.style.width = dispW + "px"; img.style.height = dispH + "px";
+      img.style.marginLeft = (-dispW / 2) + "px"; img.style.marginTop = (-dispH / 2) + "px";
+      apply();
+    };
+    const clamp = () => {
+      const maxX = Math.max(0, (dispW * zoom - size) / 2);
+      const maxY = Math.max(0, (dispH * zoom - size) / 2);
+      offset.x = Math.max(-maxX, Math.min(maxX, offset.x));
+      offset.y = Math.max(-maxY, Math.min(maxY, offset.y));
+    };
+    const apply = () => {
+      clamp();
+      img.style.transform = "translate(" + offset.x + "px," + offset.y + "px) scale(" + zoom + ")";
+    };
+    const pointers = new Map();
+    let startDist = 0, startZoom = 1, last = null;
+    stage.addEventListener("pointerdown", e => {
+      stage.setPointerCapture(e.pointerId);
+      pointers.set(e.pointerId, {x: e.clientX, y: e.clientY});
+      if (pointers.size === 2) {
+        const [a, b] = [...pointers.values()];
+        startDist = Math.hypot(a.x - b.x, a.y - b.y); startZoom = zoom;
+      }
+      last = {x: e.clientX, y: e.clientY};
+    });
+    stage.addEventListener("pointermove", e => {
+      if (!pointers.has(e.pointerId)) return;
+      pointers.set(e.pointerId, {x: e.clientX, y: e.clientY});
+      if (pointers.size >= 2) {
+        const [a, b] = [...pointers.values()];
+        const dist = Math.hypot(a.x - b.x, a.y - b.y);
+        if (startDist > 0) zoom = Math.max(1, Math.min(6, startZoom * dist / startDist));
+        apply();
+      } else if (last) {
+        offset.x += e.clientX - last.x; offset.y += e.clientY - last.y;
+        last = {x: e.clientX, y: e.clientY};
+        apply();
+      }
+    });
+    const drop = e => { pointers.delete(e.pointerId); last = null; if (pointers.size < 2) startDist = 0; };
+    stage.addEventListener("pointerup", drop);
+    stage.addEventListener("pointercancel", drop);
+    stage.addEventListener("wheel", e => {
+      e.preventDefault();
+      zoom = Math.max(1, Math.min(6, zoom * (e.deltaY < 0 ? 1.08 : 0.92)));
+      apply();
+    }, {passive: false});
+    img.addEventListener("load", setup);
+    if (img.complete) setup();
+    $("cropCancel").onclick = () => { closeSheet(); photoSheet(); };
+    $("cropDone").onclick = () => {
+      const out = 320, ratio = out / size;
+      const canvas = document.createElement("canvas");
+      canvas.width = out; canvas.height = out;
+      const ctx = canvas.getContext("2d");
+      ctx.save();
+      ctx.beginPath(); ctx.arc(out / 2, out / 2, out / 2, 0, Math.PI * 2); ctx.clip();
+      ctx.translate(out / 2 + offset.x * ratio, out / 2 + offset.y * ratio);
+      ctx.scale(zoom, zoom);
+      ctx.drawImage(img, -dispW * ratio / 2, -dispH * ratio / 2, dispW * ratio, dispH * ratio);
+      ctx.restore();
+      state.photo = canvas.toDataURL("image/jpeg", 0.9);
+      save();
+      $("photoCircle").innerHTML = '<img src="' + state.photo + '" alt="">';
+      closeSheet();
+      toast("الصورة اتظبطت");
+    };
+  });
+}
+
+/* ---------------------------------------------------------------- wiring */
+function boot() {
+  applyTheme();
+  paintRing(-48);
+  $("nameInput").value = state.name || "";
+  $("photoCircle").innerHTML = (state.photo || state.avatar)
+    ? '<img src="' + (state.photo || state.avatar) + '" alt="">' : '<span class="muted">إضافة صورة</span>';
+  $("photoCircle").onclick = photoSheet;
+  $("onboardGo").onclick = () => {
+    const name = $("nameInput").value.trim();
+    if (!name) { toast("الاسم مطلوب"); return; }
+    state.name = name; state.onboarded = true;
+    if (!state.avatar && !state.photo) state.avatar = AVATARS[1];
+    if (!Object.keys(state.chats).length) state.chats = JSON.parse(JSON.stringify(SEED));
+    save(); go("home");
+  };
+  $("nameInput").onkeydown = e => { if (e.key === "Enter") $("onboardGo").click(); };
+  document.querySelectorAll(".tab").forEach(t => t.onclick = () => go(t.dataset.tab));
+  $("netCard").onclick = () => { paintRing(-48); show("wifi"); };
+  $("wifiBack").onclick = () => go("home");
+  $("wifiRefresh").onclick = () => {
+    const value = -40 - Math.round(Math.random() * 40);
+    paintRing(value);
+    toast("قيمة تجريبية — التطبيق بيقراها من النظام");
+  };
+  $("rssiRange").oninput = e => paintRing(Number(e.target.value));
+  $("threadBack").onclick = () => go("chats");
+  $("sendMsg").onclick = sendMessage;
+  $("msgInput").onkeydown = e => { if (e.key === "Enter") sendMessage(); };
+  $("rescan").onclick = () => {
+    $("rescan").style.transition = "transform .6s";
+    $("rescan").style.transform = "rotate(360deg)";
+    setTimeout(() => { $("rescan").style.transition = ""; $("rescan").style.transform = ""; }, 650);
+    toast("المتصفح ما يقدرش يبحث على الواي فاي — دي أمثلة");
+  };
+  $("resetAll").onclick = () => {
+    if (!confirm("هيتشال الاسم والصورة والإعدادات والمحادثات من المتصفح. أكمل؟")) return;
+    localStorage.removeItem(KEY);
+    state = Object.assign({}, DEFAULTS);
+    applyTheme(); $("nameInput").value = ""; $("photoCircle").innerHTML = '<span class="muted">إضافة صورة</span>';
+    show("onboard");
+    toast("اتمسح، ابدأ من جديد");
+  };
+  const clock = () => {
+    const now = new Date();
+    $("clock").textContent = now.toLocaleTimeString("ar-EG", {hour: "2-digit", minute: "2-digit"});
+  };
+  clock(); setInterval(clock, 20000);
+  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
+    if (state.mode === "system") applyTheme();
+  });
+  window.addEventListener("resize", paintSky);
+
+  const hash = (location.hash || "").replace("#", "");
+  if (!state.onboarded && hash) {
+    // a shared link can open straight on a screen, with a sample profile
+    state.name = state.name || "إبراهيم";
+    state.avatar = state.avatar || AVATARS[1];
+    state.onboarded = true;
+    if (!Object.keys(state.chats).length) state.chats = JSON.parse(JSON.stringify(SEED));
+    save();
+  }
+  if (!state.onboarded) { show("onboard"); return; }
+  if (!Object.keys(state.chats).length) state.chats = JSON.parse(JSON.stringify(SEED));
+  if (hash.startsWith("thread=")) { go("chats"); openThread(hash.slice(7)); return; }
+  if (["home", "devices", "chats", "settings"].includes(hash)) { go(hash); return; }
+  if (hash === "wifi") { paintRing(-48); show("wifi"); return; }
+  if (hash === "crop") { go("home"); openCrop(AVATARS[3]); return; }
+  go(state.lastTab || "home");
+}
+boot();
+</script>
+</body>
+</html>
