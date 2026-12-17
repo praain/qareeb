@@ -146,4 +146,28 @@
     <string name="home_your_device">جهازك</string>
     <string name="home_device_address">عنوانك على الشبكة</string>
     <string name="chats_empty">لا محادثات محفوظة بعد. افتح جهازًا وابدأ.</string>
+    <!-- Wi-Fi network information screen -->
+    <string name="wifi_info_title">معلومات الشبكة</string>
+    <string name="wifi_info_ssid">اسم الشبكة</string>
+    <string name="wifi_info_ip">عنوان IP</string>
+    <string name="wifi_info_bssid">BSSID</string>
+    <string name="wifi_info_mac">عنوان MAC</string>
+    <string name="wifi_info_signal">قوة الإشارة</string>
+    <string name="wifi_info_dbm">dBm</string>
+    <string name="wifi_info_near">قريب</string>
+    <string name="wifi_info_medium">متوسط</string>
+    <string name="wifi_info_far">بعيد</string>
+    <string name="wifi_info_unknown">غير معروف</string>
+    <string name="wifi_info_unavailable">غير متاح</string>
+    <string name="wifi_info_connected">متصل</string>
+    <string name="wifi_info_disconnected">غير متصل</string>
+    <string name="wifi_info_refresh">تحديث</string>
+    <string name="wifi_info_perm_title">صلاحية الموقع مطلوبة</string>
+    <string name="wifi_info_perm_body">أندرويد ما بيدّيش اسم الشبكة ولا قوة الإشارة إلا لما التطبيق ياخد صلاحية الموقع.</string>
+    <string name="wifi_info_perm_button">السماح بالموقع</string>
+    <string name="wifi_info_location_off_title">خدمة الموقع مقفولة</string>
+    <string name="wifi_info_location_off">أندرويد مخبّي اسم الشبكة وقوتها لما خدمة الموقع تكون مقفولة. افتحها من الشريط العلوي وهتظهر هنا.</string>
+    <string name="wifi_info_mac_note">أندرويد بيرجّع عنوان وهمي لأي تطبيق، فمش بنعرضه.</string>
+    <string name="wifi_info_note">قوة الإشارة تقدير تقريبي للقرب من الراوتر، مش مسافة بالمتر.</string>
+    <string name="home_network_info">معلومات الشبكة</string>
 </resources>

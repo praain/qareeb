@@ -49,6 +49,7 @@ import com.qareeb.app.ui.OPTIONAL_PERMISSIONS
 import com.qareeb.app.ui.REQUIRED_PERMISSIONS
 import com.qareeb.app.ui.missingOptionalPermissions
 import com.qareeb.app.ui.missingPermissions
+import com.qareeb.app.ui.WifiInfoScreen
 import com.qareeb.app.ui.QareebTheme
 import com.qareeb.app.ui.QareebViewModel
 import com.qareeb.app.ui.SettingsScreen
@@ -149,6 +150,7 @@ private fun QareebRoot(viewModel: QareebViewModel, state: UiState) {
         state.call.state != CallState.Idle || state.call.failed -> "call"
         state.profile == null -> "onboarding"
         state.activePeerId != null -> "chat"
+        state.wifiInfoOpen -> "wifi"
         else -> "tab:${state.tab.name}"
     }
 
@@ -174,6 +176,8 @@ private fun QareebRoot(viewModel: QareebViewModel, state: UiState) {
 
             key == "onboarding" -> OnboardingScreen(onDone = viewModel::saveProfile)
 
+            key == "wifi" -> WifiInfoScreen(onBack = viewModel::closeWifiInfo)
+
             key == "chat" -> Box(modifier = Modifier.fillMaxSize()) {
                 ChatScreen(
                     state = state,
@@ -192,6 +196,7 @@ private fun QareebRoot(viewModel: QareebViewModel, state: UiState) {
                     localIp = viewModel.localIp,
                     deviceId = viewModel.deviceId,
                     onOpenChat = viewModel::openChat,
+                    onOpenWifiInfo = viewModel::openWifiInfo,
                     onTab = viewModel::selectTab
                 )
 

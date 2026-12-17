@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.material3.Icon
@@ -51,6 +52,7 @@ fun HomeScreen(
     localIp: String,
     deviceId: String,
     onOpenChat: (String) -> Unit,
+    onOpenWifiInfo: () -> Unit,
     onTab: (Tab) -> Unit
 ) {
     val context = LocalContext.current
@@ -117,7 +119,11 @@ fun HomeScreen(
             }
 
             Spacer(modifier = Modifier.height(18.dp))
-            GlassCard(modifier = Modifier.fillMaxWidth()) {
+            GlassCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onOpenWifiInfo() }
+            ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
@@ -146,6 +152,13 @@ fun HomeScreen(
                             },
                             style = MaterialTheme.typography.labelMedium,
                             color = Color.White.copy(alpha = 0.75f)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Icon(
+                            imageVector = Icons.Rounded.ChevronLeft,
+                            contentDescription = stringResource(R.string.home_network_info),
+                            tint = Color.White.copy(alpha = 0.4f),
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                 }

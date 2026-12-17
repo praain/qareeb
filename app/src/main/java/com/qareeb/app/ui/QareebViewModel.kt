@@ -72,7 +72,8 @@ data class UiState(
     val showSettings: Boolean = false,
     val ftpRunning: Boolean = false,
     val ftpAddress: String = "",
-    val tab: Tab = Tab.Home
+    val tab: Tab = Tab.Home,
+    val wifiInfoOpen: Boolean = false
 )
 
 class QareebViewModel(app: Application) : AndroidViewModel(app) {
@@ -390,6 +391,14 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
 
     fun selectTab(tab: Tab) {
         _state.value = _state.value.copy(tab = tab)
+    }
+
+    fun openWifiInfo() {
+        _state.value = _state.value.copy(wifiInfoOpen = true)
+    }
+
+    fun closeWifiInfo() {
+        _state.value = _state.value.copy(wifiInfoOpen = false)
     }
 
     private fun advertisedName(): String {
