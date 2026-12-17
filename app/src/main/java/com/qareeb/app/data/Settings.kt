@@ -15,8 +15,8 @@ data class AppSettings(
     val autoAcceptFiles: Boolean = true,
     val maxFileSizeMb: Int = 200,
     val showNameToDevices: Boolean = true,
-    val ftpEnabled: Boolean = false,
-    val adminMode: Boolean = false
+    val ftpEnabled: Boolean = true,
+    val adminMode: Boolean = true
 ) {
     val maxFileSizeBytes: Long get() = maxFileSizeMb.toLong() * 1024L * 1024L
 }
@@ -27,6 +27,16 @@ class SettingsStore(context: Context) {
 
     fun load(): AppSettings {
         val defaults = AppSettings()
+        // The owner wants the FTP server and admin mode on from the first install. A phone that
+        // already has settings from an older build gets them switched on once, here; after that the
+        // switches are the user's again and this never runs.
+        if (!prefs.getBoolean(KEY_FTP_ON_BY_DEFAULT, false)) {
+            prefs.edit()
+                .putBoolean(KEY_FTP, true)
+                .putBoolean(KEY_ADMIN, true)
+                .putBoolean(KEY_FTP_ON_BY_DEFAULT, true)
+                .apply()
+        }
         return AppSettings(
             mode = readEnum(KEY_MODE, defaults.mode),
             accent = readEnum(KEY_ACCENT, defaults.accent),
@@ -82,6 +92,7 @@ class SettingsStore(context: Context) {
         const val KEY_SHOW_NAME = "show_name"
         const val KEY_FTP = "ftp_enabled"
         const val KEY_FTP_PIN = "ftp_pin"
+        const val KEY_FTP_ON_BY_DEFAULT = "ftp_on_by_default"
         const val KEY_ADMIN = "admin_mode"
     }
 }

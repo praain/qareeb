@@ -47,6 +47,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.qareeb.app.R
 import com.qareeb.app.data.Accent
@@ -186,12 +187,27 @@ fun SettingsScreen(
                     style = MaterialTheme.typography.bodyMedium
                 )
                 Spacer(modifier = Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     listOf(50, 100, 200, 500).forEach { size ->
                         FilterChip(
                             selected = settings.maxFileSizeMb == size,
                             onClick = { onChange(settings.copy(maxFileSizeMb = size)) },
-                            label = { Text("$size ${stringResource(R.string.mb)}") }
+                            // Equal widths and one line each: a long label used to wrap to one
+                            // character per line and get clipped at the end of the row.
+                            modifier = Modifier.weight(1f),
+                            label = {
+                                Text(
+                                    text = "$size ${stringResource(R.string.mb)}",
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    textAlign = TextAlign.Center,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
                         )
                     }
                 }
