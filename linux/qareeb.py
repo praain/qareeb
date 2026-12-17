@@ -61,12 +61,19 @@ CALL_END = 11
 FILE_REJECT = 12
 CALL_SDP = 13
 CALL_ICE = 14
+TRUST_REQUEST = 15
+TRUST_REPLY = 16
+LIST_DIR = 17
+LIST_RESULT = 18
+PULL = 19
 
 FRAME_NAMES = {
     HELLO: "HELLO", TEXT: "TEXT", FILE_START: "FILE_START", FILE_CHUNK: "FILE_CHUNK",
     FILE_END: "FILE_END", RECEIPT: "RECEIPT", BYE: "BYE", CALL_INVITE: "CALL_INVITE",
     CALL_ACCEPT: "CALL_ACCEPT", CALL_DECLINE: "CALL_DECLINE", CALL_END: "CALL_END",
     FILE_REJECT: "FILE_REJECT", CALL_SDP: "CALL_SDP", CALL_ICE: "CALL_ICE",
+    TRUST_REQUEST: "TRUST_REQUEST", TRUST_REPLY: "TRUST_REPLY", LIST_DIR: "LIST_DIR",
+    LIST_RESULT: "LIST_RESULT", PULL: "PULL",
 }
 
 
@@ -146,9 +153,16 @@ class Conn:
             pass
 
 
-def handshake(conn, my_id, my_name, my_port, expect_id=None):
-    """Same exchange as Lan.handshake(): both sides write HELLO, then read one."""
-    conn.send_json(HELLO, {"id": my_id, "name": my_name, "port": my_port})
+def handshake(conn, my_id, my_name, my_port, expect_id=None, token=None):
+    """Same exchange as Lan.handshake(): both sides write HELLO, then read one.
+
+    A paired device adds the token the phone gave it once; that token, not the
+    device id, is what the phone accepts as permission.
+    """
+    hello = {"id": my_id, "name": my_name, "port": my_port}
+    if token:
+        hello["token"] = token
+    conn.send_json(HELLO, hello)
     frame = conn.recv()
     if frame is None:
         raise ProtocolError("the device closed the connection during the handshake")
@@ -481,6 +495,11 @@ class Client:
         # The console has no audio, so it declines calls; the desktop window sets this
         # and answers the signalling itself.
         self.calls_enabled = False
+        # Paired-device tokens, by phone device id: the phone gave us one and we
+        # present it in HELLO from then on.
+        self.tokens = {}
+        # Where a pulled file should be written, when the desktop asked for one.
+        self.file_sink = None
 
     def notify(self, event):
         """Hand an event to whoever is watching (the desktop window, the console)."""
@@ -544,7 +563,9 @@ class Client:
         sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         conn = Conn(sock, peer["host"], peer["port"])
         started = time.time()
-        handshake(conn, self.my_id, self.my_name, self.port, expect_id=peer.get("id") or None)
+        handshake(conn, self.my_id, self.my_name, self.port,
+                  expect_id=peer.get("id") or None,
+                  token=self.tokens.get(peer.get("id") or ""))
         conn.rtt_ms = max(1, int((time.time() - started) * 1000))
         self.register(conn)
         self.notify({"kind": "connected", "peer": conn.peer_id, "name": conn.peer_name})
@@ -609,7 +630,13 @@ class Client:
                                 human(self.max_file_bytes)))
                     else:
                         os.makedirs(self.recv_dir, exist_ok=True)
-                        incoming_path = os.path.join(
+                        target = None
+                        if self.file_sink is not None:
+                            try:
+                                target = self.file_sink(conn.peer_id, incoming_name, incoming_size)
+                            except Exception:
+                                target = None
+                        incoming_path = target or os.path.join(
                             self.recv_dir, "%d-%s" % (int(time.time()), safe_name(incoming_name)))
                         handle = open(incoming_path, "wb")
                         say("%s is sending %s (%s)" % (conn.peer_name, incoming_name, human(incoming_size)))
@@ -634,6 +661,26 @@ class Client:
                     except ValueError:
                         body = {}
                     fail("%s refused the file (id %s)" % (conn.peer_name, body.get("id", "")))
+                    self.notify({"kind": "file-reject", "peer": conn.peer_id,
+                                 "id": str(body.get("id") or ""),
+                                 "error": str(body.get("error") or "")})
+                elif ftype == TRUST_REPLY:
+                    try:
+                        body = json.loads(payload.decode("utf-8", "replace") or "{}")
+                    except ValueError:
+                        body = {}
+                    self.notify({"kind": "trust-reply", "peer": conn.peer_id,
+                                 "granted": bool(body.get("granted")),
+                                 "token": str(body.get("token") or "")})
+                elif ftype == LIST_RESULT:
+                    try:
+                        body = json.loads(payload.decode("utf-8", "replace") or "{}")
+                    except ValueError:
+                        body = {}
+                    self.notify({"kind": "list-result", "peer": conn.peer_id,
+                                 "path": str(body.get("path") or ""),
+                                 "entries": body.get("entries") or [],
+                                 "error": str(body.get("error") or "")})
                 elif ftype == CALL_INVITE:
                     try:
                         body = json.loads(payload.decode("utf-8", "replace") or "{}")

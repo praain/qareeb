@@ -206,11 +206,11 @@ def main():
     check("a normal run starts", any("Qareeb window" in line for line in lines2), "".join(lines2))
     url2 = "http://127.0.0.1:%d" % args.plain_port
     plain = get(url2 + "/api/state").get("files", {})
-    check("without the phone's new frames the panel says it is not wired",
-          plain.get("wired") is False, plain)
+    check("a normal run reports the panel wired and waiting for a phone",
+          plain.get("wired") is True and plain.get("trust", {}).get("connected") is False, plain)
     refused = post_json(url2 + "/api/files/list", {"path": ""})
-    check("and browsing says the phone needs the newer build",
-          "error" in refused and "قريب" in refused.get("error", ""), refused)
+    check("browsing with no phone connected asks him to connect one",
+          "error" in refused and "الموبايل" in refused.get("error", ""), refused)
     stop(gui2)
 
     failed = [name for name, ok in checks if not ok]

@@ -112,7 +112,13 @@ class App:
         self.sig_seq = 0
         self.first_seen = {}
         self.files = (DemoPhoneFiles(self, args.files_demo) if getattr(args, "files_demo", "")
-                      else PhoneFiles(self))
+                      else LivePhoneFiles(self))
+        self.tokens = dict(settings.get("tokens") or {})
+        self.client.tokens = self.tokens
+        self.client.file_sink = self._pull_sink
+        self.pull_records = {}
+        self.pull_dest = ""
+        self.pull_queue = []
         self.transfers = {}
         self.transfer_seq = 0
         self.files_dest = os.path.abspath(os.path.expanduser(
@@ -171,6 +177,17 @@ class App:
     def on_event(self, event):
         kind = event.get("kind")
         peer = event.get("peer")
+        if kind in ("list-result", "trust-reply"):
+            handler = getattr(self.files, "on_event", None)
+            if handler is not None:
+                handler(event)
+            return
+        if kind == "file-start" and self.pull_queue:
+            self._pull_started(event.get("name", ""), event.get("size"))
+        elif kind == "file" and self.pull_queue:
+            self._pull_finished(event.get("name", ""), event.get("path", ""), event.get("size"))
+        elif kind == "file-reject" and self.pull_queue:
+            self._pull_failed(self.pull_queue[0], event.get("error") or "رفض الموبايل الملف")
         with self.lock:
             if event.get("name"):
                 self.peer_names[peer] = event["name"]
@@ -636,6 +653,7 @@ class App:
     def files_state(self):
         with self.lock:
             transfers = [t.snapshot() for t in self.transfers.values()][-40:]
+            transfers += [dict(record) for record in self.pull_records.values()][-40:]
         return {
             "wired": bool(getattr(self.files, "wired", False)),
             "trust": self.files.trust(),
@@ -706,6 +724,73 @@ class App:
         parent = os.path.dirname(target)
         return {"path": target, "parent": parent if parent != target else "",
                 "dirs": dirs, "writable": os.access(target, os.W_OK)}
+
+    # -- the phone side of the files panel --------------------------------
+
+    def files_peer(self):
+        with self.lock:
+            live = [(pid, conn) for pid, conn in self.client.conns.items() if not conn.closed]
+        if not live:
+            raise LookupError("وصّل الموبايل الأول من قايمة الأجهزة")
+        return live[0]
+
+    def remember_token(self, peer_id, token):
+        self.tokens[peer_id] = token
+        self.client.tokens[peer_id] = token
+        settings = load_settings()
+        settings["tokens"] = self.tokens
+        save_settings(settings)
+
+    def forget_token(self, peer_id):
+        self.tokens.pop(peer_id, None)
+        self.client.tokens.pop(peer_id, None)
+        settings = load_settings()
+        settings["tokens"] = self.tokens
+        save_settings(settings)
+        self.log_event("شلت توثيق اللابتوب عند %s" % peer_id)
+
+    def begin_pull(self, dest, paths):
+        self.pull_dest = dest
+        self.pull_queue = [os.path.basename(p) for p in paths]
+        with self.lock:
+            for path in paths:
+                name = core.safe_name(os.path.basename(path)) or "file"
+                self.pull_records[name] = {"id": "p-" + name, "name": name, "size": 0,
+                                           "received": 0, "state": "queued", "path": "",
+                                           "dest": dest, "error": ""}
+
+    def _pull_record(self, name):
+        return self.pull_records.get(core.safe_name(name) or "file")
+
+    def _pull_sink(self, peer_id, name, size):
+        """The phone is sending a file we asked for: write it where he picked."""
+        if not self.pull_queue:
+            return None
+        record = self._pull_record(name)
+        path = unique_path(self.pull_dest, name)
+        if record is not None:
+            record.update({"state": "running", "size": int(size or 0), "path": path})
+        return path
+
+    def _pull_started(self, name, size):
+        record = self._pull_record(name)
+        if record is not None:
+            record.update({"state": "running", "size": int(size or record.get("size") or 0)})
+
+    def _pull_finished(self, name, path, size):
+        record = self._pull_record(name)
+        if record is not None:
+            record.update({"state": "done", "received": int(size or record.get("size") or 0),
+                           "path": path})
+        if self.pull_queue and self.pull_queue[0] == (core.safe_name(name) or "file"):
+            self.pull_queue.pop(0)
+
+    def _pull_failed(self, name, error):
+        record = self._pull_record(name)
+        if record is not None:
+            record.update({"state": "failed", "error": str(error or "فشل")})
+        if self.pull_queue:
+            self.pull_queue.pop(0)
 
     def state(self):
         with self.lock:
@@ -897,6 +982,117 @@ class PhoneFiles:
 
     def pull(self, paths, dest):
         raise FilesUnwired("سحب الملفات من الموبايل محتاج نسخة قريب الجديدة")
+
+
+class LivePhoneFiles:
+    """The phone's folders over the Qareeb link, for a device the phone has paired.
+
+    Frames as the Android side documents them: TRUST_REQUEST(15) with our id and
+    name, TRUST_REPLY(16) back with a token, then the token rides HELLO and the
+    phone lists and pulls with nothing shown on it. LIST_DIR(17) / LIST_RESULT(18),
+    and PULL(19) answered with the ordinary FILE_START / FILE_CHUNK / FILE_END.
+    """
+
+    wired = True
+    demo = False
+
+    ERRORS = {"untrusted": "الموبايل مش واثق في اللابتوب، اضغط وثّق الأول",
+              "outside": "المسار ده خارج مجلد الموبايل",
+              "not_found": "المجلد مش موجود على الموبايل",
+              "not_dir": "ده مش مجلد"}
+
+    def __init__(self, app):
+        self.app = app
+        self.cond = threading.Condition()
+        self.pending = False
+        self.last_list = None
+        self.trust_reply = None
+
+    def on_event(self, event):
+        with self.cond:
+            if event.get("kind") == "list-result":
+                self.last_list = event
+            elif event.get("kind") == "trust-reply":
+                self.trust_reply = event
+                self.pending = False
+            self.cond.notify_all()
+
+    def _wait(self, take, timeout):
+        deadline = time.time() + timeout
+        with self.cond:
+            while True:
+                value = take()
+                if value is not None:
+                    return value
+                left = deadline - time.time()
+                if left <= 0:
+                    return None
+                self.cond.wait(left)
+
+    def trust(self):
+        try:
+            peer_id, conn = self.app.files_peer()
+        except LookupError:
+            return {"wired": True, "trusted": False, "pending": self.pending,
+                    "name": "", "fingerprint": "", "connected": False}
+        return {"wired": True, "trusted": bool(self.app.tokens.get(peer_id)),
+                "pending": self.pending, "name": conn.peer_name,
+                "fingerprint": "QRB-" + peer_id[:8].upper(), "connected": True}
+
+    def request_trust(self):
+        peer_id, conn = self.app.files_peer()
+        with self.cond:
+            self.trust_reply = None
+            self.pending = True
+        self.app.client.send_control(conn, core.TRUST_REQUEST,
+                                     {"id": self.app.id, "name": self.app.name})
+        reply = self._wait(lambda: self.trust_reply, 90.0)
+        if reply is None:
+            self.pending = False
+            raise LookupError("الموبايل مردش على طلب التوثيق. اتأكد إن التطبيق مفتوح وجرب تاني")
+        if not reply.get("granted"):
+            raise LookupError("الموبايل رفض التوثيق")
+        token = reply.get("token") or ""
+        if not token:
+            raise LookupError("الموبايل وافق من غير token")
+        self.app.remember_token(peer_id, token)
+        self.app.log_event("اتوثّق اللابتوب على %s" % (conn.peer_name or peer_id))
+        return self.trust()
+
+    def revoke_trust(self):
+        try:
+            peer_id, conn = self.app.files_peer()
+        except LookupError:
+            return self.trust()
+        self.app.forget_token(peer_id)
+        return self.trust()
+
+    def list(self, path=""):
+        peer_id, conn = self.app.files_peer()
+        path = str(path or "").strip("/")
+        with self.cond:
+            self.last_list = None
+        self.app.client.send_control(conn, core.LIST_DIR, {"path": path})
+        reply = self._wait(lambda: self.last_list, 12.0)
+        if reply is None:
+            raise LookupError("الموبايل مردش على طلب القايمة")
+        if reply.get("error"):
+            raise LookupError(self.ERRORS.get(reply["error"], reply["error"]))
+        entries = [{"name": str(i.get("name") or ""), "dir": bool(i.get("dir")),
+                    "size": int(i.get("size") or 0), "mtime": int(i.get("mtime") or 0)}
+                   for i in reply.get("entries") or []]
+        parent = "/".join(path.split("/")[:-1]) if path else ""
+        return {"path": path, "parent": parent, "entries": entries}
+
+    def pull(self, paths, dest):
+        peer_id, conn = self.app.files_peer()
+        if not self.app.tokens.get(peer_id):
+            raise LookupError("الموبايل لسه مش واثق في اللابتوب، اضغط وثّق الأول")
+        self.app.begin_pull(dest, [str(p) for p in paths])
+        for path in paths:
+            if not self.app.client.send_control(conn, core.PULL, {"path": str(path)}):
+                raise LookupError("الرابط انقطع قبل ما أطلب الملف")
+        return {"ok": True, "count": len(paths)}
 
 
 class DemoPhoneFiles:
