@@ -206,16 +206,6 @@ fun WifiInfoScreen(onBack: () -> Unit) {
                 monospace = true
             )
             DetailRow(
-                label = stringResource(R.string.wifi_info_mac),
-                value = details.macAddress,
-                monospace = true,
-                note = if (details.macAddress == null) {
-                    stringResource(R.string.wifi_info_mac_note)
-                } else {
-                    null
-                }
-            )
-            DetailRow(
                 label = stringResource(R.string.wifi_info_signal),
                 value = details.rssi?.let { "$it ${stringResource(R.string.wifi_info_dbm)}" },
                 monospace = true
@@ -297,8 +287,7 @@ private fun ProximityRing(details: WifiDetails) {
 private fun DetailRow(
     label: String,
     value: String?,
-    monospace: Boolean = false,
-    note: String? = null
+    monospace: Boolean = false
 ) {
     Row(
         modifier = Modifier
@@ -312,13 +301,6 @@ private fun DetailRow(
                 style = MaterialTheme.typography.labelMedium,
                 color = Color.White.copy(alpha = 0.6f)
             )
-            if (note != null) {
-                Text(
-                    text = note,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White.copy(alpha = 0.4f)
-                )
-            }
         }
         Spacer(modifier = Modifier.size(12.dp))
         Text(

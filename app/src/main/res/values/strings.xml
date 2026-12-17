@@ -151,7 +151,6 @@
     <string name="wifi_info_ssid">اسم الشبكة</string>
     <string name="wifi_info_ip">عنوان IP</string>
     <string name="wifi_info_bssid">BSSID</string>
-    <string name="wifi_info_mac">عنوان MAC</string>
     <string name="wifi_info_signal">قوة الإشارة</string>
     <string name="wifi_info_dbm">dBm</string>
     <string name="wifi_info_near">قريب</string>
@@ -167,7 +166,6 @@
     <string name="wifi_info_perm_button">السماح بالموقع</string>
     <string name="wifi_info_location_off_title">خدمة الموقع مقفولة</string>
     <string name="wifi_info_location_off">أندرويد مخبّي اسم الشبكة وقوتها لما خدمة الموقع تكون مقفولة. افتحها من الشريط العلوي وهتظهر هنا.</string>
-    <string name="wifi_info_mac_note">أندرويد بيرجّع عنوان وهمي لأي تطبيق، فمش بنعرضه.</string>
     <string name="wifi_info_note">قوة الإشارة تقدير تقريبي للقرب من الراوتر، مش مسافة بالمتر.</string>
     <string name="home_network_info">معلومات الشبكة</string>
 </resources>

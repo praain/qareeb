@@ -30,8 +30,6 @@ data class WifiDetails(
     val connected: Boolean = false,
     val ssid: String? = null,
     val bssid: String? = null,
-    /** The phone's own MAC, when this Android version still reports a real one. */
-    val macAddress: String? = null,
     val ipAddress: String? = null,
     /** Signal strength in dBm. Always negative; closer to zero is stronger. */
     val rssi: Int? = null,
@@ -104,14 +102,12 @@ class WifiMonitor(private val context: Context) {
             null
         }
         val bssid = if (connected && readable) cleanAddress(info?.bssid) else null
-        val mac = if (connected) cleanAddress(info?.macAddress) else null
         val rssi = if (connected && readable) info?.rssi?.takeIf { it < 0 } else null
 
         return WifiDetails(
             connected = connected,
             ssid = ssid,
             bssid = bssid,
-            macAddress = mac,
             ipAddress = if (connected) localIpv4() else null,
             rssi = rssi,
             permissionGranted = permissionGranted,
