@@ -236,11 +236,11 @@ private fun ProximityRing(details: WifiDetails) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(240.dp),
+            .padding(vertical = 6.dp),
         contentAlignment = Alignment.Center
     ) {
-        Canvas(modifier = Modifier.size(220.dp)) {
-            val stroke = 14.dp.toPx()
+        Canvas(modifier = Modifier.size(210.dp)) {
+            val stroke = 16.dp.toPx()
             val arcSize = Size(size.width - stroke, size.height - stroke)
             val topLeft = Offset(stroke / 2f, stroke / 2f)
             drawArc(
@@ -264,20 +264,26 @@ private fun ProximityRing(details: WifiDetails) {
                 )
             }
         }
+        // The number is the reading; the words under it say what the ring is showing.
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
-                text = stringResource(band.label),
-                fontSize = 30.sp,
+                text = details.rssi?.toString() ?: "—",
+                fontSize = 34.sp,
                 fontWeight = FontWeight.Bold,
-                color = band.colour
+                letterSpacing = (-1).sp,
+                color = Color.White
             )
-            Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = details.rssi?.let { "$it ${stringResource(R.string.wifi_info_dbm)}" }
-                    ?: "—",
-                style = MaterialTheme.typography.bodyMedium,
-                fontFamily = FontFamily.Monospace,
-                color = Color.White.copy(alpha = 0.7f)
+                text = stringResource(R.string.wifi_info_dbm),
+                fontSize = 12.sp,
+                color = Color.White.copy(alpha = 0.6f)
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = stringResource(band.label),
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = band.colour
             )
         }
     }

@@ -38,7 +38,7 @@ data class WifiDetails(
 ) {
     /** 0..1 across the range a phone sees in practice, for the ring. */
     val strength: Float
-        get() = rssi?.let { ((it + 90) / 50f).coerceIn(0f, 1f) } ?: 0f
+        get() = rssi?.let { ((it + 92) / 60f).coerceIn(0f, 1f) } ?: 0f
 }
 
 /**

@@ -471,17 +471,22 @@ private fun PhotoCropScreen(bitmap: Bitmap, onCancel: () -> Unit, onDone: (Bitma
             .onSizeChanged { canvas = it }
             .pointerInput(bitmap, canvas, circle) {
                 if (canvas.width == 0 || canvas.height == 0 || circle <= 0f) return@pointerInput
-                detectTransformGestures { _, pan, gestureZoom, _ ->
+                detectTransformGestures { centroid, pan, gestureZoom, _ ->
                     val current = transform.value
                     val zoom = (current.zoom * gestureZoom).coerceIn(1f, 6f)
                     val scale = base * zoom
                     val maxX = ((bitmap.width * scale - circle) / 2f).coerceAtLeast(0f)
                     val maxY = ((bitmap.height * scale - circle) / 2f).coerceAtLeast(0f)
+                    // Keep the point under the fingers where it is while the photo zooms, which is
+                    // what makes a pinch feel like it is grabbing the picture.
+                    val ratio = zoom / current.zoom
+                    val anchorX = (centroid.x - width / 2f) * (1f - ratio) + current.offset.x * ratio
+                    val anchorY = (centroid.y - height / 2f) * (1f - ratio) + current.offset.y * ratio
                     transform.value = CropTransform(
                         zoom = zoom,
                         offset = Offset(
-                            (current.offset.x + pan.x).coerceIn(-maxX, maxX),
-                            (current.offset.y + pan.y).coerceIn(-maxY, maxY)
+                            (anchorX + pan.x).coerceIn(-maxX, maxX),
+                            (anchorY + pan.y).coerceIn(-maxY, maxY)
                         )
                     )
                 }
