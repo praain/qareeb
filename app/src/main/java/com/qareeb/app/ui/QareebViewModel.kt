@@ -8,6 +8,7 @@ import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.qareeb.app.core.Discovery
+import com.qareeb.app.core.CallLog
 import com.qareeb.app.core.Lan
 import com.qareeb.app.core.LanEvent
 import com.qareeb.app.core.FileDecision
@@ -100,6 +101,7 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
     private var ftpIp: String = ""
     private var cachedIp: String = ""
     private var rtc: WebRtcCall? = null
+    private var pendingSdp: Pair<String, String>? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     val deviceId: String = store.deviceId
 
@@ -286,6 +288,7 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun beginCall(peerId: String, video: Boolean) {
         if (_state.value.call.state != CallState.Idle) return
+        CallLog.start(File(lan.receivedFolder), "outgoing call to $peerId video=$video")
         val peer = peers[peerId]
         val call = newEngine(peerId, video) ?: run {
             _state.value = _state.value.copy(
@@ -326,6 +329,7 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
     fun acceptCall() {
         val current = _state.value.call
         val peerId = current.peerId ?: return
+        CallLog.start(File(lan.receivedFolder), "answering $peerId video=${current.video}")
         val call = newEngine(peerId, current.video)
         if (call == null || !call.prepare()) {
             call?.release()
@@ -337,6 +341,12 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
         lan.sendControl(peerId, FrameType.CALL_ACCEPT)
         Notifications.cancel(getApplication<Application>(), peerId.hashCode() + 1)
         _state.value = _state.value.copy(call = current.copy(state = CallState.Active))
+        // An offer that beat the answer is applied now instead of being dropped.
+        pendingSdp?.let { (type, sdp) ->
+            pendingSdp = null
+            CallLog.add("applying the held $type")
+            call.setRemoteDescription(type, sdp)
+        }
     }
 
     fun declineCall() {
@@ -371,6 +381,7 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun onRtcState(peerId: String, state: RtcState) {
         val current = _state.value.call
+        CallLog.add("state $state for $peerId")
         if (current.peerId != peerId) return
         when (state) {
             RtcState.Connected -> {
@@ -401,6 +412,7 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun finishCall(peerId: String) {
+        CallLog.add("call with $peerId finished")
         val engine = rtc
         rtc = null
         Notifications.cancel(getApplication<Application>(), peerId.hashCode() + 1)
@@ -659,6 +671,7 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
             is LanEvent.FileRejected -> markFailed(event.peerId, event.transferId)
 
             is LanEvent.CallInvite -> {
+                CallLog.start(File(lan.receivedFolder), "invite from ${event.peerId} video=${event.video}")
                 if (_state.value.call.state != CallState.Idle) {
                     lan.sendControl(event.peerId, FrameType.CALL_DECLINE)
                 } else {
@@ -681,6 +694,7 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
             }
 
             is LanEvent.CallAccepted -> {
+                CallLog.add("the other side accepted")
                 if (_state.value.call.state == CallState.Outgoing) {
                     // The inviter makes the offer, so there is never a glare.
                     rtc?.createOffer()
@@ -689,7 +703,13 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
 
             is LanEvent.CallSdp -> {
                 if (_state.value.call.peerId == event.peerId) {
-                    rtc?.setRemoteDescription(event.type, event.sdp)
+                    val engine = rtc
+                    if (engine == null) {
+                        CallLog.add("${event.type} arrived before the engine; holding it")
+                        pendingSdp = event.type to event.sdp
+                    } else {
+                        engine.setRemoteDescription(event.type, event.sdp)
+                    }
                 }
             }
 

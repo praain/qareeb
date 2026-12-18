@@ -72,6 +72,8 @@ class WebRtcCall(
     private var remoteVideo: VideoTrack? = null
     private val queuedIce = mutableListOf<IceCandidate>()
     private var remoteDescriptionSet = false
+    private var localCandidates = 0
+    private var remoteCandidates = 0
     private val closed = AtomicBoolean(false)
 
     var muted: Boolean = false
@@ -86,6 +88,7 @@ class WebRtcCall(
     /** Builds the factory, the peer connection and the local tracks. Call on the main thread. */
     fun prepare(): Boolean {
         if (factory != null) return true
+        CallLog.add("prepare video=$video peer=$peerId")
         return try {
             PeerConnectionFactory.initialize(
                 PeerConnectionFactory.InitializationOptions.builder(context)
@@ -120,6 +123,7 @@ class WebRtcCall(
 
             val connection = built.createPeerConnection(configuration(), observer) ?: return false
             peer = connection
+            CallLog.add("peer connection built")
 
             val source = built.createAudioSource(MediaConstraints())
             audioSource = source
@@ -133,6 +137,7 @@ class WebRtcCall(
             true
         } catch (e: Exception) {
             Log.w(TAG, "could not prepare the call", e)
+            CallLog.add("prepare failed: ${e.message}")
             release()
             false
         }
@@ -180,6 +185,7 @@ class WebRtcCall(
         videoSource = source
         camera.initialize(helper, context, source.capturerObserver)
         camera.startCapture(CAPTURE_WIDTH, CAPTURE_HEIGHT, CAPTURE_FPS)
+        CallLog.add("capture $CAPTURE_WIDTH x $CAPTURE_HEIGHT at $CAPTURE_FPS on $front")
         val track = built.createVideoTrack("qareeb-video", source)
         videoTrack = track
         connection.addTrack(track, listOf(STREAM_ID))
@@ -242,6 +248,7 @@ class WebRtcCall(
     }
 
     private fun sendDescription(description: SessionDescription) {
+        CallLog.add("sending ${describe(description)}")
         signal(
             FrameType.CALL_SDP,
             JSONObject()
@@ -252,7 +259,12 @@ class WebRtcCall(
 
     /** The answerer's side: apply the offer, then answer. */
     fun setRemoteDescription(type: String, sdp: String) {
-        val connection = peer ?: return
+        val connection = peer
+        if (connection == null) {
+            CallLog.add("remote $type arrived with no peer connection")
+            return
+        }
+        CallLog.add("remote $type m-lines=${kinds(sdp)}")
         val parsed = SessionDescription(
             if (type == "offer") SessionDescription.Type.OFFER else SessionDescription.Type.ANSWER,
             sdp
@@ -267,6 +279,7 @@ class WebRtcCall(
 
             override fun onSetFailure(error: String?) {
                 Log.w(TAG, "setRemoteDescription failed: $error")
+                CallLog.add("remote description refused: $error")
                 onState(RtcState.Failed)
             }
         }, parsed)
@@ -274,6 +287,7 @@ class WebRtcCall(
 
     fun addRemoteIce(sdpMid: String, sdpMLineIndex: Int, candidate: String) {
         if (candidate.isEmpty()) return
+        remoteCandidates += 1
         val ice = IceCandidate(sdpMid.ifEmpty { null }, sdpMLineIndex, candidate)
         if (!remoteDescriptionSet) {
             queuedIce.add(ice)
@@ -316,6 +330,7 @@ class WebRtcCall(
         }
         if (!sender.setParameters(parameters)) {
             Log.w(TAG, "the video sender refused the quality parameters")
+            CallLog.add("video sender refused its parameters")
         }
     }
 
@@ -327,6 +342,7 @@ class WebRtcCall(
         parameters.encodings?.forEach { it.maxBitrateBps = AUDIO_MAX_BITRATE }
         if (!sender.setParameters(parameters)) {
             Log.w(TAG, "the audio sender refused the bitrate")
+            CallLog.add("audio sender refused its bitrate")
         }
     }
 
@@ -410,6 +426,7 @@ class WebRtcCall(
         override fun onSignalingChange(state: PeerConnection.SignalingState?) = Unit
 
         override fun onIceConnectionChange(state: PeerConnection.IceConnectionState?) {
+            CallLog.add("ice $state, candidates out=$localCandidates in=$remoteCandidates")
             when (state) {
                 PeerConnection.IceConnectionState.CONNECTED,
                 PeerConnection.IceConnectionState.COMPLETED -> {
@@ -433,6 +450,7 @@ class WebRtcCall(
 
         override fun onIceCandidate(candidate: IceCandidate?) {
             val ice = candidate ?: return
+            localCandidates += 1
             signal(
                 FrameType.CALL_ICE,
                 JSONObject()
@@ -482,9 +500,18 @@ class WebRtcCall(
             mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveVideo", "true"))
         }
 
-        private val ANSWER_CONSTRAINTS = MediaConstraints().apply {
-            mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveAudio", "true"))
-            mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveVideo", "true"))
+        private val ANSWER_CONSTRAINTS = MediaConstraints()
+
+        /** The m-line kinds of a description, in order: an answer must mirror the offer. */
+        fun kinds(sdp: String): String {
+            val list = sdp.lineSequence()
+                .filter { it.startsWith("m=") }
+                .map { it.removePrefix("m=").substringBefore(' ') }
+                .toList()
+            return if (list.isEmpty()) "none" else list.joinToString(",")
         }
+
+        fun describe(description: SessionDescription): String =
+            "${description.type.canonicalForm()} m-lines=${kinds(description.description)}"
     }
 }
