@@ -2,6 +2,7 @@ package com.qareeb.app.core
 
 import android.content.Context
 import android.media.AudioAttributes
+import android.media.MediaRecorder
 import android.util.Log
 import org.json.JSONObject
 import org.webrtc.AudioSource
@@ -99,6 +100,7 @@ class WebRtcCall(
                     JavaAudioDeviceModule.isBuiltInNoiseSuppressorSupported()
                 )
                 .setUseLowLatency(true)
+                .setAudioSource(MediaRecorder.AudioSource.VOICE_COMMUNICATION)
                 .setAudioAttributes(
                     AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
@@ -124,6 +126,7 @@ class WebRtcCall(
             val track = built.createAudioTrack("qareeb-audio", source)
             audioTrack = track
             connection.addTrack(track, listOf(STREAM_ID))
+            applyAudioQuality()
 
             if (video) startCamera(built, connection)
             onState(RtcState.Connecting)
@@ -296,21 +299,35 @@ class WebRtcCall(
     }
 
     /**
-     * Highest quality the link will hold: 720p at 30 frames, up to 3 Mbit/s, and the encoder drops
-     * resolution before it drops frames so the picture stays smooth.
+     * 720p at 30 frames, up to 1.5 Mbit/s, and the encoder holds the resolution and gives up
+     * frames instead: on a home network the bandwidth is there, and the other side should see a
+     * sharp picture. Giving up resolution first is what leaves a call looking soft.
      */
     private fun applyVideoQuality() {
         if (!video) return
         val connection = peer ?: return
         val sender = connection.senders.firstOrNull { it.track()?.kind() == "video" } ?: return
         val parameters = sender.parameters ?: return
-        parameters.degradationPreference = RtpParameters.DegradationPreference.MAINTAIN_FRAMERATE
+        parameters.degradationPreference = RtpParameters.DegradationPreference.MAINTAIN_RESOLUTION
         parameters.encodings?.forEach { encoding ->
             encoding.maxBitrateBps = VIDEO_MAX_BITRATE
             encoding.minBitrateBps = VIDEO_MIN_BITRATE
             encoding.maxFramerate = CAPTURE_FPS
         }
-        sender.setParameters(parameters)
+        if (!sender.setParameters(parameters)) {
+            Log.w(TAG, "the video sender refused the quality parameters")
+        }
+    }
+
+    /** 48 kbit/s Opus instead of the roughly 32 kbit/s a voice call starts from. */
+    private fun applyAudioQuality() {
+        val connection = peer ?: return
+        val sender = connection.senders.firstOrNull { it.track()?.kind() == "audio" } ?: return
+        val parameters = sender.parameters ?: return
+        parameters.encodings?.forEach { it.maxBitrateBps = AUDIO_MAX_BITRATE }
+        if (!sender.setParameters(parameters)) {
+            Log.w(TAG, "the audio sender refused the bitrate")
+        }
     }
 
     fun attachLocalRenderer(view: SurfaceViewRenderer) {
@@ -395,7 +412,13 @@ class WebRtcCall(
         override fun onIceConnectionChange(state: PeerConnection.IceConnectionState?) {
             when (state) {
                 PeerConnection.IceConnectionState.CONNECTED,
-                PeerConnection.IceConnectionState.COMPLETED -> onState(RtcState.Connected)
+                PeerConnection.IceConnectionState.COMPLETED -> {
+                    // Apply again once media flows: some stacks only take the send parameters
+                    // after the negotiation has settled.
+                    applyVideoQuality()
+                    applyAudioQuality()
+                    onState(RtcState.Connected)
+                }
 
                 PeerConnection.IceConnectionState.FAILED -> onState(RtcState.Failed)
                 PeerConnection.IceConnectionState.DISCONNECTED -> onState(RtcState.Disconnected)
@@ -450,8 +473,9 @@ class WebRtcCall(
         private const val CAPTURE_WIDTH = 1280
         private const val CAPTURE_HEIGHT = 720
         private const val CAPTURE_FPS = 30
-        private const val VIDEO_MAX_BITRATE = 3_000_000
-        private const val VIDEO_MIN_BITRATE = 250_000
+        private const val VIDEO_MAX_BITRATE = 1_500_000
+        private const val VIDEO_MIN_BITRATE = 300_000
+        private const val AUDIO_MAX_BITRATE = 48_000
 
         private val OFFER_CONSTRAINTS = MediaConstraints().apply {
             mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveAudio", "true"))
