@@ -209,11 +209,23 @@ class Lan(
 
     /** Sends a control frame (call signalling) over the existing link. */
     fun sendControl(peerId: String, type: FrameType, payload: JSONObject = JSONObject()): Boolean {
-        val session = sessions[peerId] ?: return false
+        val session = sessions[peerId]
+        if (session == null) {
+            // Silence here is what hides a call that never connects, so say it out loud.
+            CallLog.add("dropped $type: no open session for $peerId")
+            return false
+        }
         return try {
             session.writer.write(type, payload.toString().toByteArray(Charsets.UTF_8))
+            when (type) {
+                FrameType.CALL_SDP, FrameType.CALL_ICE, FrameType.CALL_ACCEPT, FrameType.CALL_INVITE ->
+                    CallLog.add("sent $type to $peerId (${payload.length()} bytes)")
+
+                else -> Unit
+            }
             true
         } catch (e: Exception) {
+            CallLog.add("sending $type failed: ${e.message}")
             false
         }
     }

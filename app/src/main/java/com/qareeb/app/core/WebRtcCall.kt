@@ -3,6 +3,8 @@ package com.qareeb.app.core
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.MediaRecorder
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import org.json.JSONObject
 import org.webrtc.AudioSource
@@ -75,6 +77,19 @@ class WebRtcCall(
     private var localCandidates = 0
     private var remoteCandidates = 0
     private val closed = AtomicBoolean(false)
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    /**
+     * Runs a peer-connection call on the main thread, never inside another call's callback.
+     *
+     * Nesting setLocalDescription or createAnswer inside a completion handler stalls silently on
+     * this stack: no answer, no candidates, no error. That is exactly how a call rings, gets
+     * answered, and then never starts, so every negotiation step is queued here instead.
+     */
+    private fun onMain(block: () -> Unit) {
+        mainHandler.post { if (!closed.get()) block() }
+    }
 
     var muted: Boolean = false
         private set
@@ -193,58 +208,42 @@ class WebRtcCall(
     }
 
     /** The inviter's side: build the offer and send it. */
-    fun createOffer() {
-        val connection = peer ?: return
-        connection.createOffer(object : SdpObserver {
+    fun createOffer() = negotiate(offer = true)
+
+    private fun createAnswer() = negotiate(offer = false)
+
+    private fun negotiate(offer: Boolean) = onMain {
+        val connection = peer ?: return@onMain
+        val observer = object : SdpObserver {
             override fun onCreateSuccess(description: SessionDescription?) {
                 if (description == null) return
-                connection.setLocalDescription(object : NoopSdpObserver() {
-                    override fun onSetSuccess() {
-                        sendDescription(description)
-                        applyVideoQuality()
-                    }
+                CallLog.add("created ${describe(description)}")
+                onMain {
+                    connection.setLocalDescription(object : NoopSdpObserver() {
+                        override fun onSetSuccess() {
+                            sendDescription(description)
+                            applyVideoQuality()
+                        }
 
-                    override fun onSetFailure(error: String?) {
-                        onState(RtcState.Failed)
-                    }
-                }, description)
+                        override fun onSetFailure(error: String?) {
+                            CallLog.add("local description refused: $error")
+                            onState(RtcState.Failed)
+                        }
+                    }, description)
+                }
             }
 
             override fun onSetSuccess() = Unit
             override fun onCreateFailure(error: String?) {
-                Log.w(TAG, "createOffer failed: $error")
+                Log.w(TAG, "create failed: $error")
+                CallLog.add("create ${if (offer) "offer" else "answer"} failed: $error")
                 onState(RtcState.Failed)
             }
 
             override fun onSetFailure(error: String?) = Unit
-        }, OFFER_CONSTRAINTS)
-    }
-
-    private fun createAnswer() {
-        val connection = peer ?: return
-        connection.createAnswer(object : SdpObserver {
-            override fun onCreateSuccess(description: SessionDescription?) {
-                if (description == null) return
-                connection.setLocalDescription(object : NoopSdpObserver() {
-                    override fun onSetSuccess() {
-                        sendDescription(description)
-                        applyVideoQuality()
-                    }
-
-                    override fun onSetFailure(error: String?) {
-                        onState(RtcState.Failed)
-                    }
-                }, description)
-            }
-
-            override fun onSetSuccess() = Unit
-            override fun onCreateFailure(error: String?) {
-                Log.w(TAG, "createAnswer failed: $error")
-                onState(RtcState.Failed)
-            }
-
-            override fun onSetFailure(error: String?) = Unit
-        }, ANSWER_CONSTRAINTS)
+        }
+        if (offer) connection.createOffer(observer, OFFER_CONSTRAINTS)
+        else connection.createAnswer(observer, ANSWER_CONSTRAINTS)
     }
 
     private fun sendDescription(description: SessionDescription) {
@@ -258,11 +257,11 @@ class WebRtcCall(
     }
 
     /** The answerer's side: apply the offer, then answer. */
-    fun setRemoteDescription(type: String, sdp: String) {
+    fun setRemoteDescription(type: String, sdp: String) = onMain {
         val connection = peer
         if (connection == null) {
             CallLog.add("remote $type arrived with no peer connection")
-            return
+            return@onMain
         }
         CallLog.add("remote $type m-lines=${kinds(sdp)}")
         val parsed = SessionDescription(
@@ -272,9 +271,12 @@ class WebRtcCall(
         connection.setRemoteDescription(object : NoopSdpObserver() {
             override fun onSetSuccess() {
                 remoteDescriptionSet = true
-                flushQueuedIce()
-                applyVideoQuality()
-                if (type == "offer") createAnswer()
+                CallLog.add("remote $type applied")
+                onMain {
+                    flushQueuedIce()
+                    applyVideoQuality()
+                    if (type == "offer") createAnswer()
+                }
             }
 
             override fun onSetFailure(error: String?) {
@@ -285,18 +287,19 @@ class WebRtcCall(
         }, parsed)
     }
 
-    fun addRemoteIce(sdpMid: String, sdpMLineIndex: Int, candidate: String) {
-        if (candidate.isEmpty()) return
+    fun addRemoteIce(sdpMid: String, sdpMLineIndex: Int, candidate: String) = onMain {
+        if (candidate.isEmpty()) return@onMain
         remoteCandidates += 1
         val ice = IceCandidate(sdpMid.ifEmpty { null }, sdpMLineIndex, candidate)
         if (!remoteDescriptionSet) {
             queuedIce.add(ice)
-            return
+            return@onMain
         }
         try {
             peer?.addIceCandidate(ice)
         } catch (e: Exception) {
             Log.w(TAG, "could not add a candidate", e)
+            CallLog.add("candidate refused: ${e.message}")
         }
     }
 
@@ -317,11 +320,11 @@ class WebRtcCall(
      * frames instead: on a home network the bandwidth is there, and the other side should see a
      * sharp picture. Giving up resolution first is what leaves a call looking soft.
      */
-    private fun applyVideoQuality() {
-        if (!video) return
-        val connection = peer ?: return
-        val sender = connection.senders.firstOrNull { it.track()?.kind() == "video" } ?: return
-        val parameters = sender.parameters ?: return
+    private fun applyVideoQuality() = onMain {
+        if (!video) return@onMain
+        val connection = peer ?: return@onMain
+        val sender = connection.senders.firstOrNull { it.track()?.kind() == "video" } ?: return@onMain
+        val parameters = sender.parameters ?: return@onMain
         parameters.degradationPreference = RtpParameters.DegradationPreference.MAINTAIN_RESOLUTION
         parameters.encodings?.forEach { encoding ->
             encoding.maxBitrateBps = VIDEO_MAX_BITRATE
@@ -335,10 +338,10 @@ class WebRtcCall(
     }
 
     /** 48 kbit/s Opus instead of the roughly 32 kbit/s a voice call starts from. */
-    private fun applyAudioQuality() {
-        val connection = peer ?: return
-        val sender = connection.senders.firstOrNull { it.track()?.kind() == "audio" } ?: return
-        val parameters = sender.parameters ?: return
+    private fun applyAudioQuality() = onMain {
+        val connection = peer ?: return@onMain
+        val sender = connection.senders.firstOrNull { it.track()?.kind() == "audio" } ?: return@onMain
+        val parameters = sender.parameters ?: return@onMain
         parameters.encodings?.forEach { it.maxBitrateBps = AUDIO_MAX_BITRATE }
         if (!sender.setParameters(parameters)) {
             Log.w(TAG, "the audio sender refused the bitrate")
