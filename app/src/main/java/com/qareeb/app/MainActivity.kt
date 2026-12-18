@@ -169,7 +169,7 @@ private fun QareebRoot(viewModel: QareebViewModel, state: UiState) {
     // drawing at the same time for the length of the animation, which is exactly when the stutter
     // showed, so the cheapest thing that still looks right is no animation.
     Box(modifier = Modifier.fillMaxSize()) {
-        StarfieldBackground()
+        StarfieldBackground(animate = state.call.state == CallState.Idle && !state.call.failed)
         val key = screen
         when {
             key == "permissions" -> PermissionsScreen()
