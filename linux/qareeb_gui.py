@@ -1684,6 +1684,16 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 function peerName(id) { const p = (state.peers || []).find(x => x.id === id); return p ? p.name : ""; }
 function callVisible(show) { document.getElementById("callOverlay").classList.toggle("show", show); }
 
+/** Call events go to the window's log tab, so a bad call leaves a trail to read. */
+function logCall(text) {
+  api("/api/log", {text: "مكالمة: " + text}).catch(() => {});
+}
+function describeSdp(sdp) {
+  const audio = /^m=audio/m.test(sdp || "") ? "صوت" : "";
+  const video = /^m=video/m.test(sdp || "") ? "وفيديو" : "";
+  return [audio, video].filter(Boolean).join(" و ") || "مفيش وسائط";
+}
+
 function callTitle() {
   return (call.name || peerName(call.peer) || "مكالمة") + (call.video ? " · فيديو" : " · صوت");
 }
@@ -1730,7 +1740,9 @@ async function grabMedia(video) {
   if (micId) audio.deviceId = {exact: micId};
   const constraints = {audio};
   if (video) {
-    constraints.video = {width: {ideal: 1280}, height: {ideal: 720}, frameRate: {ideal: 30}};
+    // Ask for 720p30 and keep the camera from settling for 20 fps on its own.
+    constraints.video = {width: {ideal: 1280, min: 640}, height: {ideal: 720, min: 360},
+                         frameRate: {ideal: 30, max: 30}};
     if (camId) constraints.video.deviceId = {exact: camId};
   } else {
     constraints.video = false;
@@ -1754,6 +1766,8 @@ function buildPeer() {
     const now = conn.connectionState;
     if (now === "connected") {
       connectedAt = Date.now();
+      // the encoding is live now, which is when Chrome keeps a bitrate cap
+      tuneSenders();
       api("/api/call/state", {state: "active"}).catch(() => {});
       setCallState("active", "");
       startTicker();
@@ -1763,13 +1777,51 @@ function buildPeer() {
       teardown(false);
     } else if (now === "disconnected" && call.state === "active") {
       document.getElementById("callMsg").textContent = "الإشارة بتقطع...";
+      logCall("الرابط اتقطع");
     }
   };
   return conn;
 }
 
+/* What the phone's WebRtcCall asks for, mirrored here: 2 Mbit/s of video, 48 kbit/s of
+   Opus, full resolution first, and the encoder told what the tracks are for. */
+const VIDEO_MAX_BITRATE = 2_000_000;
+const AUDIO_MAX_BITRATE = 48_000;
+
+async function tuneSenders() {
+  if (!pc) return;
+  for (const sender of pc.getSenders()) {
+    const kind = sender.track && sender.track.kind;
+    if (!kind) continue;
+    const params = sender.getParameters();
+    if (!params.encodings || !params.encodings.length) params.encodings = [{}];
+    if (kind === "video") {
+      params.degradationPreference = "maintain-resolution";
+      params.encodings[0].maxBitrateBps = VIDEO_MAX_BITRATE;
+      params.encodings[0].maxFramerate = 30;
+      params.encodings[0].scaleResolutionDownBy = 1;
+    } else {
+      params.encodings[0].maxBitrateBps = AUDIO_MAX_BITRATE;
+    }
+    try {
+      await sender.setParameters(params);
+      const applied = sender.getParameters().encodings[0] || {};
+      logCall("ظبطت " + kind + ": " + JSON.stringify({
+        max: applied.maxBitrateBps || applied.maxBitrate || 0,
+        fps: applied.maxFramerate || 0,
+        scale: applied.scaleResolutionDownBy || 1,
+        deg: params.degradationPreference || "-"}));
+    } catch (e) { logCall("مش قادر أظبط " + kind + ": " + (e && e.message)); }
+  }
+}
+
 function attachLocalMedia() {
-  localStream.getTracks().forEach(track => pc.addTrack(track, localStream));
+  localStream.getTracks().forEach(track => {
+    if (track.kind === "video") track.contentHint = "motion";
+    if (track.kind === "audio") track.contentHint = "speech";
+    pc.addTrack(track, localStream);
+  });
+  tuneSenders();
   const local = document.getElementById("localVideo");
   local.srcObject = localStream;
   local.muted = true;
@@ -1921,7 +1973,9 @@ async function applyRemote(sig) {
     const answer = await pc.createAnswer();
     await pc.setLocalDescription(answer);
     await api("/api/call/sdp", {type: "answer", sdp: pc.localDescription.sdp});
+    logCall("بعت الرد (answer)");
   }
+  await tuneSenders();
   setCallState("connecting", "");
 }
 
@@ -1940,8 +1994,10 @@ async function handleSignal(sig) {
       const offer = await pc.createOffer();
       await pc.setLocalDescription(offer);
       await api("/api/call/sdp", {type: "offer", sdp: pc.localDescription.sdp});
+      logCall("بعت العرض (offer) · " + describeSdp(pc.localDescription.sdp));
+      await tuneSenders();
       setCallState("connecting", "");
-    } catch (e) { toast("فشل تجهيز العرض: " + e.message); }
+    } catch (e) { toast("فشل تجهيز العرض: " + e.message); logCall("فشل العرض: " + e.message); }
     return;
   }
   if (sig.type === "sdp") { pendingSdp = sig; if (pc) { const held = pendingSdp; pendingSdp = null; await applyRemote(held); } return; }
@@ -1979,11 +2035,13 @@ function resolveMode() {
   if (mode !== "system") return mode;
   return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 }
+let lastSky = "";
 function applyTheme() {
   const mode = resolveMode();
   document.documentElement.dataset.mode = mode;
   document.documentElement.dataset.accent = settingsOf().accent || "teal";
-  paintSky(mode);
+  const key = mode + ":" + window.innerWidth + "x" + window.innerHeight;
+  if (key !== lastSky) { lastSky = key; paintSky(mode); }
   document.querySelectorAll("#modeRow button").forEach(b =>
     b.classList.toggle("primary", b.dataset.mode === (settingsOf().mode || "system")));
   const row = document.getElementById("accentRow");
@@ -2203,7 +2261,12 @@ async function trustAction() {
 
 function render() {
   if (!state) return;
-  renderPeers(); renderChat(); renderFtp(); renderAdmin(); renderFiles(); applyTheme();
+  // During a call the page keeps its hands off the DOM: rebuilding the lists and
+  // repainting the sky every 1.2 s costs frames exactly when the encoder needs them.
+  if (call.state === "idle") {
+    renderPeers(); renderChat(); renderFtp(); renderAdmin(); renderFiles();
+  }
+  applyTheme();
   if (tab === "admin" && selected && ftpLoadedFor !== selected) {
     ftpLoadedFor = selected;
     loadFtpFiles();
@@ -2520,6 +2583,12 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/reconnect":
                 payload = self._payload()
                 self._json(self.app.reconnect(payload.get("peer")))
+            elif path == "/api/log":
+                payload = self._payload()
+                text = str(payload.get("text") or "").strip()
+                if text:
+                    self.app.log_event(text[:300])
+                self._json({"ok": True})
             elif path == "/api/files/list":
                 payload = self._payload()
                 self._json(self.app.files_list(payload.get("path") or ""))
