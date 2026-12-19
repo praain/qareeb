@@ -1340,6 +1340,10 @@ PAGE = r"""<!doctype html>
   .badge.on { background: var(--primary-soft); color: var(--primary); }
   .callbar { padding: 2px 2px 8px; }
   .callbar button { padding: 8px 12px; font-size: 13px; }
+  .callbtn { display: flex; flex-direction: column; align-items: center; gap: 1px;
+    padding: 7px 16px; line-height: 1.15; min-width: 92px; }
+  .callbtn .big { font-size: 15px; font-weight: 700; }
+  .callbtn small { font-size: 10.5px; opacity: .8; }
   .call-overlay { position: fixed; inset: 0; background: rgba(8,12,11,.88); display: none;
     align-items: center; justify-content: center; z-index: 20; }
   .call-overlay.show { display: flex; }
@@ -1353,7 +1357,7 @@ PAGE = r"""<!doctype html>
   .call-videos video { width: 100%; max-height: 50vh; background: #0B0F0E; display: block; object-fit: contain; }
   .call-videos #localVideo { position: absolute; inset-inline-end: 12px; bottom: 12px; width: 26%;
     max-width: 190px; border-radius: 12px; border: 1px solid rgba(255,255,255,.28); background: #000; }
-  .call-videos.voice #remoteVideo { display: none; }
+  .call-videos.voice #remoteVideo, .call-videos.voice #localVideo { display: none; }
   .call-videos.voice { min-height: 120px; }
   .call-msg { text-align: center; color: var(--muted); font-size: 13px; min-height: 18px; }
   .call-controls { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
@@ -1394,8 +1398,10 @@ PAGE = r"""<!doctype html>
       <div class="row callbar">
         <span class="hint" id="peerHint">اختار جهاز من القائمة على الشمال</span>
         <span style="flex:1"></span>
-        <button id="callVoice" title="مكالمة صوتية للجهاز المختار">مكالمة صوتية</button>
-        <button id="callVideo" title="مكالمة فيديو للجهاز المختار">مكالمة فيديو</button>
+        <button id="callVoice" class="callbtn" title="مكالمة صوت — من غير كاميرا خالص">
+          <span class="big">صوت</span><small>بدون كاميرا</small></button>
+        <button id="callVideo" class="callbtn primary" title="مكالمة فيديو — بالكاميرا في الاتجاهين">
+          <span class="big">فيديو</span><small>بالكاميرا</small></button>
       </div>
       <div class="messages" id="messages"><div class="empty">اختار جهاز من القائمة على الشمال</div></div>
       <div class="composer">
@@ -1695,7 +1701,8 @@ function describeSdp(sdp) {
 }
 
 function callTitle() {
-  return (call.name || peerName(call.peer) || "مكالمة") + (call.video ? " · فيديو" : " · صوت");
+  return (call.name || peerName(call.peer) || "مكالمة") +
+    (call.video ? " · مكالمة فيديو" : " · مكالمة صوت");
 }
 function renderCall() {
   if (!callVisibleNow()) return;
@@ -1757,11 +1764,7 @@ function buildPeer() {
     api("/api/call/ice", {mid: e.candidate.sdpMid || "", index: e.candidate.sdpMLineIndex || 0,
                           candidate: e.candidate.candidate}).catch(() => {});
   };
-  conn.ontrack = e => {
-    const remote = document.getElementById("remoteVideo");
-    remote.srcObject = e.streams && e.streams[0] ? e.streams[0] : new MediaStream([e.track]);
-    remote.play().catch(() => {});
-  };
+  conn.ontrack = e => attachRemoteTrack(e);
   conn.onconnectionstatechange = () => {
     const now = conn.connectionState;
     if (now === "connected") {
@@ -1798,10 +1801,12 @@ async function tuneSenders() {
     if (kind === "video") {
       params.degradationPreference = "maintain-resolution";
       params.encodings[0].maxBitrateBps = VIDEO_MAX_BITRATE;
+      params.encodings[0].maxBitrate = VIDEO_MAX_BITRATE;
       params.encodings[0].maxFramerate = 30;
       params.encodings[0].scaleResolutionDownBy = 1;
     } else {
       params.encodings[0].maxBitrateBps = AUDIO_MAX_BITRATE;
+      params.encodings[0].maxBitrate = AUDIO_MAX_BITRATE;
     }
     try {
       await sender.setParameters(params);
@@ -1813,6 +1818,28 @@ async function tuneSenders() {
         deg: params.degradationPreference || "-"}));
     } catch (e) { logCall("مش قادر أظبط " + kind + ": " + (e && e.message)); }
   }
+}
+
+/**
+ * The phone's media arriving. A video track switches the overlay to video the moment
+ * it lands, even if the call started as voice and the phone only now turned its
+ * camera on, and even if it arrives after the call is already connected.
+ */
+function attachRemoteTrack(e) {
+  const track = e && e.track;
+  const remote = document.getElementById("remoteVideo");
+  if (!remote || !track) return;
+  if (track.kind === "video") {
+    call.video = true;
+    const box = document.getElementById("callVideos");
+    if (box) box.classList.remove("voice");
+    remote.style.display = "block";
+    logCall("وصل فيديو من الطرف التاني");
+  }
+  remote.srcObject = e.streams && e.streams[0] ? e.streams[0] : new MediaStream([track]);
+  remote.play().catch(() => {});
+  remote.onloadedmetadata = () => { if (remote.videoWidth) renderCall(); };
+  renderCall();
 }
 
 function attachLocalMedia() {
@@ -1917,6 +1944,7 @@ function refuseCall() { api("/api/call/decline", {}).catch(() => {}); teardown(f
 async function startCall(video) {
   if (call.state !== "idle") return toast("في مكالمة شغالة بالفعل");
   if (!selected) return toast("اختار جهاز الأول");
+  logCall(video ? "بدأت مكالمة فيديو" : "بدأت مكالمة صوت (من غير كاميرا)");
   call = {state: "outgoing", peer: selected, name: peerName(selected), video: !!video,
           muted: false, camera: !!video, error: ""};
   callVisible(true); renderCall();
