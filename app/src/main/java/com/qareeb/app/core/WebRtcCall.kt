@@ -54,7 +54,8 @@ class WebRtcCall(
     val peerId: String,
     val video: Boolean,
     private val signal: (FrameType, JSONObject) -> Unit,
-    private val onState: (RtcState) -> Unit
+    private val onState: (RtcState) -> Unit,
+    private val onRemoteVideo: () -> Unit = {}
 ) {
     val eglBase: EglBase = EglBase.create()
     val eglContext: EglBase.Context
@@ -99,6 +100,10 @@ class WebRtcCall(
 
     val isVideo: Boolean
         get() = video
+
+    /** Whether this phone has a camera track in the call, so the UI knows to show a preview. */
+    val hasLocalVideo: Boolean
+        get() = videoTrack != null
 
     /** Builds the factory, the peer connection and the local tracks. Call on the main thread. */
     fun prepare(): Boolean {
@@ -264,6 +269,11 @@ class WebRtcCall(
             return@onMain
         }
         CallLog.add("remote $type m-lines=${kinds(sdp)}")
+        if (video && !kinds(sdp).contains("video")) {
+            // The answer can only mirror the offer, so a video call with an audio-only offer is
+            // an audio call however it was started.
+            CallLog.add("no video m-line in the offer: this call is audio only")
+        }
         val parsed = SessionDescription(
             if (type == "offer") SessionDescription.Type.OFFER else SessionDescription.Type.ANSWER,
             sdp
@@ -475,8 +485,10 @@ class WebRtcCall(
         override fun onTrack(transceiver: RtpTransceiver?) {
             val track = transceiver?.receiver?.track()
             if (track is VideoTrack) {
+                CallLog.add("remote video track arrived")
                 remoteVideo = track
                 remoteRenderer?.let { track.addSink(it) }
+                onRemoteVideo()
             }
         }
     }

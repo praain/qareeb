@@ -210,6 +210,7 @@ fun DevicesScreen(
                 ChooserRow(
                     icon = Icons.Rounded.Call,
                     label = stringResource(R.string.chooser_voice),
+                    hint = stringResource(R.string.chooser_voice_hint),
                     badge = null,
                     enabled = true,
                     onClick = {
@@ -221,6 +222,7 @@ fun DevicesScreen(
                 ChooserRow(
                     icon = Icons.Rounded.Videocam,
                     label = stringResource(R.string.chooser_video),
+                    hint = stringResource(R.string.chooser_video_hint),
                     badge = null,
                     enabled = true,
                     onClick = {
@@ -322,6 +324,7 @@ private fun DeviceCard(row: DeviceRow, onClick: () -> Unit) {
 private fun ChooserRow(
     icon: ImageVector,
     label: String,
+    hint: String? = null,
     badge: String?,
     enabled: Boolean,
     onClick: () -> Unit
@@ -340,16 +343,25 @@ private fun ChooserRow(
             tint = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
         )
         Spacer(modifier = Modifier.width(14.dp))
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyLarge,
-            color = if (enabled) {
-                MaterialTheme.colorScheme.onSurface
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
-            },
-            modifier = Modifier.weight(1f)
-        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = if (enabled) {
+                    MaterialTheme.colorScheme.onSurface
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                }
+            )
+            if (hint != null) {
+                Text(
+                    text = hint,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
         if (badge != null) {
             Box(
                 modifier = Modifier

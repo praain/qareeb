@@ -139,7 +139,7 @@ fun CallScreen(
                 )
             }
 
-            if (showVideo && rtc != null && call.videoEnabled) {
+            if (showVideo && rtc != null && call.videoEnabled && rtc.hasLocalVideo) {
                 // Own camera, small and mirrored, so he can see what the other side sees.
                 Box(
                     modifier = Modifier
@@ -180,7 +180,7 @@ fun CallScreen(
                             tint = Color.White,
                             onClick = onToggleMute
                         )
-                        if (call.video) {
+                        if (call.video && rtc?.hasLocalVideo == true) {
                             CallButton(
                                 icon = if (call.videoEnabled) Icons.Rounded.Videocam else Icons.Rounded.VideocamOff,
                                 label = stringResource(R.string.call_video_toggle),

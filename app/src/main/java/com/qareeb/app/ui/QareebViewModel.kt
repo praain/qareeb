@@ -320,7 +320,8 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
             peerId = peerId,
             video = video,
             signal = { type, payload -> lan.sendControl(peerId, type, payload) },
-            onState = { state -> onRtcState(peerId, state) }
+            onState = { state -> onRtcState(peerId, state) },
+            onRemoteVideo = { onRemoteVideo(peerId) }
         )
     } catch (e: Exception) {
         null
@@ -379,8 +380,17 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
         rtc?.switchCamera()
     }
 
-    private fun onRtcState(peerId: String, state: RtcState) {
+    /**
+     * The other side is sending video even though the invite did not say so. Treat the call as a
+     * video call so the picture has somewhere to land instead of being decoded into nothing.
+     */
+    private fun onRemoteVideo(peerId: String) {
         val current = _state.value.call
+        if (current.peerId != peerId || current.video) return
+        _state.value = _state.value.copy(call = current.copy(video = true))
+    }
+
+    private fun onRtcState(peerId: String, state: RtcState) {        val current = _state.value.call
         CallLog.add("state $state for $peerId")
         if (current.peerId != peerId) return
         when (state) {

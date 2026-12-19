@@ -29,8 +29,10 @@
     <string name="device_id_label">معرّف الجهاز</string>
     <string name="device_ip_label">العنوان المحلي</string>
     <string name="chooser_title">اختر الإجراء</string>
-    <string name="chooser_voice">مكالمة صوتية</string>
-    <string name="chooser_video">مكالمة فيديو</string>
+    <string name="chooser_voice">صوت</string>
+    <string name="chooser_voice_hint">مكالمة بدون كاميرا</string>
+    <string name="chooser_video">فيديو</string>
+    <string name="chooser_video_hint">مكالمة بالكاميرا</string>
     <string name="chooser_chat">محادثة</string>
     <string name="chooser_soon">المرحلة القادمة</string>
     <string name="chat_input_hint">اكتب رسالة…</string>
