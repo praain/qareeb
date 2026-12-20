@@ -259,9 +259,19 @@ class App:
             self._net_at = time.time()
         return snap
 
-    def log_event(self, text):
+    def log_event(self, text, key=None, **args):
+        """One line in the connection log.
+
+        ``text`` is the Arabic line the log has always carried; ``key`` names
+        the same line in the page's table so English mode can render it
+        without the log ever knowing which language the window is in.
+        """
+        entry = {"ts": int(time.time() * 1000), "text": text}
+        if key:
+            entry["key"] = key
+            entry["args"] = args
         with self.lock:
-            self.log.append({"ts": int(time.time() * 1000), "text": text})
+            self.log.append(entry)
             if len(self.log) > 300:
                 del self.log[:100]
 
@@ -362,13 +372,15 @@ class App:
             if kind == "text":
                 self.add(peer, {"mine": False, "kind": "text", "text": event.get("text", ""),
                                 "ts": event.get("ts") or int(time.time() * 1000)})
-                self.log_event("رسالة من %s" % event.get("name", peer))
+                self.log_event("رسالة من %s" % event.get("name", peer),
+                              "log.msg.in", name=event.get("name", peer))
             elif kind == "file-start":
                 self.add(peer, {"mine": False, "kind": "file", "pending": True,
                                 "name": event.get("name", "file"), "size": event.get("size", 0),
                                 "ts": int(time.time() * 1000)})
             elif kind == "file":
-                self.log_event("وصل ملف: %s" % event.get("name", ""))
+                self.log_event("وصل ملف: %s" % event.get("name", ""),
+                              "log.file.in", name=event.get("name", ""))
                 for item in reversed(self.chats.get(peer, [])):
                     if item.get("kind") == "file" and item.get("pending"):
                         item.update({"pending": False, "name": event.get("name", item.get("name")),
@@ -387,15 +399,19 @@ class App:
                                      "size": int(event.get("size") or item.get("size") or 0)})
                         break
                 self.log_event("انقطع نقل %s عند %s" % (
-                    event.get("name", ""), core.human(int(event.get("have") or 0))))
+                    event.get("name", ""), core.human(int(event.get("have") or 0))),
+                    "log.transfer.broken", name=event.get("name", ""),
+                    size=core.human(int(event.get("have") or 0)))
             elif kind == "connected":
                 self.add(peer, {"mine": False, "kind": "system", "text": "اتصل",
                                 "ts": int(time.time() * 1000)})
-                self.log_event("اتصال بـ %s" % event.get("name", peer))
+                self.log_event("اتصال بـ %s" % event.get("name", peer),
+                              "log.connect", name=event.get("name", peer))
             elif kind == "disconnected":
                 self.add(peer, {"mine": False, "kind": "system", "text": "انقطع الاتصال",
                                 "ts": int(time.time() * 1000)})
-                self.log_event("انقطع الاتصال بـ %s" % event.get("name", peer))
+                self.log_event("انقطع الاتصال بـ %s" % event.get("name", peer),
+                              "log.disconnect", name=event.get("name", peer))
                 with self.call_cond:
                     in_call = self.call["state"] != "idle" and self.call["peer"] == peer
                 if in_call:
@@ -418,11 +434,14 @@ class App:
                     conn = self.client.conns.get(peer)
                     if conn is not None:
                         self.client.send_control(conn, core.CALL_DECLINE, {})
-                    self.log_event("مكالمة من %s اترفضت: في مكالمة شغالة" % name)
+                    self.log_event("مكالمة من %s اترفضت: في مكالمة شغالة" % name,
+                                   "log.call.busy", name=name)
                 else:
                     self.push_signal("invite", peer=peer, name=name, video=bool(event.get("video")))
                     self.log_event("مكالمة %s جاية من %s" % (
-                        "فيديو" if event.get("video") else "صوت", name))
+                        "فيديو" if event.get("video") else "صوت", name),
+                        "log.call.in.video" if event.get("video") else "log.call.in.voice",
+                        name=name)
             elif kind == "call-accepted":
                 with self.call_cond:
                     live = self.call["state"] == "outgoing" and self.call["peer"] == peer
@@ -431,7 +450,8 @@ class App:
                         self.call_cond.notify_all()
                 if live:
                     self.push_signal("accepted", peer=peer)
-                    self.log_event("%s رد على المكالمة" % event.get("name", peer))
+                    self.log_event("%s رد على المكالمة" % event.get("name", peer),
+                                  "log.call.accepted", name=event.get("name", peer))
             elif kind == "call-sdp":
                 with self.call_cond:
                     live = self.call["state"] != "idle" and self.call["peer"] == peer
@@ -454,14 +474,16 @@ class App:
                 if live:
                     self.push_signal("declined", peer=peer)
                     self._call_reset("الجهاز رفض المكالمة")
-                    self.log_event("%s رفض المكالمة" % event.get("name", peer))
+                    self.log_event("%s رفض المكالمة" % event.get("name", peer),
+                                  "log.call.declined", name=event.get("name", peer))
             elif kind == "call-ended":
                 with self.call_cond:
                     live = self.call["state"] != "idle" and self.call["peer"] == peer
                 if live:
                     self.push_signal("ended", reason="الطرف التاني قفل")
                     self._call_reset("المكالمة خلصت")
-                    self.log_event("%s قفل المكالمة" % event.get("name", peer))
+                    self.log_event("%s قفل المكالمة" % event.get("name", peer),
+                                  "log.call.ended", name=event.get("name", peer))
 
     def add(self, peer, item):
         self.chats.setdefault(peer, []).append(item)
@@ -539,7 +561,7 @@ class App:
     def send_text(self, peer_id, text):
         conn = self.ensure_conn(peer_id)
         self.client.send_text(conn, text)
-        self.log_event("رسالة لـ %s" % conn.peer_name)
+        self.log_event("رسالة لـ %s" % conn.peer_name, "log.msg.out", name=conn.peer_name)
         with self.lock:
             self.add(peer_id, {"mine": True, "kind": "text", "text": text,
                                "ts": int(time.time() * 1000)})
@@ -559,7 +581,9 @@ class App:
         if route != "FTP":
             conn = self.ensure_conn(peer_id)
             self.client.send_file(conn, path, name)
-        self.log_event("ملف لـ %s: %s (%s)" % (peer["name"], name or os.path.basename(path), route))
+        self.log_event("ملف لـ %s: %s (%s)" % (peer["name"], name or os.path.basename(path), route),
+                       "log.file.out", name=peer["name"],
+                       file=name or os.path.basename(path), route=route)
         with self.lock:
             self.add(peer_id, {"mine": True, "kind": "file", "name": name or os.path.basename(path),
                                "size": os.path.getsize(path), "route": route,
@@ -594,7 +618,8 @@ class App:
         if conn is None:
             raise LookupError("مفيش اتصال بالجهاز ده دلوقتي")
         conn.close()
-        self.log_event("فصلت الاتصال بـ %s" % (conn.peer_name or peer_id))
+        self.log_event("فصلت الاتصال بـ %s" % (conn.peer_name or peer_id),
+                       "log.disconnected", name=conn.peer_name or peer_id)
         return {"ok": True}
 
     def reconnect(self, peer_id):
@@ -610,7 +635,9 @@ class App:
                 time.sleep(0.05)
         conn = self.client.connect(peer)
         self.log_event("عاودت الاتصال بـ %s (%s:%d)" % (conn.peer_name or peer["name"],
-                                                       conn.host, conn.port))
+                                                       conn.host, conn.port),
+                       "log.reconnected", name=conn.peer_name or peer["name"],
+                       addr="%s:%d" % (conn.host, conn.port))
         return {"ok": True, "peer": conn.peer_id, "name": conn.peer_name,
                 "host": conn.host, "port": conn.port, "rtt_ms": conn.rtt_ms}
 
@@ -668,7 +695,7 @@ class App:
             self._call_give_up(*give_up)
         elif resend:
             self.push_signal("retry-offer")
-            self.log_event("عدت إرسال العرض للموبايل")
+            self.log_event("عدت إرسال العرض للموبايل", "log.offer.resent")
 
     def _call_give_up(self, frame, message, log_text):
         """End a call that ran out of time: tell the phone, then the window."""
@@ -747,7 +774,8 @@ class App:
         if not self.client.send_control(conn, core.CALL_INVITE, {"video": bool(video)}):
             self._call_reset("مش قادر أبعت طلب المكالمة")
             raise ValueError("مش قادر أبعت طلب المكالمة")
-        self.log_event("مكالمة %s لـ %s" % ("فيديو" if video else "صوت", name))
+        self.log_event("مكالمة %s لـ %s" % ("فيديو" if video else "صوت", name),
+                       "log.call.out.video" if video else "log.call.out.voice", name=name)
         return self.call_snapshot()
 
     def accept_call(self):
@@ -760,13 +788,15 @@ class App:
         if not self.client.send_control(conn, core.CALL_ACCEPT, {}):
             self._call_reset("مش قادر أرد على المكالمة")
             raise ValueError("مش قادر أرد على المكالمة")
-        self.log_event("رديت على مكالمة %s" % self.peer_names.get(peer_id, peer_id))
+        self.log_event("رديت على مكالمة %s" % self.peer_names.get(peer_id, peer_id),
+                       "log.call.i.accepted", name=self.peer_names.get(peer_id, peer_id))
         return self.call_snapshot()
 
     def decline_call(self):
         peer_id, conn = self._call_peer_conn()
         self.client.send_control(conn, core.CALL_DECLINE, {})
-        self.log_event("رفضت مكالمة %s" % self.peer_names.get(peer_id, peer_id))
+        self.log_event("رفضت مكالمة %s" % self.peer_names.get(peer_id, peer_id),
+                       "log.call.i.declined", name=self.peer_names.get(peer_id, peer_id))
         self._call_reset("رفضت المكالمة")
         return self.call_snapshot()
 
@@ -778,7 +808,8 @@ class App:
             conn = self.client.conns.get(peer_id)
             if conn is not None and not conn.closed:
                 self.client.send_control(conn, core.CALL_END, {})
-            self.log_event("قفلت مكالمة %s" % self.peer_names.get(peer_id, peer_id))
+            self.log_event("قفلت مكالمة %s" % self.peer_names.get(peer_id, peer_id),
+                           "log.call.i.ended", name=self.peer_names.get(peer_id, peer_id))
         self._call_reset()
         return self.call_snapshot()
 
@@ -819,7 +850,7 @@ class App:
                     self.call["error"] = error or "المكالمة فشلت"
                 self.call_cond.notify_all()
         if state == "failed" and live:
-            self.log_event("المكالمة فشلت: %s" % (error or ""))
+            self.log_event("المكالمة فشلت: %s" % (error or ""), "log.call.failed", error=error or "")
             self._call_reset(error or "المكالمة فشلت")
         return self.call_snapshot()
 
@@ -843,7 +874,8 @@ class App:
                     peer["host"], name, self.recv, port=core.FTP_PORT, user=user, password=pin)))
             except core.ftplib.all_errors:
                 continue
-        self.log_event("سحبت %d ملف من %s" % (len(pulled), peer["name"]))
+        self.log_event("سحبت %d ملف من %s" % (len(pulled), peer["name"]),
+                       "log.pulled", count=len(pulled), name=peer["name"])
         return {"ok": True, "count": len(pulled), "files": pulled}
 
     def open_file(self, path):
@@ -864,7 +896,8 @@ class App:
         else:
             args = [opener, real]
         subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        self.log_event("فتحت %s" % os.path.basename(real))
+        self.log_event("فتحت %s" % os.path.basename(real), "log.opened",
+                       file=os.path.basename(real))
         return {"ok": True}
 
     # -- files off the phone ----------------------------------------------
@@ -892,10 +925,13 @@ class App:
                 for chunk in reader():
                     transfer.write(chunk)
                 transfer.finish()
-                self.log_event("نزلت %s (%s)" % (transfer.name, core.human(transfer.size)))
+                self.log_event("نزلت %s (%s)" % (transfer.name, core.human(transfer.size)),
+                               "log.downloaded", file=transfer.name,
+                               size=core.human(transfer.size))
             except Exception as exc:
                 transfer.fail(exc)
-                self.log_event("فشل سحب %s: %s" % (transfer.name, exc))
+                self.log_event("فشل سحب %s: %s" % (transfer.name, exc),
+                               "log.download.failed", file=transfer.name, error=str(exc))
 
         threading.Thread(target=run, daemon=True).start()
         return transfer
@@ -924,10 +960,10 @@ class App:
         action = str(action or "status")
         if action == "request":
             result = self.files.request_trust()
-            self.log_event("طلبت توثيق اللابتوب على الموبايل")
+            self.log_event("طلبت توثيق اللابتوب على الموبايل", "log.trust.asked")
             return {"trust": result}
         if action == "revoke":
-            self.log_event("شلت توثيق اللابتوب من الموبايل")
+            self.log_event("شلت توثيق اللابتوب من الموبايل", "log.trust.removed")
             return {"trust": self.files.revoke_trust()}
         return {"trust": self.files.trust()}
 
@@ -1001,7 +1037,7 @@ class App:
         settings = load_settings()
         settings["tokens"] = self.tokens
         save_settings(settings)
-        self.log_event("شلت توثيق اللابتوب عند %s" % peer_id)
+        self.log_event("شلت توثيق اللابتوب عند %s" % peer_id, "log.trust.removed.peer", name=peer_id)
 
     def begin_pull(self, dest, paths):
         self.pull_dest = dest
@@ -1048,7 +1084,8 @@ class App:
             record.update({"state": "paused", "received": int(have or 0),
                            "size": int(size or record.get("size") or 0),
                            "error": "انقطع النقل، جرّب تاني وهاي كمّل من مكانه"})
-        self.log_event("انقطع نقل %s عند %s" % (name, core.human(int(have or 0))))
+        self.log_event("انقطع نقل %s عند %s" % (name, core.human(int(have or 0))),
+                       "log.transfer.broken", name=name, size=core.human(int(have or 0)))
 
     def _pull_failed(self, name, error):
         record = self._pull_record(name)
@@ -1357,7 +1394,8 @@ class LivePhoneFiles:
         if not token:
             raise LookupError("الموبايل وافق من غير token")
         self.app.remember_token(peer_id, token)
-        self.app.log_event("اتوثّق اللابتوب على %s" % (conn.peer_name or peer_id))
+        self.app.log_event("اتوثّق اللابتوب على %s" % (conn.peer_name or peer_id),
+                               "log.trusted.peer", name=conn.peer_name or peer_id)
         return self.trust()
 
     def revoke_trust(self):
@@ -1433,7 +1471,7 @@ class DemoPhoneFiles:
     def _approve(self):
         self.pending = False
         self.trusted = True
-        self.app.log_event("وثّقت اللابتوب على الموبايل (تجريبي)")
+        self.app.log_event("وثّقت اللابتوب على الموبايل (تجريبي)", "log.trusted.demo")
 
     def revoke_trust(self):
         self.trusted = False
@@ -2502,6 +2540,130 @@ const I18N = {
  "admin.disconnect.hint2": {
   "ar": "الفصل بيقطع الرابط الحالي بس، الجهاز بيفضل ظاهر. إعادة الاتصال بتقفل الرابط وتبني واحد جديد.",
   "en": "Disconnecting ends the current link only and the device stays listed. Reconnecting builds a new one."
+ },
+ "log.msg.in": {
+  "ar": "رسالة من {name}",
+  "en": "Message from {name}"
+ },
+ "log.msg.out": {
+  "ar": "رسالة لـ {name}",
+  "en": "Message to {name}"
+ },
+ "log.file.in": {
+  "ar": "وصل ملف: {name}",
+  "en": "File received: {name}"
+ },
+ "log.file.out": {
+  "ar": "ملف لـ {name}: {file} ({route})",
+  "en": "File to {name}: {file} ({route})"
+ },
+ "log.transfer.broken": {
+  "ar": "انقطع نقل {name} عند {size}",
+  "en": "Transfer of {name} stopped at {size}"
+ },
+ "log.connect": {
+  "ar": "اتصال بـ {name}",
+  "en": "Connected to {name}"
+ },
+ "log.disconnect": {
+  "ar": "انقطع الاتصال بـ {name}",
+  "en": "Disconnected from {name}"
+ },
+ "log.disconnected": {
+  "ar": "فصلت الاتصال بـ {name}",
+  "en": "You disconnected {name}"
+ },
+ "log.reconnected": {
+  "ar": "عاودت الاتصال بـ {name} ({addr})",
+  "en": "Reconnected to {name} ({addr})"
+ },
+ "log.call.in.video": {
+  "ar": "مكالمة فيديو جاية من {name}",
+  "en": "Video call incoming from {name}"
+ },
+ "log.call.in.voice": {
+  "ar": "مكالمة صوت جاية من {name}",
+  "en": "Voice call incoming from {name}"
+ },
+ "log.call.out.video": {
+  "ar": "مكالمة فيديو لـ {name}",
+  "en": "Video call to {name}"
+ },
+ "log.call.out.voice": {
+  "ar": "مكالمة صوت لـ {name}",
+  "en": "Voice call to {name}"
+ },
+ "log.call.busy": {
+  "ar": "مكالمة من {name} اترفضت: في مكالمة شغالة",
+  "en": "Call from {name} declined: another call is running"
+ },
+ "log.call.accepted": {
+  "ar": "{name} رد على المكالمة",
+  "en": "{name} accepted the call"
+ },
+ "log.call.declined": {
+  "ar": "{name} رفض المكالمة",
+  "en": "{name} declined the call"
+ },
+ "log.call.ended": {
+  "ar": "{name} قفل المكالمة",
+  "en": "{name} ended the call"
+ },
+ "log.call.i.accepted": {
+  "ar": "رديت على مكالمة {name}",
+  "en": "You accepted the call from {name}"
+ },
+ "log.call.i.declined": {
+  "ar": "رفضت مكالمة {name}",
+  "en": "You declined the call from {name}"
+ },
+ "log.call.i.ended": {
+  "ar": "قفلت مكالمة {name}",
+  "en": "You ended the call with {name}"
+ },
+ "log.call.failed": {
+  "ar": "المكالمة فشلت: {error}",
+  "en": "The call failed: {error}"
+ },
+ "log.offer.resent": {
+  "ar": "عدت إرسال العرض للموبايل",
+  "en": "Sent the offer to the phone again"
+ },
+ "log.pulled": {
+  "ar": "سحبت {count} ملف من {name}",
+  "en": "Pulled {count} files from {name}"
+ },
+ "log.opened": {
+  "ar": "فتحت {file}",
+  "en": "Opened {file}"
+ },
+ "log.downloaded": {
+  "ar": "نزلت {file} ({size})",
+  "en": "Downloaded {file} ({size})"
+ },
+ "log.download.failed": {
+  "ar": "فشل سحب {file}: {error}",
+  "en": "Could not pull {file}: {error}"
+ },
+ "log.trust.asked": {
+  "ar": "طلبت توثيق اللابتوب على الموبايل",
+  "en": "Asked the phone to trust this laptop"
+ },
+ "log.trust.removed": {
+  "ar": "شلت توثيق اللابتوب من الموبايل",
+  "en": "Removed this laptop's trust on the phone"
+ },
+ "log.trust.removed.peer": {
+  "ar": "شلت توثيق اللابتوب عند {name}",
+  "en": "Removed this laptop's trust at {name}"
+ },
+ "log.trusted.peer": {
+  "ar": "اتوثّق اللابتوب على {name}",
+  "en": "The phone trusted this laptop ({name})"
+ },
+ "log.trusted.demo": {
+  "ar": "وثّقت اللابتوب على الموبايل (تجريبي)",
+  "en": "Trusted this laptop on the phone (demo mode)"
  }
 };
 let lang = "ar";
@@ -2658,7 +2820,7 @@ function renderAdmin() {
   document.getElementById("reconnect").disabled = !(peer && peer.host);
   const log = (state.log || []).slice().reverse();
   document.getElementById("log").innerHTML = log.length
-    ? log.map(item => `<div><span class="t">${clock(item.ts)}</span><span>${esc(item.text)}</span></div>`).join("")
+    ? log.map(item => `<div><span class="t">${clock(item.ts)}</span><span>${esc(item.key ? t(item.key, item.args || {}) : item.text)}</span></div>`).join("")
     : `<div class="empty">${esc(t("log.empty"))}</div>`;
   document.getElementById("pullHint").textContent = peer ? peer.name : "";
 }

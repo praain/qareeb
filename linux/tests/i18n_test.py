@@ -65,6 +65,14 @@ def main():
               if any(word in entry["ar"] for word in ("لا توجد", "لا يوجد", "اختر ", "جارٍ", "يجب "))]
     check("no standard-Arabic wording left in the table", not formal, formal[:5])
 
+    log_keys = {key: entry for key, entry in table.items() if key.startswith("log.")}
+    untranslated = [key for key, entry in log_keys.items()
+                    if not entry.get("en") or entry["en"] == entry.get("ar")]
+    check("every connection-log line has an English wording",
+          len(log_keys) >= 30 and not untranslated, untranslated[:5])
+    check("the connection log renders through the table, not the Arabic text",
+          'item.key ? t(item.key, item.args || {}) : item.text' in source)
+
     failed = [name for name, ok in checks if not ok]
     print("\n%d checks, %d failed" % (len(checks), len(failed)))
     return 1 if failed else 0
