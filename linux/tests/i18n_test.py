@@ -44,17 +44,26 @@ def main():
     check("the page actually asks for strings", len(used) > 40, len(used))
 
     check("the direction follows the language",
-          'document.documentElement.dir = lang === "ar" ? "rtl" : "ltr"' in source)
+          'const dir = lang === "ar" ? "rtl" : "ltr"' in source
+          and "document.documentElement.dir = dir" in source)
     style = source.split("<style>")[1].split("</style>")[0]
-    check("the layout inherits the direction instead of hard-coding a side",
-          "direction: inherit" in style and "direction: rtl" not in style)
+    check("the device panel keeps the right side in both languages",
+          "order: 2" in style and "main { flex: 1; display: flex; min-height: 0; direction: ltr; }" in style
+          and 'document.querySelectorAll("aside, section, .call-box").forEach(el => { el.dir = dir; })' in source)
+    check("no stylesheet rule hard-codes a text direction on the columns",
+          "direction: rtl" not in style)
     check("the language is remembered in the settings",
           '"lang": self.lang' in source and 'settings["lang"] = self.lang' in source)
 
-    dialect = [entry["ar"] for entry in table.values()
-               if any(word in entry["ar"] for word in ("مفيش", "اللي ", "عشان", "دلوقتي", " بقى ",
-                                                        "حاجة", "كده", "بتاع", "هينزل", "عايز"))]
-    check("the Arabic strings are standard Arabic, not dialect", not dialect, dialect[:5])
+    # The user settled the question on 2026-12-20: the Arabic UI is Egyptian
+    # dialect, not standard Arabic. These are the strings he named himself.
+    named = {"wifi.nodistance": "مفيش", "pick.device": "اختار", "call.ringing": "بجرس"}
+    wrong = [(key, table[key]["ar"]) for key, word in named.items()
+             if key not in table or word not in table[key]["ar"]]
+    check("the Arabic UI is Egyptian dialect, in the user's own words", not wrong, wrong)
+    formal = [(key, entry["ar"]) for key, entry in table.items()
+              if any(word in entry["ar"] for word in ("لا توجد", "لا يوجد", "اختر ", "جارٍ", "يجب "))]
+    check("no standard-Arabic wording left in the table", not formal, formal[:5])
 
     failed = [name for name, ok in checks if not ok]
     print("\n%d checks, %d failed" % (len(checks), len(failed)))

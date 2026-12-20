@@ -1551,14 +1551,14 @@ PAGE = r"""<!doctype html>
   header .me { opacity: .9; font-size: 13px; }
   header .spacer { flex: 1; }
   header .pill { background: rgba(255,255,255,.18); border-radius: 999px; padding: 4px 10px; font-size: 12px; }
-  /* The whole layout mirrors with the language: dir on <html> drives the flow, and
-     nothing here hard-codes a side. Arabic puts the device list on the right,
-     English puts it on the left, and the divider follows with a logical border. */
-  main { flex: 1; display: flex; min-height: 0; direction: inherit; }
+  /* The device list keeps the right side in both languages: the row is laid out
+     physically (ltr) and the list is ordered last, so only the text inside flips
+     with the language. The divider is the list's own left edge, always. */
+  main { flex: 1; display: flex; min-height: 0; direction: ltr; }
   /* The device list sits on the right, next to the tabs, with the divider on its
      left edge. main stays ltr so the two children keep this order on any locale. */
-  aside { width: 300px; background: var(--surface); border-inline-end: 1px solid var(--outline);
-    display: flex; flex-direction: column; min-height: 0; direction: inherit; }
+  aside { width: 300px; background: var(--surface); border-left: 1px solid var(--outline);
+    order: 2; display: flex; flex-direction: column; min-height: 0; }
   .aside-head { display: flex; align-items: center; gap: 8px; padding: 12px 14px; border-bottom: 1px solid var(--outline); }
   .aside-head h2 { font-size: 15px; margin: 0; flex: 1; }
   .devices { overflow-y: auto; flex: 1; }
@@ -1571,7 +1571,7 @@ PAGE = r"""<!doctype html>
   .device .meta { min-width: 0; flex: 1; }
   .device .n { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .device .a { font-size: 12px; color: var(--muted); }
-  section { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; direction: inherit; }
+  section { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
   .tabs { display: flex; gap: 4px; padding: 10px 16px 0; background: var(--surface); border-bottom: 1px solid var(--outline); }
   .tab { padding: 8px 14px; border-radius: 10px 10px 0 0; cursor: pointer; color: var(--muted); font-size: 14px; }
   .tab.active { background: var(--bg); color: var(--primary); font-weight: 700; }
@@ -1712,13 +1712,13 @@ PAGE = r"""<!doctype html>
       </div>
       <div class="card">
         <div class="row">
-          <button id="filesUp" title="مجلد فوق">⬆</button>
+          <button id="filesUp" data-i18n-title="files.up">⬆</button>
           <code class="grow" id="filesPath" style="overflow:hidden;text-overflow:ellipsis">/</code>
           <button id="filesRefresh">تحديث</button>
         </div>
         <div class="filelist" id="phoneFiles"><div class="empty">افتح اللوحة عشان تشوف ملفات الموبايل</div></div>
         <div class="row">
-          <label class="switch"><input type="checkbox" id="filesAll"> <span>تحديد الكل</span></label>
+          <label class="switch"><input type="checkbox" id="filesAll"> <span data-i18n="files.pickall"></span></label>
           <span class="hint grow" id="filesPicked"></span>
         </div>
       </div>
@@ -1729,20 +1729,20 @@ PAGE = r"""<!doctype html>
           <div class="row"><button id="dirUp">⬆</button><code class="grow" id="dirPath" style="overflow:hidden;text-overflow:ellipsis"></code><button id="dirUse">استخدم ده</button></div>
           <div class="filelist" id="dirList"></div>
         </div>
-        <div class="row"><button class="primary" id="filesPull">اسحب المحدد</button>
+        <div class="row"><button class="primary" id="filesPull" data-i18n="files.pullselected"></button>
           <button id="filesOpenFolder">افتح المجلد</button>
           <span class="hint" id="filesHint"></span></div>
       </div>
       <div class="card">
         <h3>اللي نزل</h3>
-        <div class="log" id="transfers"><div class="empty">لسه مفيش ملفات نزلت</div></div>
+        <div class="log" id="transfers"><div class="empty" data-i18n="files.nothing"></div></div>
       </div>
       <div class="card">
         <h3>أو عن طريق FTP</h3>
         <div class="row"><code id="myFtp">-</code><button id="copyFtp">نسخ</button></div>
         <div class="hint">افتح العنوان ده من مدير الملفات على الموبايل أو أي جهاز على نفس الشبكة. الملفات بتتحفظ في <span id="myFolder"></span>.</div>
-        <div class="row"><button id="ftpPut">ارفع ملف للموبايل</button><input type="file" id="ftpInput" style="display:none">
-          <span class="hint" id="ftpPeerHint">اختار جهاز الأول</span></div>
+        <div class="row"><button id="ftpPut" data-i18n="files.upload"></button><input type="file" id="ftpInput" style="display:none">
+          <span class="hint" id="ftpPeerHint" data-i18n="pick.first"></span></div>
         <div class="hint">بيروح على مجلد الاستقبال في التطبيق عن طريق FTP على البورت 2221.</div>
       </div>
     </div>
@@ -1752,14 +1752,14 @@ PAGE = r"""<!doctype html>
         <table class="kv" id="deviceInfo"><tr><td data-i18n="admin.pick"></td><td></td></tr></table>
         <div class="row"><button class="danger" id="disconnect" data-i18n="admin.disconnect"></button>
           <button id="reconnect" data-i18n="admin.reconnect"></button>
-          <span class="hint">الفصل بيقطع الرابط الحالي بس، الجهاز بيفضل ظاهر. إعادة الاتصال بتقفل الرابط وتبني واحد جديد.</span></div>
+          <span class="hint" data-i18n="admin.disconnect.hint2"></span></div>
       </div>
       <div class="card">
-        <h3>ملفات الموبايل - سحب مباشر من غير سؤال على الموبايل</h3>
-        <div class="row"><button id="ftpRefresh">تحديث القائمة</button><button id="pullAll">اسحب الكل</button>
+        <h3 data-i18n="admin.files.title"></h3>
+        <div class="row"><button id="ftpRefresh" data-i18n="admin.files.refresh"></button><button id="pullAll" data-i18n="admin.files.pullall"></button>
           <span class="hint" id="pullHint"></span></div>
-        <div class="filelist" id="ftpFiles"><div class="empty">اختار جهاز الأول</div></div>
-        <div class="hint">بيمشي على FTP بالـPIN اللي في الإعدادات، فمفيش أي موافقة مطلوبة من ناحية الموبايل.</div>
+        <div class="filelist" id="ftpFiles"><div class="empty" data-i18n="pick.first"></div></div>
+        <div class="hint" data-i18n="admin.files.hint"></div>
       </div>
       <div class="card">
         <h3 data-i18n="admin.log"></h3>
@@ -1796,6 +1796,14 @@ PAGE = r"""<!doctype html>
       </div>
     </div>
     <div class="panel" id="panel-settings">
+      <div class="card">
+        <h3 data-i18n="settings.lang"></h3>
+        <div class="row" id="langRow" style="gap:6px;flex-wrap:wrap">
+          <button data-lang="ar" data-i18n="lang.arabic"></button>
+          <button data-lang="en" data-i18n="lang.english"></button>
+        </div>
+        <div class="hint" data-i18n="lang.hint"></div>
+      </div>
       <div class="card">
         <h3 data-i18n="theme.title"></h3>
         <div class="row" id="modeRow" style="gap:6px;flex-wrap:wrap">
@@ -1900,7 +1908,7 @@ const I18N = {
   "en": "Settings"
  },
  "pick.device": {
-  "ar": "اختر جهازًا من القائمة",
+  "ar": "اختار جهاز من القائمة",
   "en": "Pick a device from the list"
  },
  "call.voice": {
@@ -1944,15 +1952,15 @@ const I18N = {
   "en": "Send"
  },
  "files.title": {
-  "ar": "ملفات الهاتف",
+  "ar": "ملفات الموبايل",
   "en": "Phone files"
  },
  "trust.button": {
-  "ar": "توثيق الحاسوب",
+  "ar": "وثّق اللابتوب",
   "en": "Trust this computer"
  },
  "files.trust.hint": {
-  "ar": "التوثيق مرة واحدة على الهاتف. بعدها يستطيع هذا الحاسوب عرض مجلدات الهاتف وسحبها دون الموافقة على كل ملف.",
+  "ar": "التوثيق مرة واحدة على الموبايل. بعدها اللابتوب ده يقدر يشوف مجلدات الموبايل ويسحب منها من غير ما توافق على كل ملف.",
   "en": "Trusted once on the phone. After that this computer can list the phone\"s folders and pull files without approving each one."
  },
  "admin.title": {
@@ -1960,7 +1968,7 @@ const I18N = {
   "en": "Device details"
  },
  "admin.pick": {
-  "ar": "اختر جهازًا",
+  "ar": "اختار جهاز",
   "en": "Pick a device"
  },
  "admin.disconnect": {
@@ -1980,11 +1988,11 @@ const I18N = {
   "en": "Connection and transfer log"
  },
  "net.title": {
-  "ar": "الشبكة الآن",
+  "ar": "الشبكة دلوقتي",
   "en": "Network now"
  },
  "net.refresh": {
-  "ar": "قراءة أخرى",
+  "ar": "اقرأ تاني",
   "en": "Read again"
  },
  "wifi.title": {
@@ -2000,7 +2008,7 @@ const I18N = {
   "en": "Tools and privileges"
  },
  "net.tools.hint": {
-  "ar": "القراءة بأدوات النظام المتاحة، ودون root قدر الإمكان. ما لا يتاح يظهر غير متاح، لا برقم مزيف.",
+  "ar": "القراءة بأدوات النظام الموجودة، وبدون root قد الإمكان. اللي مش متاح بيظهر مش متاح، مش برقم مزيف.",
   "en": "Read with the system tools that are available, without root where possible. What cannot be read shows as unavailable, never as a made-up number."
  },
  "net.ifaces": {
@@ -2028,7 +2036,7 @@ const I18N = {
   "en": "Space"
  },
  "theme.hint": {
-  "ar": "أوضاع التطبيق نفسها: فاتح، وداكن بأسود حقيقي، وفضائي بالنجوم.",
+  "ar": "نفس أوضاع التطبيق: فاتح، وداكن بأسود حقيقي، وفضائي بالنجوم.",
   "en": "The app\"s own modes: light, dark with true black, and space with the stars."
  },
  "accent.title": {
@@ -2036,7 +2044,7 @@ const I18N = {
   "en": "Accent colour"
  },
  "accent.hint": {
-  "ar": "ألوان التطبيق الخمسة نفسها.",
+  "ar": "نفس الخمس ألوان اللي في التطبيق.",
   "en": "The app\"s five colours."
  },
  "name.title": {
@@ -2044,7 +2052,7 @@ const I18N = {
   "en": "My name on the network"
  },
  "name.hint": {
-  "ar": "الاسم الذي يظهر في تطبيق الهاتف.",
+  "ar": "ده الاسم اللي بيظهر في تطبيق الموبايل.",
   "en": "The name the phone app shows."
  },
  "notify.title": {
@@ -2052,11 +2060,11 @@ const I18N = {
   "en": "Desktop notifications"
  },
  "notify.label": {
-  "ar": "إشعار عند اتصال الهاتف أو إرساله ملفًا والنافذة ليست في المقدمة",
+  "ar": "إشعار لما الموبايل يتصل أو يبعت ملف والنافذة مش في المقدمة",
   "en": "Notify when the phone calls or sends a file while the window is not in front"
  },
  "notify.hint": {
-  "ar": "لا إشعار أثناء العمل في النافذة؛ يظهر فقط حين تكون في نافذة أخرى أو مغلقة.",
+  "ar": "مفيش إشعار وانت شغال في النافذة؛ الإشعار بيطلع بس لما تكون في حاجة تانية أو النافذة مقفولة.",
   "en": "No notification while you work in the window; only when it is behind something else or closed."
  },
  "ftp.title": {
@@ -2120,23 +2128,23 @@ const I18N = {
   "en": "Average {avg} · best {best} · worst {worst} ({n} readings)"
  },
  "wifi.nostats": {
-  "ar": "لا توجد قراءات بعد",
+  "ar": "مفيش قراءات لسه",
   "en": "No readings yet"
  },
  "wifi.distance": {
-  "ar": "المسافة إلى الراوتر: تقدير {m} م (بين {low} و{high} م)",
+  "ar": "المسافة للراوتر: تقدير {m} م (بين {low} و{high} م)",
   "en": "Distance to the router: about {m} m (between {low} and {high} m)"
  },
  "wifi.nodistance": {
-  "ar": "المسافة: غير متاحة، لا توجد قراءة إشارة",
+  "ar": "المسافة: مش متاحة (مفيش قراءة إشارة)",
   "en": "Distance: unavailable, no signal reading"
  },
  "wifi.ftm.yes": {
-  "ar": "البطاقة تدعم FTM: {role}",
+  "ar": "الكارت بيدعم FTM: {role}",
   "en": "Card supports FTM: {role}"
  },
  "wifi.ftm.no": {
-  "ar": "FTM غير متاح: {why}",
+  "ar": "FTM مش متاح: {why}",
   "en": "FTM unavailable: {why}"
  },
  "wifi.lastread": {
@@ -2144,55 +2152,55 @@ const I18N = {
   "en": "Last read: {time}"
  },
  "devices.empty": {
-  "ar": "لا توجد أجهزة ظاهرة. افتح التطبيق على الهاتف وابقَ على شاشة الأجهزة، ثم اضغط تحديث.",
+  "ar": "مفيش أجهزة ظاهرة. افتح التطبيق على الموبايل واقعد على شاشة الأجهزة، وبعدين اضغط تحديث.",
   "en": "No devices visible. Open the app on the phone, stay on the devices screen, then press Refresh."
  },
  "devices.searching": {
-  "ar": "جارٍ البحث عن الأجهزة",
+  "ar": "بدور على الأجهزة...",
   "en": "Searching for devices"
  },
  "call.incoming": {
-  "ar": "مكالمة واردة",
+  "ar": "مكالمة جاية",
   "en": "Incoming call"
  },
  "call.ringing": {
-  "ar": "جارٍ رنين الهاتف",
+  "ar": "بجرس على الموبايل...",
   "en": "Ringing the phone"
  },
  "call.connecting": {
-  "ar": "جارٍ تجهيز الصوت والصورة",
+  "ar": "بجهّز الصوت والصورة...",
   "en": "Setting up audio and video"
  },
  "call.active": {
-  "ar": "المكالمة جارية",
+  "ar": "المكالمة شغالة",
   "en": "Call in progress"
  },
  "call.accept": {
-  "ar": "رد",
+  "ar": "أرد",
   "en": "Answer"
  },
  "call.decline": {
-  "ar": "رفض",
+  "ar": "أرفض",
   "en": "Decline"
  },
  "call.ok": {
-  "ar": "تم",
+  "ar": "تمام",
   "en": "Done"
  },
  "call.mute": {
-  "ar": "كتم الميكروفون",
+  "ar": "كتم المايك",
   "en": "Mute"
  },
  "call.muted": {
-  "ar": "الميكروفون مكتوم",
+  "ar": "المايك مقفول",
   "en": "Mic muted"
  },
  "call.cam.on": {
-  "ar": "الكاميرا تعمل",
+  "ar": "الكاميرا شغالة",
   "en": "Camera on"
  },
  "call.cam.off": {
-  "ar": "الكاميرا متوقفة",
+  "ar": "الكاميرا مقفولة",
   "en": "Camera off"
  },
  "call.end": {
@@ -2200,12 +2208,300 @@ const I18N = {
   "en": "End"
  },
  "call.voice.title2": {
-  "ar": "مكالمة صوتية",
+  "ar": "مكالمة صوت",
   "en": "Voice call"
  },
  "call.video.title2": {
   "ar": "مكالمة فيديو",
   "en": "Video call"
+ },
+ "lang.arabic": {
+  "ar": "العربية",
+  "en": "Arabic"
+ },
+ "lang.english": {
+  "ar": "English",
+  "en": "English"
+ },
+ "lang.hint": {
+  "ar": "تغيير لغة الواجهة. لوحة الأجهزة تبقى على اليمين في الحالتين.",
+  "en": "Changes the interface language. The device list stays on the right in both."
+ },
+ "admin.name": {
+  "ar": "الاسم",
+  "en": "Name"
+ },
+ "admin.id": {
+  "ar": "المعرّف",
+  "en": "Identifier"
+ },
+ "admin.ip": {
+  "ar": "عنوان IP",
+  "en": "IP address"
+ },
+ "admin.port": {
+  "ar": "بورت قريب",
+  "en": "Qareeb port"
+ },
+ "admin.ftp.port": {
+  "ar": "بورت FTP",
+  "en": "FTP port"
+ },
+ "admin.protocol": {
+  "ar": "البروتوكول",
+  "en": "Protocol"
+ },
+ "admin.state": {
+  "ar": "حالة الاتصال",
+  "en": "Connection state"
+ },
+ "admin.seen": {
+  "ar": "آخر ظهور",
+  "en": "Last seen"
+ },
+ "admin.linked": {
+  "ar": "الرابط مفتوح من",
+  "en": "Link open since"
+ },
+ "admin.rtt": {
+  "ar": "زمن الـHELLO",
+  "en": "HELLO round trip"
+ },
+ "admin.source": {
+  "ar": "مصدر الاكتشاف",
+  "en": "Discovery source"
+ },
+ "admin.first": {
+  "ar": "أول ما شفته",
+  "en": "First seen"
+ },
+ "admin.from.beacon": {
+  "ar": "بث UDP",
+  "en": "UDP broadcast"
+ },
+ "admin.from.link": {
+  "ar": "رابط TCP",
+  "en": "TCP link"
+ },
+ "admin.ftp.advertised": {
+  "ar": "من البث",
+  "en": "advertised"
+ },
+ "admin.ftp.default": {
+  "ar": "افتراضي",
+  "en": "default"
+ },
+ "admin.connected": {
+  "ar": "متصل",
+  "en": "Connected"
+ },
+ "admin.online": {
+  "ar": "على الشبكة، مفيش رابط مفتوح",
+  "en": "On the network, no open link"
+ },
+ "admin.offline": {
+  "ar": "غير متصل",
+  "en": "Offline"
+ },
+ "admin.lastactivity": {
+  "ar": "آخر نشاط",
+  "en": "last activity"
+ },
+ "chat.empty": {
+  "ar": "مفيش رسايل لسه. اكتب تحت وابعت، أو اسحب ملف على الشات.",
+  "en": "No messages yet. Write below and send, or drop a file on the chat."
+ },
+ "file.pending": {
+  "ar": "بيوصل...",
+  "en": "Receiving"
+ },
+ "file.open": {
+  "ar": "افتح",
+  "en": "Open"
+ },
+ "file.opened": {
+  "ar": "اتفتح",
+  "en": "Opened"
+ },
+ "file.open.failed": {
+  "ar": "مش قادر أفتحه",
+  "en": "Could not open it"
+ },
+ "log.empty": {
+  "ar": "مفيش أحداث لسه",
+  "en": "No events yet"
+ },
+ "pick.first": {
+  "ar": "اختار جهاز الأول",
+  "en": "Pick a device first"
+ },
+ "ftp.off": {
+  "ar": "FTP مقفول",
+  "en": "FTP off"
+ },
+ "trust.demo": {
+  "ar": "وضع تجريبي",
+  "en": "demo mode"
+ },
+ "trust.trusted": {
+  "ar": "الموبايل واثق في اللابتوب",
+  "en": "The phone trusts this computer"
+ },
+ "trust.revoke": {
+  "ar": "شيل التوثيق",
+  "en": "Remove trust"
+ },
+ "trust.waiting": {
+  "ar": "مستني موافقتك على الموبايل",
+  "en": "Waiting for your approval on the phone"
+ },
+ "trust.newphone": {
+  "ar": "محتاج نسخة الموبايل الجديدة",
+  "en": "Needs the newer phone build"
+ },
+ "files.pickall": {
+  "ar": "تحديد الكل",
+  "en": "Select all"
+ },
+ "files.dest": {
+  "ar": "هينزل فين",
+  "en": "Downloads to"
+ },
+ "files.destpath": {
+  "ar": "مسار المجلد على اللاب",
+  "en": "Folder path on this computer"
+ },
+ "files.pickfolder": {
+  "ar": "اختار مجلد",
+  "en": "Choose a folder"
+ },
+ "files.usedest": {
+  "ar": "استخدم ده",
+  "en": "Use this"
+ },
+ "files.pullselected": {
+  "ar": "اسحب المحدد",
+  "en": "Pull selected"
+ },
+ "files.openfolder": {
+  "ar": "افتح المجلد",
+  "en": "Open folder"
+ },
+ "files.downloaded": {
+  "ar": "اللي نزل",
+  "en": "Downloaded"
+ },
+ "files.nothing": {
+  "ar": "لسه مفيش ملفات نزلت",
+  "en": "Nothing downloaded yet"
+ },
+ "files.up": {
+  "ar": "مجلد فوق",
+  "en": "Up one folder"
+ },
+ "files.upload": {
+  "ar": "ارفع ملف للموبايل",
+  "en": "Upload a file to the phone"
+ },
+ "call.busy": {
+  "ar": "في مكالمة شغالة بالفعل",
+  "en": "There is already a call in progress"
+ },
+ "call.nodevice": {
+  "ar": "المتصفح مش بيدعم المايك والكاميرا",
+  "en": "The browser does not support the microphone and camera"
+ },
+ "call.media.failed": {
+  "ar": "الوسائط مش قادرة تعدي",
+  "en": "The media cannot get through"
+ },
+ "call.media.lost": {
+  "ar": "الإشارة بتقطع...",
+  "en": "The signal is breaking up"
+ },
+ "call.link.dropped": {
+  "ar": "الرابط اتقطع",
+  "en": "The link dropped"
+ },
+ "call.peer.declined": {
+  "ar": "الجهاز رفض المكالمة",
+  "en": "The device declined the call"
+ },
+ "call.finished": {
+  "ar": "المكالمة خلصت",
+  "en": "The call ended"
+ },
+ "call.stopped": {
+  "ar": "المكالمة وقفت",
+  "en": "The call stopped"
+ },
+ "call.stopped.reason": {
+  "ar": "المكالمة وقفت",
+  "en": "The call stopped"
+ },
+ "call.video.arrived": {
+  "ar": "وصل فيديو من الطرف التاني",
+  "en": "Video arrived from the other side"
+ },
+ "call.mic.changed": {
+  "ar": "المايك اتغير",
+  "en": "Microphone changed"
+ },
+ "call.cam.changed": {
+  "ar": "الكاميرا اتغيرت",
+  "en": "Camera changed"
+ },
+ "call.cam": {
+  "ar": "كاميرا",
+  "en": "Camera"
+ },
+ "call.mic": {
+  "ar": "مايك",
+  "en": "Microphone"
+ },
+ "call.started.voice": {
+  "ar": "بدأت مكالمة صوت (من غير كاميرا)",
+  "en": "Started a voice call without the camera"
+ },
+ "call.started.video": {
+  "ar": "بدأت مكالمة فيديو",
+  "en": "Started a video call"
+ },
+ "theme.save.failed": {
+  "ar": "مش قادر أحفظ المظهر",
+  "en": "Could not save the appearance"
+ },
+ "media.none": {
+  "ar": "مفيش وسائط",
+  "en": "No media"
+ },
+ "media.audio": {
+  "ar": "صوت",
+  "en": "audio"
+ },
+ "media.video": {
+  "ar": "فيديو",
+  "en": "video"
+ },
+ "admin.files.title": {
+  "ar": "ملفات الموبايل - سحب مباشر من غير سؤال على الموبايل",
+  "en": "Phone files, pulled directly without asking the phone"
+ },
+ "admin.files.refresh": {
+  "ar": "تحديث القائمة",
+  "en": "Refresh list"
+ },
+ "admin.files.pullall": {
+  "ar": "سحب الكل",
+  "en": "Pull all"
+ },
+ "admin.files.hint": {
+  "ar": "بيمشي على FTP بالـPIN اللي في الإعدادات، فمفيش أي موافقة مطلوبة من ناحية الموبايل.",
+  "en": "Works over FTP with the PIN from the settings, so no approval is needed on the phone."
+ },
+ "admin.disconnect.hint2": {
+  "ar": "الفصل بيقطع الرابط الحالي بس، الجهاز بيفضل ظاهر. إعادة الاتصال بتقفل الرابط وتبني واحد جديد.",
+  "en": "Disconnecting ends the current link only and the device stays listed. Reconnecting builds a new one."
  }
 };
 let lang = "ar";
@@ -2216,13 +2512,19 @@ function t(key, vars) {
   return text;
 }
 function applyLang() {
+  const dir = lang === "ar" ? "rtl" : "ltr";
   document.documentElement.lang = lang;
-  document.documentElement.dir = lang === "ar" ? "rtl" : "ltr";
+  document.documentElement.dir = dir;
+  // The device list stays on the right; only what is inside it turns with the text.
+  document.querySelectorAll("aside, section, .call-box").forEach(el => { el.dir = dir; });
   document.querySelectorAll("[data-i18n]").forEach(el => { el.textContent = t(el.dataset.i18n); });
   document.querySelectorAll("[data-i18n-title]").forEach(el => { el.title = t(el.dataset.i18nTitle); });
   document.querySelectorAll("[data-i18n-placeholder]").forEach(el => { el.placeholder = t(el.dataset.i18nPlaceholder); });
   const button = document.getElementById("langBtn");
   if (button) button.textContent = lang === "ar" ? "English" : "العربية";
+  document.querySelectorAll("#langRow button").forEach(item => {
+    item.classList.toggle("primary", item.dataset.lang === lang);
+  });
   if (typeof render === "function" && state) render();
 }
 function setLang(next, save) {
@@ -2294,11 +2596,11 @@ function renderChat() {
   if (hint) hint.textContent = peer ? (peer.name + (peer.connected ? " · متصل" : "")) : "اختار جهاز من القائمة على اليمين";
   if (!selected || !peer) { box.innerHTML = '<div class="empty">اختار جهاز من القائمة على اليمين</div>'; return; }
   const items = (state.chats || {})[selected] || [];
-  if (!items.length) { box.innerHTML = '<div class="empty">مفيش رسايل لسه. اكتب تحت وابعت، أو اسحب ملف على الشات.</div>'; return; }
+  if (!items.length) { box.innerHTML = `<div class="empty">${esc(t("chat.empty"))}</div>`; return; }
   box.innerHTML = items.map(m => {
     if (m.kind === "system") return `<div class="bubble system">${esc(m.text)} · ${clock(m.ts)}</div>`;
     if (m.kind === "file") {
-      const extra = m.pending ? "بيوصل..." : (m.route ? "· " + esc(m.route) : "");
+      const extra = m.pending ? t("file.pending") : (m.route ? "· " + esc(m.route) : "");
       const open = (!m.mine && m.path) ? ` <button class="open" data-path="${esc(m.path)}">افتح</button>` : "";
       return `<div class="bubble ${m.mine ? "mine" : ""}">
         <div class="fname">ملف: ${esc(m.name)}</div>
@@ -2331,40 +2633,41 @@ function dateTimeText(ms) {
 function renderAdmin() {
   const peer = (state.peers || []).find(p => p.id === selected);
   const info = document.getElementById("deviceInfo");
-  if (!peer) { info.innerHTML = "<tr><td>اختار جهاز</td><td></td></tr>"; }
+  if (!peer) { info.innerHTML = `<tr><td>${esc(t("admin.pick"))}</td><td></td></tr>`; }
   else {
-    const ftp = peer.ftp_known ? (peer.ftp_port + " (من البث)") : (peer.ftp_port + " (افتراضي)");
+    const ftp = peer.ftp_known ? (peer.ftp_port + " (" + t("admin.ftp.advertised") + ")")
+      : (peer.ftp_port + " (" + t("admin.ftp.default") + ")");
     const live = peer.connected
-      ? "متصل · " + agoText(peer.last_activity) + " آخر نشاط"
-      : (peer.online ? "على الشبكة، مفيش رابط مفتوح" : "غير متصل");
+      ? t("admin.connected") + " · " + agoText(peer.last_activity) + " " + t("admin.lastactivity")
+      : (peer.online ? t("admin.online") : t("admin.offline"));
     info.innerHTML = `
-      <tr><td>الاسم</td><td>${esc(peer.name)}</td></tr>
-      <tr><td>المعرّف</td><td>${esc(peer.id)}</td></tr>
-      <tr><td>عنوان IP</td><td>${esc(peer.host || peer.ip || "-")}</td></tr>
-      <tr><td>بورت قريب</td><td>${peer.port || "-"}</td></tr>
-      <tr><td>بورت FTP</td><td>${esc(ftp)}</td></tr>
-      <tr><td>البروتوكول</td><td>${esc(peer.protocol || "QRB1 v1")}</td></tr>
-      <tr><td>حالة الاتصال</td><td><span class="badge ${peer.connected ? "on" : ""}">${esc(live)}</span></td></tr>
-      <tr><td>آخر ظهور</td><td>${esc(agoText(peer.seen))} · ${timeText(peer.seen_at)}</td></tr>
-      <tr><td>الرابط مفتوح من</td><td>${peer.connected_at ? dateTimeText(peer.connected_at) : "-"}</td></tr>
-      <tr><td>زمن الـHELLO</td><td>${peer.rtt_ms ? peer.rtt_ms + " ms" : "-"}</td></tr>
-      <tr><td>مصدر الاكتشاف</td><td>${esc(peer.source === "mdns" ? "mDNS" : peer.source === "beacon" ? "بث UDP" : peer.source === "connection" ? "رابط TCP" : "-")}</td></tr>
-      <tr><td>أول ما شفته</td><td>${dateTimeText(peer.first_seen)}</td></tr>`;
+      <tr><td>${t("admin.name")}</td><td>${esc(peer.name)}</td></tr>
+      <tr><td>${t("admin.id")}</td><td>${esc(peer.id)}</td></tr>
+      <tr><td>${t("admin.ip")}</td><td>${esc(peer.host || peer.ip || "-")}</td></tr>
+      <tr><td>${t("admin.port")}</td><td>${peer.port || "-"}</td></tr>
+      <tr><td>${t("admin.ftp.port")}</td><td>${esc(ftp)}</td></tr>
+      <tr><td>${t("admin.protocol")}</td><td>${esc(peer.protocol || "QRB1 v1")}</td></tr>
+      <tr><td>${t("admin.state")}</td><td><span class="badge ${peer.connected ? "on" : ""}">${esc(live)}</span></td></tr>
+      <tr><td>${t("admin.seen")}</td><td>${esc(agoText(peer.seen))} · ${timeText(peer.seen_at)}</td></tr>
+      <tr><td>${t("admin.linked")}</td><td>${peer.connected_at ? dateTimeText(peer.connected_at) : "-"}</td></tr>
+      <tr><td>${t("admin.rtt")}</td><td>${peer.rtt_ms ? peer.rtt_ms + " ms" : "-"}</td></tr>
+      <tr><td>${t("admin.source")}</td><td>${esc(peer.source === "mdns" ? "mDNS" : peer.source === "beacon" ? t("admin.from.beacon") : peer.source === "connection" ? t("admin.from.link") : "-")}</td></tr>
+      <tr><td>${t("admin.first")}</td><td>${dateTimeText(peer.first_seen)}</td></tr>`;
   }
   document.getElementById("disconnect").disabled = !(peer && peer.connected);
   document.getElementById("reconnect").disabled = !(peer && peer.host);
   const log = (state.log || []).slice().reverse();
   document.getElementById("log").innerHTML = log.length
     ? log.map(item => `<div><span class="t">${clock(item.ts)}</span><span>${esc(item.text)}</span></div>`).join("")
-    : '<div class="empty">مفيش أحداث لسه</div>';
+    : `<div class="empty">${esc(t("log.empty"))}</div>`;
   document.getElementById("pullHint").textContent = peer ? peer.name : "";
 }
 function renderFtp() {
   const peer = (state.peers || []).find(p => p.id === selected);
-  document.getElementById("ftpPeerHint").textContent = peer ? peer.name : "اختار جهاز الأول";
+  document.getElementById("ftpPeerHint").textContent = peer ? peer.name : t("pick.first");
   document.getElementById("myFtp").textContent = state.ftp.url || "مقفول";
   document.getElementById("myFolder").textContent = state.folder;
-  document.getElementById("ftpPill").textContent = state.ftp.on ? ("FTP " + state.ftp.port) : "FTP مقفول";
+  document.getElementById("ftpPill").textContent = state.ftp.on ? ("FTP " + state.ftp.port) : t("ftp.off");
   const s = state.settings;
   document.getElementById("setName").value = s.name;
   document.getElementById("setFtpOn").checked = s.ftp_on;
@@ -2647,7 +2950,7 @@ function refuseCall() { api("/api/call/decline", {}).catch(() => {}); teardown(f
 
 async function startCall(video) {
   if (call.state !== "idle") return toast("في مكالمة شغالة بالفعل");
-  if (!selected) return toast("اختار جهاز الأول");
+  if (!selected) return toast(t("pick.first"));
   logCall(video ? "بدأت مكالمة فيديو" : "بدأت مكالمة صوت (من غير كاميرا)");
   call = {state: "outgoing", peer: selected, name: peerName(selected), video: !!video,
           muted: false, camera: !!video, error: ""};
@@ -3052,14 +3355,14 @@ async function refresh() {
 async function sendText() {
   const input = document.getElementById("text");
   const text = input.value.trim();
-  if (!selected) { toast("اختار جهاز الأول"); return; }
+  if (!selected) { toast(t("pick.first")); return; }
   if (!text) return;
   input.value = "";
   try { await api("/api/send", {peer: selected, text}); refresh(); }
   catch (e) { toast("مش قادر أبعت: " + e.message); }
 }
 async function uploadFiles(files, endpoint) {
-  if (!selected) { toast("اختار جهاز الأول"); return; }
+  if (!selected) { toast(t("pick.first")); return; }
   for (const file of files) {
     const form = new FormData(); form.append("file", file);
     toast("ببعت " + file.name + "...");
@@ -3072,7 +3375,7 @@ async function uploadFiles(files, endpoint) {
 }
 async function loadFtpFiles() {
   const box = document.getElementById("ftpFiles");
-  if (!selected) { box.innerHTML = '<div class="empty">اختار جهاز الأول</div>'; return; }
+  if (!selected) { box.innerHTML = `<div class="empty">${esc(t("pick.first"))}</div>`; return; }
   ftpLoadedFor = selected;
   box.innerHTML = '<div class="empty">بجيب القائمة...</div>';
   try {
@@ -3091,7 +3394,7 @@ async function loadFtpFiles() {
   }
 }
 async function pullAll() {
-  if (!selected) { toast("اختار جهاز الأول"); return; }
+  if (!selected) { toast(t("pick.first")); return; }
   const button = document.getElementById("pullAll");
   button.disabled = true;
   toast("بسحب كل الملفات...");
@@ -3144,13 +3447,13 @@ const NET_ROWS = [
   ["link_speed_mbps", "سرعة الرابط Mbit/s", "Link speed Mbit/s"],
   ["noise_dbm", "الضجيج dBm", "Noise dBm"]];
 const REASONS = {
-  "no-wifi": ["لا يوجد اتصال واي فاي", "No Wi-Fi connection"],
-  "no-signal": ["لا توجد قراءة إشارة، وiw يحتاج صلاحية على أغلب التعريفات", "No signal reading; iw needs a privilege on most drivers"],
-  "needs-privilege": ["يحتاج صلاحية", "Needs a privilege"],
-  "noise-needs-privilege": ["الضجيج غير متاح دون صلاحية", "Noise needs a privilege"],
-  "no-ipv6": ["لا يوجد عنوان IPv6 عام على الواجهة", "No global IPv6 address on this interface"],
-  "no-route": ["لا يوجد مسار افتراضي", "No default route"],
-  "unknown": ["غير متاح", "Unavailable"]};
+  "no-wifi": ["مفيش اتصال واي فاي", "No Wi-Fi connection"],
+  "no-signal": ["مفيش قراءة إشارة، وiw محتاج صلاحية على أغلب التعريفات", "No signal reading; iw needs a privilege on most drivers"],
+  "needs-privilege": ["محتاج صلاحية", "Needs a privilege"],
+  "noise-needs-privilege": ["الضجيج مش متاح من غير صلاحية", "Noise needs a privilege"],
+  "no-ipv6": ["مفيش عنوان IPv6 عام على الواجهة", "No global IPv6 address on this interface"],
+  "no-route": ["مفيش مسار افتراضي", "No default route"],
+  "unknown": ["مش متاح", "Unavailable"]};
 function netCell(field, data) {
   const value = data ? data[field] : null;
   if (value === null || value === undefined || value === "") {
@@ -3272,6 +3575,9 @@ function startWifiTicker() {
 function stopWifiTicker() { if (wifiTimer) { clearInterval(wifiTimer); wifiTimer = null; } }
 document.getElementById("netRefresh").onclick = () => { netData = null; loadNet(); };
 document.getElementById("langBtn").onclick = () => setLang(lang === "ar" ? "en" : "ar", true);
+document.querySelectorAll("#langRow button").forEach(button => {
+  button.onclick = () => setLang(button.dataset.lang, true);
+});
 document.getElementById("refresh").onclick = async () => { await api("/api/refresh", {}); refresh(); toast("بدور على الأجهزة..."); };
 document.getElementById("send").onclick = sendText;
 document.getElementById("text").addEventListener("keydown", e => { if (e.key === "Enter") sendText(); });
@@ -3320,7 +3626,7 @@ document.getElementById("trustBtn").onclick = trustAction;
 document.getElementById("callVoice").onclick = () => startCall(false);
 document.getElementById("callVideo").onclick = () => startCall(true);
 document.getElementById("reconnect").onclick = async () => {
-  if (!selected) { toast("اختار جهاز الأول"); return; }
+  if (!selected) { toast(t("pick.first")); return; }
   const button = document.getElementById("reconnect");
   button.disabled = true;
   try { const res = await api("/api/reconnect", {peer: selected}); toast("اتصل تاني بـ " + res.name + " (" + res.rtt_ms + " ms)"); }
