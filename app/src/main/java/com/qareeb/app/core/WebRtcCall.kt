@@ -92,6 +92,12 @@ class WebRtcCall(
         mainHandler.post { if (!closed.get()) block() }
     }
 
+    private val audioRouter = AudioRouter(context)
+
+    /** Where the call's sound comes out right now. */
+    var route: CallAudioRoute = defaultRouteFor(video)
+        private set
+
     var muted: Boolean = false
         private set
 
@@ -132,6 +138,7 @@ class WebRtcCall(
                 )
                 .createAudioDeviceModule()
             audioModule = audio
+            audioRouter.apply(route)
 
             val built = PeerConnectionFactory.builder()
                 .setOptions(PeerConnectionFactory.Options())
@@ -379,6 +386,12 @@ class WebRtcCall(
         remoteVideo?.removeSink(view)
     }
 
+    /** The speaker button: swap the output and remember where it went. */
+    fun setSpeaker(on: Boolean) {
+        route = if (on) CallAudioRoute.Speaker else CallAudioRoute.Earpiece
+        audioRouter.apply(route)
+    }
+
     fun setMuted(value: Boolean) {
         muted = value
         audioTrack?.setEnabled(!value)
@@ -428,6 +441,7 @@ class WebRtcCall(
         factory = null
         audioModule?.release()
         audioModule = null
+        audioRouter.restore()
         try {
             eglBase.release()
         } catch (e: Exception) {

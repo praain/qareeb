@@ -24,6 +24,8 @@ import androidx.compose.material.icons.rounded.MicOff
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material.icons.rounded.VideocamOff
+import androidx.compose.material.icons.rounded.VolumeDown
+import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
@@ -59,6 +61,7 @@ fun CallScreen(
     onDecline: () -> Unit,
     onHangup: () -> Unit,
     onToggleMute: () -> Unit,
+    onToggleSpeaker: () -> Unit,
     onToggleVideo: () -> Unit,
     onSwitchCamera: () -> Unit
 ) {
@@ -153,7 +156,7 @@ fun CallScreen(
             }
 
             Row(
-                horizontalArrangement = Arrangement.spacedBy(20.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 when (call.state) {
@@ -179,6 +182,23 @@ fun CallScreen(
                             background = Color.White.copy(alpha = 0.12f),
                             tint = Color.White,
                             onClick = onToggleMute
+                        )
+                        CallButton(
+                            icon = if (call.speaker) {
+                                Icons.Rounded.VolumeUp
+                            } else {
+                                Icons.Rounded.VolumeDown
+                            },
+                            label = stringResource(
+                                if (call.speaker) R.string.call_speaker else R.string.call_earpiece
+                            ),
+                            background = Color.White.copy(alpha = 0.12f),
+                            tint = if (call.speaker) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                Color.White
+                            },
+                            onClick = onToggleSpeaker
                         )
                         if (call.video && rtc?.hasLocalVideo == true) {
                             CallButton(
@@ -248,13 +268,13 @@ private fun CallButton(
 ) {
     FilledIconButton(
         onClick = onClick,
-        modifier = Modifier.size(64.dp),
+        modifier = Modifier.size(52.dp),
         colors = IconButtonDefaults.filledIconButtonColors(
             containerColor = background,
             contentColor = tint
         )
     ) {
-        Icon(imageVector = icon, contentDescription = label, modifier = Modifier.size(28.dp))
+        Icon(imageVector = icon, contentDescription = label, modifier = Modifier.size(24.dp))
     }
 }
 

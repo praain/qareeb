@@ -96,6 +96,8 @@
     <string name="call_video_incoming_title">مكالمة فيديو واردة</string>
     <string name="call_video_incoming_from">مكالمة فيديو من %1$s</string>
     <string name="call_mute">كتم الصوت</string>
+    <string name="call_speaker">السبيكر</string>
+    <string name="call_earpiece">سماعة الأذن</string>
     <string name="call_video_toggle">الكاميرا</string>
     <string name="call_camera_flip">تبديل الكاميرا</string>
     <string name="call_connecting">جارٍ الاتصال…</string>

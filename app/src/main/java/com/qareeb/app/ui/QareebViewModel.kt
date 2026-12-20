@@ -7,6 +7,7 @@ import android.os.Looper
 import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.qareeb.app.core.CallAudioRoute
 import com.qareeb.app.core.Discovery
 import com.qareeb.app.core.CallLog
 import com.qareeb.app.core.Lan
@@ -19,6 +20,7 @@ import com.qareeb.app.core.RtcState
 import com.qareeb.app.core.TrustStore
 import com.qareeb.app.core.TrustedDevice
 import com.qareeb.app.core.WebRtcCall
+import com.qareeb.app.core.defaultRouteFor
 import com.qareeb.app.core.fingerprintOf
 import com.qareeb.app.data.AppSettings
 import com.qareeb.app.data.ChatItem
@@ -60,6 +62,7 @@ data class CallUi(
     val failed: Boolean = false,
     val video: Boolean = false,
     val videoEnabled: Boolean = true,
+    val speaker: Boolean = false,
     val connected: Boolean = false
 )
 
@@ -305,7 +308,13 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
         }
         rtc = call
         _state.value = _state.value.copy(
-            call = CallUi(state = CallState.Outgoing, peerId = peerId, peerName = peer?.name ?: "", video = video)
+            call = CallUi(
+                state = CallState.Outgoing,
+                peerId = peerId,
+                peerName = peer?.name ?: "",
+                video = video,
+                speaker = defaultRouteFor(video) == CallAudioRoute.Speaker
+            )
         )
         viewModelScope.launch(Dispatchers.IO) {
             if (!lan.isConnected(peerId) && peer != null) lan.connect(peer)
@@ -378,6 +387,14 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
 
     fun switchCamera() {
         rtc?.switchCamera()
+    }
+
+    /** The speaker button: a voice call can be put on the speaker, a video call taken off it. */
+    fun toggleSpeaker() {
+        val call = rtc ?: return
+        val speaker = !_state.value.call.speaker
+        call.setSpeaker(speaker)
+        _state.value = _state.value.copy(call = _state.value.call.copy(speaker = speaker))
     }
 
     /**
@@ -691,7 +708,8 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
                             state = CallState.Incoming,
                             peerId = event.peerId,
                             peerName = name,
-                            video = event.video
+                            video = event.video,
+                            speaker = defaultRouteFor(event.video) == CallAudioRoute.Speaker
                         )
                     )
                     Notifications.incomingCall(

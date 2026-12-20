@@ -175,6 +175,7 @@ private fun QareebRoot(viewModel: QareebViewModel, state: UiState) {
                 onDecline = viewModel::declineCall,
                 onHangup = viewModel::endCall,
                 onToggleMute = viewModel::toggleMute,
+                onToggleSpeaker = viewModel::toggleSpeaker,
                 onToggleVideo = viewModel::toggleVideo,
                 onSwitchCamera = viewModel::switchCamera
             )
