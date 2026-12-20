@@ -691,8 +691,12 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
                         id = newId("i"),
                         mine = false,
                         ts = System.currentTimeMillis(),
-                        text = "الملف ناقص: ${event.name} (${event.received} من ${event.size}). " +
-                            "لو الطرف التاني بعته تاني هيكمل من مكانه.",
+                        text = getApplication<Application>().getString(
+                            com.qareeb.app.R.string.file_incomplete,
+                            event.name,
+                            event.received,
+                            event.size
+                        ),
                         failed = true
                     )
                 )

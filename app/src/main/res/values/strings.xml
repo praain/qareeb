@@ -95,6 +95,7 @@
     <string name="call_incoming_from">مكالمة واردة من %1$s</string>
     <string name="call_video_incoming_title">مكالمة فيديو واردة</string>
     <string name="call_video_incoming_from">مكالمة فيديو من %1$s</string>
+    <string name="file_incomplete">الملف ناقص: %1$s (%2$d من %3$d). لو الطرف التاني بعته تاني هيكمل من مكانه.</string>
     <string name="call_mute">كتم الصوت</string>
     <string name="call_speaker">السبيكر</string>
     <string name="call_earpiece">سماعة الأذن</string>
