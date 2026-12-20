@@ -64,4 +64,9 @@ dependencies {
     // WebRTC for voice and video calls between phones on the same network.
     implementation("io.github.webrtc-sdk:android:125.6422.07")
     debugImplementation("androidx.compose.ui:ui-tooling")
+
+    // The wire format, the pairing fingerprint and the SDP reading are plain Kotlin, so they are
+    // tested on the JVM in CI instead of waiting for a phone.
+    testImplementation("junit:junit:4.13.2")
 }
+

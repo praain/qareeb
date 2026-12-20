@@ -518,13 +518,7 @@ class WebRtcCall(
         private val ANSWER_CONSTRAINTS = MediaConstraints()
 
         /** The m-line kinds of a description, in order: an answer must mirror the offer. */
-        fun kinds(sdp: String): String {
-            val list = sdp.lineSequence()
-                .filter { it.startsWith("m=") }
-                .map { it.removePrefix("m=").substringBefore(' ') }
-                .toList()
-            return if (list.isEmpty()) "none" else list.joinToString(",")
-        }
+        fun kinds(sdp: String): String = mLineKinds(sdp)
 
         fun describe(description: SessionDescription): String =
             "${description.type.canonicalForm()} m-lines=${kinds(description.description)}"
