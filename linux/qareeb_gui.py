@@ -404,11 +404,13 @@ class App:
                     size=core.human(int(event.get("have") or 0)))
             elif kind == "connected":
                 self.add(peer, {"mine": False, "kind": "system", "text": "اتصل",
+                                "key": "chat.sys.connected",
                                 "ts": int(time.time() * 1000)})
                 self.log_event("اتصال بـ %s" % event.get("name", peer),
                               "log.connect", name=event.get("name", peer))
             elif kind == "disconnected":
                 self.add(peer, {"mine": False, "kind": "system", "text": "انقطع الاتصال",
+                                "key": "chat.sys.disconnected",
                                 "ts": int(time.time() * 1000)})
                 self.log_event("انقطع الاتصال بـ %s" % event.get("name", peer),
                               "log.disconnect", name=event.get("name", peer))
@@ -418,6 +420,7 @@ class App:
                     self.push_signal("ended", reason="انقطع الاتصال")
                     self._call_reset("انقطع الاتصال بالجهاز")
                     self.add(peer, {"mine": False, "kind": "system", "text": "المكالمة اتقطعت",
+                                    "key": "chat.sys.call.dropped",
                                     "ts": int(time.time() * 1000)})
             elif kind == "call-invite":
                 name = event.get("name") or self.peer_names.get(peer, "")
@@ -2664,6 +2667,150 @@ const I18N = {
  "log.trusted.demo": {
   "ar": "وثّقت اللابتوب على الموبايل (تجريبي)",
   "en": "Trusted this laptop on the phone (demo mode)"
+ },
+ "chat.sys.connected": {
+  "ar": "اتصل",
+  "en": "Connected"
+ },
+ "chat.sys.disconnected": {
+  "ar": "انقطع الاتصال",
+  "en": "Disconnected"
+ },
+ "chat.sys.call.dropped": {
+  "ar": "المكالمة اتقطعت",
+  "en": "The call dropped"
+ },
+ "toast.opened": {
+  "ar": "اتفتح",
+  "en": "Opened"
+ },
+ "toast.open.failed": {
+  "ar": "مش قادر أفتحه: {error}",
+  "en": "Could not open it: {error}"
+ },
+ "toast.open.device.failed": {
+  "ar": "مش قادر أفتح الجهاز ده: {error}",
+  "en": "Could not open this device: {error}"
+ },
+ "toast.media.failed": {
+  "ar": "مش قادر أفتح المايك أو الكاميرا: {error}",
+  "en": "Could not open the microphone or camera: {error}"
+ },
+ "toast.call.start.failed": {
+  "ar": "مش قادر أبدأ المكالمة: {error}",
+  "en": "Could not start the call: {error}"
+ },
+ "toast.call.accept.failed": {
+  "ar": "مش قادر أرد: {error}",
+  "en": "Could not answer the call: {error}"
+ },
+ "toast.sdp.failed": {
+  "ar": "وصف الوسائط مرفوض: {error}",
+  "en": "The media description was rejected: {error}"
+ },
+ "toast.offer.failed": {
+  "ar": "فشل تجهيز العرض: {error}",
+  "en": "Could not prepare the offer: {error}"
+ },
+ "toast.theme.failed": {
+  "ar": "مش قادر أحفظ المظهر: {error}",
+  "en": "Could not save the theme: {error}"
+ },
+ "toast.list.failed": {
+  "ar": "مش قادر أجيب القايمة: {error}",
+  "en": "Could not fetch the list: {error}"
+ },
+ "toast.pick.file": {
+  "ar": "اختار ملف الأول",
+  "en": "Pick a file first"
+ },
+ "toast.pulling": {
+  "ar": "بسحب {count} ملف إلى {dest}",
+  "en": "Pulling {count} files into {dest}"
+ },
+ "toast.pull.failed": {
+  "ar": "فشل السحب: {error}",
+  "en": "Pull failed: {error}"
+ },
+ "toast.dest.set": {
+  "ar": "هينزل في {path}",
+  "en": "Will download into {path}"
+ },
+ "toast.folder.failed": {
+  "ar": "مش قادر أقرا المجلد: {error}",
+  "en": "Could not read the folder: {error}"
+ },
+ "toast.trust.revoked": {
+  "ar": "شلت التوثيق",
+  "en": "Trust removed"
+ },
+ "toast.trust.ask": {
+  "ar": "اطلب الموافقة من الموبايل دلوقتي",
+  "en": "Approve it on the phone now"
+ },
+ "toast.failed": {
+  "ar": "مش قادر: {error}",
+  "en": "Could not do it: {error}"
+ },
+ "toast.send.failed": {
+  "ar": "مش قادر أبعت: {error}",
+  "en": "Could not send: {error}"
+ },
+ "toast.sending": {
+  "ar": "ببعت {file}...",
+  "en": "Sending {file}..."
+ },
+ "toast.sent": {
+  "ar": "اتبعت {file}{route}",
+  "en": "Sent {file}{route}"
+ },
+ "toast.sent.via": {
+  "ar": " عبر {route}",
+  "en": " over {route}"
+ },
+ "toast.send.file.failed": {
+  "ar": "فشل {file}: {error}",
+  "en": "{file} failed: {error}"
+ },
+ "toast.downloaded.one": {
+  "ar": "نزل: {file}",
+  "en": "Downloaded: {file}"
+ },
+ "toast.download.failed": {
+  "ar": "فشل التنزيل: {error}",
+  "en": "Download failed: {error}"
+ },
+ "toast.pulling.all": {
+  "ar": "بسحب كل الملفات...",
+  "en": "Pulling every file..."
+ },
+ "toast.pulled.count": {
+  "ar": "نزل {count} ملف",
+  "en": "Downloaded {count} files"
+ },
+ "toast.save.failed": {
+  "ar": "مش قادر أحفظ: {error}",
+  "en": "Could not save: {error}"
+ },
+ "toast.disconnected": {
+  "ar": "اتفصل",
+  "en": "Disconnected"
+ },
+ "toast.disconnect.failed": {
+  "ar": "مش قادر أفصل: {error}",
+  "en": "Could not disconnect: {error}"
+ },
+ "toast.reconnected": {
+  "ar": "اتصل تاني بـ {name} ({rtt} ms)",
+  "en": "Reconnected to {name} ({rtt} ms)"
+ },
+ "toast.reconnect.failed": {
+  "ar": "مش قادر أعيد الاتصال: {error}",
+  "en": "Could not reconnect: {error}"
+ },
+ "toast.copied": {
+  "ar": "اتنسخ: {text}",
+  "en": "Copied: {text}"
  }
 };
 let lang = "ar";
@@ -2696,6 +2843,29 @@ function setLang(next, save) {
 }
 let state = null, selected = null, tab = "chat", ftpLoadedFor = null, knownOnline = {};
 
+const SERVER_EN = {
+ "انقطع الاتصال": "The connection dropped",
+ "انقطع الاتصال بالجهاز": "The link to the phone dropped",
+ "الجهاز رفض المكالمة": "The phone declined the call",
+ "الطرف التاني قفل": "The other side hung up",
+ "المكالمة خلصت": "The call ended",
+ "في مكالمة شغالة بالفعل": "A call is already running",
+ "مش قادر أبعت طلب المكالمة": "Could not send the call request",
+ "مفيش مكالمة جاية أرد عليها": "There is no incoming call to answer",
+ "مش قادر أرد على المكالمة": "Could not answer the call",
+ "رفضت المكالمة": "You declined the call",
+ "SDP فاضي": "The media description came back empty",
+ "المكالمة فشلت": "The call failed",
+ "انقطع النقل، جرّب تاني وهاي كمّل من مكانه": "The transfer broke; retry and it resumes where it stopped",
+ "الموبايل مردّش على المكالمة": "The phone did not answer",
+ "محدش رد على المكالمة": "Nobody answered the call",
+ "الموبايل مابعتش رد الوسائط، جرّب تاني": "The phone sent no media answer; try again",
+ "الصوت مابوصلش، جرّب تاني": "No audio is arriving; try again",
+ "فشل": "Failed"};
+function serverText(text) {
+  if (lang !== "en") return text;
+  return SERVER_EN[text] || text;
+}
 function toast(text) {
   const el = document.getElementById("toast");
   el.textContent = text; el.classList.add("show");
@@ -2760,7 +2930,7 @@ function renderChat() {
   const items = (state.chats || {})[selected] || [];
   if (!items.length) { box.innerHTML = `<div class="empty">${esc(t("chat.empty"))}</div>`; return; }
   box.innerHTML = items.map(m => {
-    if (m.kind === "system") return `<div class="bubble system">${esc(m.text)} · ${clock(m.ts)}</div>`;
+    if (m.kind === "system") return `<div class="bubble system">${esc(m.key ? t(m.key, m.args || {}) : m.text)} · ${clock(m.ts)}</div>`;
     if (m.kind === "file") {
       const extra = m.pending ? t("file.pending") : (m.route ? "· " + esc(m.route) : "");
       const open = (!m.mine && m.path) ? ` <button class="open" data-path="${esc(m.path)}">افتح</button>` : "";
@@ -2771,8 +2941,8 @@ function renderChat() {
     return `<div class="bubble ${m.mine ? "mine" : ""}">${esc(m.text)}<span class="time">${clock(m.ts)}</span></div>`;
   }).join("");
   box.querySelectorAll(".open").forEach(b => b.onclick = async () => {
-    try { await api("/api/open", {path: b.dataset.path}); toast("اتفتح"); }
-    catch (e) { toast("مش قادر أفتحه: " + e.message); }
+    try { await api("/api/open", {path: b.dataset.path}); toast(t("toast.opened")); }
+    catch (e) { toast(t("toast.open.failed", {error: e.message})); }
   });
   box.scrollTop = box.scrollHeight;
 }
@@ -2870,7 +3040,7 @@ function renderCall() {
   document.getElementById("callTitle").textContent = callTitle();
   const labels = {outgoing: t("call.ringing"), incoming: t("call.incoming"),
                   connecting: t("call.connecting"), active: t("call.active")};
-  document.getElementById("callMsg").textContent = call.error || labels[call.state] || "";
+  document.getElementById("callMsg").textContent = call.error ? serverText(call.error) : (labels[call.state] || "");
   document.getElementById("callVideos").classList.toggle("voice", !call.video);
   // A voice call has no picture to show: the peer's initial instead of a black slab.
   const who = (call.name || peerName(call.peer) || "قريب").trim();
@@ -2945,7 +3115,7 @@ function buildPeer() {
       startTicker();
     } else if (now === "failed") {
       api("/api/call/state", {state: "failed", error: "الوسائط مش قادرة تعدي"}).catch(() => {});
-      toast("المكالمة فشلت: الوسائط مش قادرة تعدي");
+      toast(t("call.media.failed"));
       teardown(false);
     } else if (now === "disconnected" && call.state === "active") {
       document.getElementById("callMsg").textContent = "الإشارة بتقطع...";
@@ -3047,7 +3217,7 @@ async function switchDevice(kind, id) {
     : {audio: {deviceId: {exact: id}, echoCancellation: true, noiseSuppression: true}};
   let stream;
   try { stream = await navigator.mediaDevices.getUserMedia(constraints); }
-  catch (e) { toast("مش قادر أفتح الجهاز ده: " + e.message); return; }
+  catch (e) { toast(t("toast.open.device.failed", {error: e.message})); return; }
   const track = kind === "video" ? stream.getVideoTracks()[0] : stream.getAudioTracks()[0];
   if (!track) return;
   const sender = pc.getSenders().find(s => s.track && s.track.kind === track.kind);
@@ -3058,7 +3228,7 @@ async function switchDevice(kind, id) {
   track.enabled = kind === "video" ? call.camera : !call.muted;
   if (kind === "video") { camId = id; document.getElementById("localVideo").srcObject = localStream; }
   else { micId = id; }
-  toast(kind === "video" ? "الكاميرا اتغيرت" : "المايك اتغير");
+  toast(kind === "video" ? t("call.cam.changed") : t("call.mic.changed"));
 }
 
 function startTicker() {
@@ -3111,7 +3281,7 @@ function hangUp() { api("/api/call/end", {}).catch(() => {}); teardown(false); }
 function refuseCall() { api("/api/call/decline", {}).catch(() => {}); teardown(false); }
 
 async function startCall(video) {
-  if (call.state !== "idle") return toast("في مكالمة شغالة بالفعل");
+  if (call.state !== "idle") return toast(t("call.busy"));
   if (!selected) return toast(t("pick.first"));
   logCall(video ? "بدأت مكالمة فيديو" : "بدأت مكالمة صوت (من غير كاميرا)");
   call = {state: "outgoing", peer: selected, name: peerName(selected), video: !!video,
@@ -3120,11 +3290,11 @@ async function startCall(video) {
   try { localStream = await grabMedia(!!video); }
   catch (e) {
     teardown(false);
-    return toast("مش قادر أفتح المايك أو الكاميرا: " + e.message);
+    return toast(t("toast.media.failed", {error: e.message}));
   }
   pc = buildPeer(); attachLocalMedia(); await refreshDevices();
   try { await api("/api/call/start", {peer: selected, video: !!video}); }
-  catch (e) { teardown(false); return toast("مش قادر أبدأ المكالمة: " + e.message); }
+  catch (e) { teardown(false); return toast(t("toast.call.start.failed", {error: e.message})); }
   startPolling();
 }
 
@@ -3136,11 +3306,11 @@ async function answerCall() {
   catch (e) {
     api("/api/call/decline", {}).catch(() => {});
     teardown(false);
-    return toast("مش قادر أفتح المايك أو الكاميرا: " + e.message);
+    return toast(t("toast.media.failed", {error: e.message}));
   }
   pc = buildPeer(); attachLocalMedia(); await refreshDevices();
   try { await api("/api/call/accept", {}); }
-  catch (e) { teardown(false); return toast("مش قادر أرد: " + e.message); }
+  catch (e) { teardown(false); return toast(t("toast.call.accept.failed", {error: e.message})); }
   if (pendingSdp) { const held = pendingSdp; pendingSdp = null; await applyRemote(held); }
   startPolling();
 }
@@ -3162,7 +3332,7 @@ async function applyRemote(sig) {
   if (!pc) { pendingSdp = sig; return; }
   const description = {type: sig.kind === "answer" ? "answer" : "offer", sdp: sig.sdp};
   try { await pc.setRemoteDescription(description); }
-  catch (e) { toast("وصف الوسائط مرفوض: " + e.message); return; }
+  catch (e) { toast(t("toast.sdp.failed", {error: e.message})); return; }
   for (const candidate of pendingIce.splice(0)) {
     try { await pc.addIceCandidate(candidate); } catch (e) {}
   }
@@ -3194,7 +3364,7 @@ async function handleSignal(sig) {
       logCall("بعت العرض (offer) · " + describeSdp(pc.localDescription.sdp));
       await tuneSenders();
       setCallState("connecting", "");
-    } catch (e) { toast("فشل تجهيز العرض: " + e.message); logCall("فشل العرض: " + e.message); }
+    } catch (e) { toast(t("toast.offer.failed", {error: e.message})); logCall("فشل العرض: " + e.message); }
     return;
   }
   if (sig.type === "sdp") { pendingSdp = sig; if (pc) { const held = pendingSdp; pendingSdp = null; await applyRemote(held); } return; }
@@ -3204,8 +3374,8 @@ async function handleSignal(sig) {
     try { await pc.addIceCandidate(candidate); } catch (e) {}
     return;
   }
-  if (sig.type === "declined") { teardown(false); toast("الجهاز رفض المكالمة"); return; }
-  if (sig.type === "ended") { teardown(false); toast(sig.reason || "المكالمة خلصت"); return; }
+  if (sig.type === "declined") { teardown(false); toast(t("call.peer.declined")); return; }
+  if (sig.type === "ended") { teardown(false); toast(sig.reason ? serverText(sig.reason) : t("call.finished")); return; }
   if (sig.type === "retry-offer") {
     if (!pc || call.state !== "connecting") return;
     const local = pc.localDescription;
@@ -3305,7 +3475,7 @@ async function saveTheme(patch) {
   try {
     await api("/api/settings", patch);
     refresh();
-  } catch (e) { toast("مش قادر أحفظ المظهر: " + e.message); }
+  } catch (e) { toast(t("toast.theme.failed", {error: e.message})); }
 }
 
 /* ------------------------------------------------------- files off the phone */
@@ -3425,23 +3595,23 @@ async function loadFiles(path) {
     filesEntries = [];
     filesPath = path || "";
     renderFiles();
-    toast("مش قادر أجيب القايمة: " + e.message);
+    toast(t("toast.list.failed", {error: e.message}));
   }
 }
 
 async function pullFiles() {
   const paths = filesEntries.filter(e => !e.dir && filesSel.has(filesJoin(filesPath, e.name)))
     .map(e => filesJoin(filesPath, e.name));
-  if (!paths.length) return toast("اختار ملف الأول");
+  if (!paths.length) return toast(t("toast.pick.file"));
   const dest = document.getElementById("filesDest").value.trim();
   const btn = document.getElementById("filesPull");
   btn.disabled = true;
   try {
     const res = await api("/api/files/pull", {paths, dest});
-    toast("بسحب " + res.count + " ملف إلى " + res.dest);
+    toast(t("toast.pulling", {count: res.count, dest: res.dest}));
     filesSel = new Set();
     refresh();
-  } catch (e) { toast("فشل السحب: " + e.message); }
+  } catch (e) { toast(t("toast.pull.failed", {error: e.message})); }
   btn.disabled = false;
 }
 
@@ -3461,9 +3631,9 @@ async function loadDirs(path) {
     document.getElementById("dirUse").onclick = () => {
       document.getElementById("filesDest").value = dirPath;
       document.getElementById("dirPicker").style.display = "none";
-      toast("هينزل في " + dirPath);
+      toast(t("toast.dest.set", {path: dirPath}));
     };
-  } catch (e) { toast("مش قادر أقرا المجلد: " + e.message); }
+  } catch (e) { toast(t("toast.folder.failed", {error: e.message})); }
 }
 
 async function trustAction() {
@@ -3472,9 +3642,9 @@ async function trustAction() {
   const action = trust.trusted ? "revoke" : "request";
   try {
     await api("/api/files/trust", {action});
-    toast(action === "revoke" ? "شلت التوثيق" : "اطلب الموافقة من الموبايل دلوقتي");
+    toast(action === "revoke" ? t("toast.trust.revoked") : t("toast.trust.ask"));
     refresh();
-  } catch (e) { toast("مش قادر: " + e.message); }
+  } catch (e) { toast(t("toast.failed", {error: e.message})); }
 }
 
 function render() {
@@ -3521,17 +3691,17 @@ async function sendText() {
   if (!text) return;
   input.value = "";
   try { await api("/api/send", {peer: selected, text}); refresh(); }
-  catch (e) { toast("مش قادر أبعت: " + e.message); }
+  catch (e) { toast(t("toast.send.failed", {error: e.message})); }
 }
 async function uploadFiles(files, endpoint) {
   if (!selected) { toast(t("pick.first")); return; }
   for (const file of files) {
     const form = new FormData(); form.append("file", file);
-    toast("ببعت " + file.name + "...");
+    toast(t("toast.sending", {file: file.name}));
     try {
       const res = await api(endpoint + "?peer=" + encodeURIComponent(selected), form, true);
-      toast("اتبعت " + file.name + (res.route ? " عبر " + res.route : ""));
-    } catch (e) { toast("فشل " + file.name + ": " + e.message); }
+      toast(t("toast.sent", {file: file.name, route: res.route ? t("toast.sent.via", {route: res.route}) : ""}));
+    } catch (e) { toast(t("toast.send.file.failed", {file: file.name, error: e.message})); }
   }
   refresh();
 }
@@ -3547,8 +3717,8 @@ async function loadFtpFiles() {
       <button data-file="${esc(f)}" class="dl">نزّل</button></div>`).join("");
     box.querySelectorAll(".dl").forEach(b => b.onclick = async () => {
       b.disabled = true;
-      try { const r = await api("/api/ftp/get", {peer: selected, path: b.dataset.file}); toast("نزل: " + r.name); }
-      catch (e) { toast("فشل التنزيل: " + e.message); }
+      try { const r = await api("/api/ftp/get", {peer: selected, path: b.dataset.file}); toast(t("toast.downloaded.one", {file: r.name})); }
+      catch (e) { toast(t("toast.download.failed", {error: e.message})); }
       b.disabled = false;
     });
   } catch (e) {
@@ -3559,11 +3729,11 @@ async function pullAll() {
   if (!selected) { toast(t("pick.first")); return; }
   const button = document.getElementById("pullAll");
   button.disabled = true;
-  toast("بسحب كل الملفات...");
+  toast(t("toast.pulling.all"));
   try {
     const res = await api("/api/ftp/pullall", {peer: selected});
-    toast("نزل " + res.count + " ملف");
-  } catch (e) { toast("فشل السحب: " + e.message); }
+    toast(t("toast.pulled.count", {count: res.count}));
+  } catch (e) { toast(t("toast.pull.failed", {error: e.message})); }
   button.disabled = false;
   refresh();
 }
@@ -3583,7 +3753,7 @@ async function saveSettings() {
     await api("/api/settings", payload);
     document.getElementById("saveHint").textContent = "اتحفظ";
     refresh();
-  } catch (e) { toast("مش قادر أحفظ: " + e.message); }
+  } catch (e) { toast(t("toast.save.failed", {error: e.message})); }
 }
 document.querySelectorAll(".tab").forEach(el => el.onclick = () => {
   document.querySelectorAll(".tab").forEach(t => t.classList.remove("active"));
@@ -3740,7 +3910,7 @@ document.getElementById("langBtn").onclick = () => setLang(lang === "ar" ? "en" 
 document.querySelectorAll("#langRow button").forEach(button => {
   button.onclick = () => setLang(button.dataset.lang, true);
 });
-document.getElementById("refresh").onclick = async () => { await api("/api/refresh", {}); refresh(); toast("بدور على الأجهزة..."); };
+document.getElementById("refresh").onclick = async () => { await api("/api/refresh", {}); refresh(); toast(t("devices.searching")); };
 document.getElementById("send").onclick = sendText;
 document.getElementById("text").addEventListener("keydown", e => { if (e.key === "Enter") sendText(); });
 document.getElementById("attach").onclick = () => document.getElementById("fileInput").click();
@@ -3750,8 +3920,8 @@ document.getElementById("ftpInput").onchange = () => uploadFiles(document.getEle
 document.getElementById("ftpRefresh").onclick = loadFtpFiles;
 document.getElementById("pullAll").onclick = pullAll;
 document.getElementById("disconnect").onclick = async () => {
-  try { await api("/api/disconnect", {peer: selected}); toast("اتفصل"); refresh(); }
-  catch (e) { toast("مش قادر أفصل: " + e.message); }
+  try { await api("/api/disconnect", {peer: selected}); toast(t("toast.disconnected")); refresh(); }
+  catch (e) { toast(t("toast.disconnect.failed", {error: e.message})); }
 };
 document.querySelectorAll("#modeRow button").forEach(b =>
   b.onclick = () => saveTheme({mode: b.dataset.mode}));
@@ -3781,8 +3951,8 @@ document.getElementById("filesPick").onclick = () => {
   if (picker.style.display === "block") loadDirs(document.getElementById("filesDest").value.trim());
 };
 document.getElementById("filesOpenFolder").onclick = async () => {
-  try { await api("/api/files/open", {path: document.getElementById("filesDest").value.trim()}); toast("اتفتح"); }
-  catch (e) { toast("مش قادر أفتحه: " + e.message); }
+  try { await api("/api/files/open", {path: document.getElementById("filesDest").value.trim()}); toast(t("toast.opened")); }
+  catch (e) { toast(t("toast.open.failed", {error: e.message})); }
 };
 document.getElementById("trustBtn").onclick = trustAction;
 document.getElementById("callVoice").onclick = () => startCall(false);
@@ -3791,8 +3961,8 @@ document.getElementById("reconnect").onclick = async () => {
   if (!selected) { toast(t("pick.first")); return; }
   const button = document.getElementById("reconnect");
   button.disabled = true;
-  try { const res = await api("/api/reconnect", {peer: selected}); toast("اتصل تاني بـ " + res.name + " (" + res.rtt_ms + " ms)"); }
-  catch (e) { toast("مش قادر أعيد الاتصال: " + e.message); }
+  try { const res = await api("/api/reconnect", {peer: selected}); toast(t("toast.reconnected", {name: res.name, rtt: res.rtt_ms})); }
+  catch (e) { toast(t("toast.reconnect.failed", {error: e.message})); }
   button.disabled = false;
   refresh();
 };
@@ -3801,7 +3971,7 @@ document.getElementById("camSelect").onchange = e => switchDevice("video", e.tar
 document.getElementById("saveSettings").onclick = saveSettings;
 document.getElementById("copyFtp").onclick = () => {
   const text = document.getElementById("myFtp").textContent;
-  navigator.clipboard.writeText(text).then(() => toast("اتنسخ: " + text), () => toast(text));
+  navigator.clipboard.writeText(text).then(() => toast(t("toast.copied", {text: text})), () => toast(text));
 };
 const dropZone = document.getElementById("panel-chat");
 ["dragenter", "dragover"].forEach(name => dropZone.addEventListener(name, e => {

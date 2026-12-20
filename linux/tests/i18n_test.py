@@ -73,6 +73,13 @@ def main():
     check("the connection log renders through the table, not the Arabic text",
           'item.key ? t(item.key, item.args || {}) : item.text' in source)
 
+    literal_toasts = [m.group(0)[:60] for m in re.finditer(r"toast\((?:[^()]|\([^()]*\))*\)", source)
+                      if re.search(r"[\u0600-\u06FF]", m.group(0))]
+    check("every toast goes through the table, none is a bare Arabic string",
+          not literal_toasts, literal_toasts[:4])
+    check("the call box translates the server's reasons",
+          "call.error ? serverText(call.error)" in source and "function serverText(" in source)
+
     failed = [name for name, ok in checks if not ok]
     print("\n%d checks, %d failed" % (len(checks), len(failed)))
     return 1 if failed else 0
