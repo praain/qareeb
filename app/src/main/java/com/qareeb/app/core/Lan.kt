@@ -95,6 +95,11 @@ class Lan(
     private val selfId: String,
     private val selfName: () -> String
 ) {
+    /** The installed version, read from the package itself so it cannot drift from the build. */
+    private val appVersion: String = runCatching {
+        context.packageManager.getPackageInfo(context.packageName, 0).versionName
+    }.getOrNull() ?: ""
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val _events = MutableSharedFlow<LanEvent>(extraBufferCapacity = 128)
     val events: SharedFlow<LanEvent> = _events.asSharedFlow()
@@ -326,7 +331,7 @@ class Lan(
                 .put("name", selfName())
                 .put("port", port)
                 // Read by the desktop's device registry instead of being left blank there.
-                .put("app", "qareeb " + appVersion())
+                .put("app", "qareeb " + appVersion)
                 .put("type", "phone")
                 .put("caps", JSONArray(CAPABILITIES))
             session.writer.write(FrameType.HELLO, hello.toString().toByteArray(Charsets.UTF_8))
@@ -798,11 +803,6 @@ class Lan(
         /** What this build can do, so the other side can decide instead of guessing. */
         val CAPABILITIES = listOf("files", "resume", "trust", "listing", "pull", "calls", "video")
     }
-
-    /** The installed version, read from the package itself. */
-    private fun appVersion(): String = runCatching {
-        context.packageManager.getPackageInfo(context.packageName, 0).versionName
-    }.getOrNull() ?: ""
 
     private fun safeName(name: String): String {
         val cleaned = name.replace(Regex("[\\\\/:*?\"<>|\\s]+"), "_").trim()
