@@ -59,6 +59,7 @@ import com.qareeb.app.ui.Ask
 import com.qareeb.app.ui.PERM_CAMERA
 import com.qareeb.app.ui.PERM_LOCATION
 import com.qareeb.app.ui.PERM_MIC
+import com.qareeb.app.ui.PERM_WIFI_NEARBY
 import com.qareeb.app.ui.PERM_NOTIFICATIONS
 import com.qareeb.app.ui.PermissionAsker
 import com.qareeb.app.ui.isGranted
@@ -180,7 +181,10 @@ private fun QareebRoot(viewModel: QareebViewModel, state: UiState) {
 
             key == "onboarding" -> OnboardingScreen(onDone = viewModel::saveProfile)
 
-            key == "wifi" -> WifiInfoScreen(onBack = viewModel::closeWifiInfo)
+            key == "wifi" -> WifiInfoScreen(
+                peers = state.devices,
+                onBack = viewModel::closeWifiInfo
+            )
 
             key == "chat" -> Box(modifier = Modifier.fillMaxSize()) {
                 ChatScreen(
@@ -201,7 +205,8 @@ private fun QareebRoot(viewModel: QareebViewModel, state: UiState) {
                     deviceId = viewModel.deviceId,
                     onOpenChat = viewModel::openChat,
                     onOpenWifiInfo = {
-                        asker.request(PERM_LOCATION, locationReason) { viewModel.openWifiInfo() }
+                        val permissions = PERM_LOCATION + listOfNotNull(PERM_WIFI_NEARBY)
+                        asker.request(permissions, locationReason) { viewModel.openWifiInfo() }
                     },
                     onTab = viewModel::selectTab
                 )

@@ -40,6 +40,14 @@ val PERM_LOCATION: List<String> = listOf(
     Manifest.permission.ACCESS_COARSE_LOCATION
 )
 
+/** Ranging on Android 13 and later asks for this alongside location. */
+val PERM_WIFI_NEARBY: String? =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        Manifest.permission.NEARBY_WIFI_DEVICES
+    } else {
+        null
+    }
+
 /** One request: what to ask for, the line that explains it, and what to run once it is granted. */
 class Ask(val permissions: List<String>, val reason: String, val onGranted: () -> Unit)
 

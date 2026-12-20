@@ -5,6 +5,10 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.location.LocationManager
 import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
+import android.net.wifi.WifiInfo
 import android.net.wifi.WifiManager
 import android.os.Build
 import androidx.core.content.ContextCompat
@@ -17,83 +21,137 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.net.Inet4Address
+import java.net.Inet6Address
 
 /**
- * Everything the phone will tell us about the Wi-Fi link it is on right now.
+ * Reads the Wi-Fi link and keeps it fresh without polling the network.
  *
- * Android hands over the network name, the access point and the signal only while the app holds
- * the location permission and the phone's location switch is on; without that the fields come back
- * null and [permissionGranted] or [locationEnabled] says why, so the screen can be honest instead
- * of showing a placeholder that looks like data.
- */
-data class WifiDetails(
-    val connected: Boolean = false,
-    val ssid: String? = null,
-    val bssid: String? = null,
-    val ipAddress: String? = null,
-    /** Signal strength in dBm. Always negative; closer to zero is stronger. */
-    val rssi: Int? = null,
-    val permissionGranted: Boolean = false,
-    val locationEnabled: Boolean = false
-) {
-    /** 0..1 across the range a phone sees in practice, for the ring. */
-    val strength: Float
-        get() = rssi?.let { ((it + 92) / 60f).coerceIn(0f, 1f) } ?: 0f
-}
-
-/**
- * Reads the Wi-Fi state and keeps it in a StateFlow, refreshed on a timer.
- *
- * The values are read from the system each time rather than cached: the signal moves constantly
- * and the connection can drop at any moment.
+ * The connection, the addresses, the gateway, the DNS servers and the subnet come from a
+ * NetworkCallback, so they change the moment the system changes them. Only the signal strength is
+ * read on a timer, because it moves constantly and there is no callback for it that a normal app
+ * can rely on: that timer runs only while something is watching, and stops the moment it is not.
  */
 class WifiMonitor(private val context: Context) {
 
-    private val _details = MutableStateFlow(read())
-    val details: StateFlow<WifiDetails> = _details.asStateFlow()
+    private val _snapshot = MutableStateFlow(read())
+    val snapshot: StateFlow<NetworkSnapshot> = _snapshot.asStateFlow()
+
+    private val _stats = MutableStateFlow(SignalStats())
+    val stats: StateFlow<SignalStats> = _stats.asStateFlow()
 
     private var job: Job? = null
+    private var callback: ConnectivityManager.NetworkCallback? = null
 
-    /** Starts the periodic read. Calling it again while it runs does nothing. */
-    fun start(scope: CoroutineScope, intervalMs: Long = 2000L) {
+    /** Starts watching. Calling it again while it runs does nothing. */
+    fun start(scope: CoroutineScope) {
         if (job?.isActive == true) return
+        register()
+        sample()
         job = scope.launch {
             while (isActive) {
-                _details.value = read()
-                delay(intervalMs)
+                delay(SIGNAL_INTERVAL_MS)
+                sample()
             }
         }
     }
 
+    /** Stops everything: no timer, no callback, no battery spent on a screen nobody sees. */
     fun stop() {
         job?.cancel()
         job = null
+        unregister()
     }
 
     /** Reads once, right now, for the refresh button. */
     fun refresh() {
-        _details.value = read()
+        sample()
+    }
+
+    /** Forgets the session's minimum, average and maximum. */
+    fun resetStats() {
+        _stats.value = SignalStats().add(_snapshot.value.rssi)
+    }
+
+    private fun sample() {
+        val fresh = read()
+        _snapshot.value = fresh
+        _stats.value = _stats.value.add(fresh.rssi)
+    }
+
+    private fun register() {
+        if (callback != null) return
+        val manager = context.applicationContext
+            .getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+        val request = NetworkRequest.Builder()
+            .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+            .build()
+        val watcher = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) = sample()
+
+            override fun onLost(network: Network) = sample()
+
+            override fun onLinkPropertiesChanged(network: Network, linkProperties: android.net.LinkProperties) =
+                sample()
+
+            override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) = sample()
+        }
+        try {
+            manager.registerNetworkCallback(request, watcher)
+            callback = watcher
+        } catch (e: Exception) {
+            // Registration can fail while the app is in the background; the timer still works.
+            callback = null
+        }
+    }
+
+    private fun unregister() {
+        val watcher = callback ?: return
+        callback = null
+        try {
+            val manager = context.applicationContext
+                .getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            manager?.unregisterNetworkCallback(watcher)
+        } catch (e: Exception) {
+            // Already gone.
+        }
     }
 
     @Suppress("DEPRECATION")
-    fun read(): WifiDetails {
+    fun read(): NetworkSnapshot {
         val permissionGranted = ContextCompat.checkSelfPermission(
             context,
             Manifest.permission.ACCESS_FINE_LOCATION
         ) == PackageManager.PERMISSION_GRANTED
         val locationEnabled = isLocationEnabled()
 
-        val wifi = context.applicationContext
-            .getSystemService(Context.WIFI_SERVICE) as? WifiManager
-        val info = try {
-            wifi?.connectionInfo
+        val connectivity = context.applicationContext
+            .getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        val network = try {
+            connectivity?.activeNetwork
         } catch (e: Exception) {
             null
         }
-        val connected = wifi?.isWifiEnabled == true && (info?.networkId ?: -1) != -1
+        val caps = network?.let { runCatching { connectivity?.getNetworkCapabilities(it) }.getOrNull() }
+        val link = network?.let { runCatching { connectivity?.getLinkProperties(it) }.getOrNull() }
 
-        // Without the permission and the location switch Android reports an unknown network and a
-        // dummy address, so those are dropped rather than shown as if they were real.
+        val connected = caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+        val wifi = context.applicationContext
+            .getSystemService(Context.WIFI_SERVICE) as? WifiManager
+
+        // On 29+ the transport info is the modern way to the same object; connectionInfo stays as
+        // the fallback for older phones.
+        val info: WifiInfo? = try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                caps?.transportInfo as? WifiInfo
+            } else {
+                null
+            } ?: wifi?.connectionInfo
+        } catch (e: Exception) {
+            null
+        }
+
+        // Without the permission and the location switch, Android reports an unknown network and a
+        // dummy address, so those are dropped instead of being shown as if they were real.
         val readable = permissionGranted && locationEnabled
 
         val ssid = if (connected && readable) {
@@ -103,29 +161,35 @@ class WifiMonitor(private val context: Context) {
         }
         val bssid = if (connected && readable) cleanAddress(info?.bssid) else null
         val rssi = if (connected && readable) info?.rssi?.takeIf { it < 0 } else null
+        val frequency = if (connected) info?.frequency?.takeIf { it > 0 } else null
 
-        return WifiDetails(
+        val addresses = link?.linkAddresses.orEmpty()
+        val ipv4Address = addresses.firstOrNull { it.address is Inet4Address }
+        val ipv6 = addresses.mapNotNull { address ->
+            (address.address as? Inet6Address)?.hostAddress
+        }.filterNot { it.startsWith("fe80") }.distinct()
+        val ipv4 = ipv4Address?.address?.hostAddress
+        val prefix = ipv4Address?.prefixLength
+
+        val gateway = link?.routes?.firstOrNull { it.isDefaultRoute }?.gateway?.hostAddress
+            ?: link?.routes?.firstOrNull { it.gateway != null }?.gateway?.hostAddress
+
+        return NetworkSnapshot(
             connected = connected,
             ssid = ssid,
             bssid = bssid,
-            ipAddress = if (connected) localIpv4() else null,
+            frequencyMhz = frequency,
             rssi = rssi,
+            ipv4 = ipv4,
+            ipv6 = ipv6,
+            gateway = gateway,
+            dns = link?.dnsServers.orEmpty().mapNotNull { it.hostAddress }.distinct(),
+            prefixLength = prefix,
+            subnet = subnetOf(ipv4, prefix),
+            validated = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true,
             permissionGranted = permissionGranted,
             locationEnabled = locationEnabled
         )
-    }
-
-    private fun localIpv4(): String? = try {
-        val manager = context.applicationContext
-            .getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-        val network = manager?.activeNetwork
-        val properties = network?.let { manager.getLinkProperties(it) }
-        properties?.linkAddresses
-            ?.firstOrNull { it.address is Inet4Address }
-            ?.address
-            ?.hostAddress
-    } catch (e: Exception) {
-        null
     }
 
     private fun isLocationEnabled(): Boolean = try {
@@ -149,7 +213,10 @@ class WifiMonitor(private val context: Context) {
         return text
     }
 
-    private companion object {
-        const val UNKNOWN_SSID = "<unknown ssid>"
+    companion object {
+        private const val UNKNOWN_SSID = "<unknown ssid>"
+
+        /** Signal only: three seconds is enough for a gauge the eye can follow. */
+        const val SIGNAL_INTERVAL_MS = 3000L
     }
 }
