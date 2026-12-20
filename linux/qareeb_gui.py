@@ -53,6 +53,16 @@ core = load_core()
 
 SETTINGS_PATH = os.path.join(core.CONFIG_DIR, "qareeb", "desktop.json")
 
+# Call deadlines. A real phone on a home network can miss a frame, sit behind a
+# locked screen, or accept and then answer with nothing at all. Each wait below
+# ends in a message he can read on the window and a frame to the phone, instead
+# of a call that sits there waiting forever.
+CALL_RING_SECONDS = 45.0       # outgoing: the phone never accepts
+CALL_ANSWER_SECONDS = 25.0     # accepted and offered, but no answer comes back
+CALL_RETRY_SECONDS = 8.0       # send our offer once more before giving up
+CALL_INCOMING_SECONDS = 60.0   # ringing here and nobody picks up
+CALL_CONNECT_SECONDS = 40.0    # signalling done, but the media never connects
+
 
 def load_settings():
     try:
@@ -114,9 +124,18 @@ class App:
         self.client.calls_enabled = True
         self.call_cond = threading.Condition(threading.RLock())
         self.call = {"state": "idle", "peer": "", "name": "", "video": False,
-                     "muted": False, "camera": False, "error": "", "since": 0, "started": 0}
+                     "muted": False, "camera": False, "error": "", "since": 0, "started": 0,
+                     "offer_sent": 0, "answered_at": 0, "retried": False}
+        self.call_limits = {
+            "ring": float(getattr(args, "call_ring_seconds", 0) or CALL_RING_SECONDS),
+            "answer": float(getattr(args, "call_answer_seconds", 0) or CALL_ANSWER_SECONDS),
+            "retry": float(getattr(args, "call_retry_seconds", 0) or CALL_RETRY_SECONDS),
+            "incoming": float(getattr(args, "call_incoming_seconds", 0) or CALL_INCOMING_SECONDS),
+            "connect": float(getattr(args, "call_connect_seconds", 0) or CALL_CONNECT_SECONDS),
+        }
         self.signals = []
         self.sig_seq = 0
+        threading.Thread(target=self._call_watchdog, daemon=True).start()
         self.first_seen = {}
         self.files = (DemoPhoneFiles(self, args.files_demo) if getattr(args, "files_demo", "")
                       else LivePhoneFiles(self))
@@ -265,6 +284,9 @@ class App:
             elif kind == "call-sdp":
                 with self.call_cond:
                     live = self.call["state"] != "idle" and self.call["peer"] == peer
+                    if live and str(event.get("type") or "") == "answer":
+                        self.call["answered_at"] = time.time()
+                        self.call_cond.notify_all()
                 if live:
                     self.push_signal("sdp", peer=peer, kind=event.get("type", "offer"),
                                      sdp=event.get("sdp", ""))
@@ -443,6 +465,71 @@ class App:
 
     # -- calls -------------------------------------------------------------
 
+    def _call_watchdog(self):
+        """Check the call deadlines a few times a second."""
+        while True:
+            time.sleep(0.25)
+            try:
+                self._call_deadlines()
+            except Exception:
+                pass
+
+    def _call_deadlines(self):
+        """Has any wait in the running call run out?
+
+        Three waits matter: the phone never accepts our invite, it accepts and
+        then never answers the offer, or our window rings with nobody picking up.
+        Each one ends the call here and tells the phone, so neither side is left
+        holding a call the other side has already forgotten.
+        """
+        now = time.time()
+        limits = self.call_limits
+        give_up = None
+        resend = False
+        with self.call_cond:
+            state = self.call["state"]
+            if state == "idle":
+                return
+            since = (self.call.get("since") or 0) / 1000.0
+            offer_at = self.call.get("offer_sent") or 0
+            answer_at = self.call.get("answered_at") or 0
+            waited = now - since if since else 0.0
+            if state == "outgoing" and waited >= limits["ring"]:
+                give_up = (core.CALL_END, "الموبايل مردّش على المكالمة",
+                           "المكالمة اتقفلت: الموبايل مردّش")
+            elif state == "incoming" and waited >= limits["incoming"]:
+                give_up = (core.CALL_DECLINE, "محدش رد على المكالمة",
+                           "المكالمة اتقفلت: محدش رد")
+            elif state == "connecting":
+                if offer_at and not answer_at:
+                    if now - offer_at >= limits["answer"]:
+                        give_up = (core.CALL_END, "الموبايل مابعتش رد الوسائط، جرّب تاني",
+                                   "المكالمة اتقفلت: مفيش رد وسائط من الموبايل")
+                    elif now - offer_at >= limits["retry"] and not self.call.get("retried"):
+                        self.call["retried"] = True
+                        resend = True
+                else:
+                    started = answer_at or since
+                    if started and now - started >= limits["connect"]:
+                        give_up = (core.CALL_END, "الصوت مابوصلش، جرّب تاني",
+                                   "المكالمة اتقفلت: الوسائط مابوصلتش")
+        if give_up:
+            self._call_give_up(*give_up)
+        elif resend:
+            self.push_signal("retry-offer")
+            self.log_event("عدت إرسال العرض للموبايل")
+
+    def _call_give_up(self, frame, message, log_text):
+        """End a call that ran out of time: tell the phone, then the window."""
+        with self.call_cond:
+            peer_id = self.call["peer"]
+        conn = self.client.conns.get(peer_id) if peer_id else None
+        if conn is not None and not conn.closed:
+            self.client.send_control(conn, frame, {})
+        self._call_reset(message)
+        self.push_signal("failed", reason=message)
+        self.log_event(log_text)
+
     def call_snapshot(self):
         with self.call_cond:
             snap = dict(self.call)
@@ -476,7 +563,8 @@ class App:
         with self.call_cond:
             self.call.update({"state": "idle", "peer": "", "name": "", "video": False,
                               "muted": False, "camera": False, "error": error,
-                              "since": 0, "started": 0})
+                              "since": 0, "started": 0,
+                              "offer_sent": 0, "answered_at": 0, "retried": False})
             self.call_cond.notify_all()
 
     def _call_peer_conn(self):
@@ -549,6 +637,14 @@ class App:
         if not sdp:
             raise ValueError("SDP فاضي")
         self.client.send_control(conn, core.CALL_SDP, {"type": kind, "sdp": str(sdp)})
+        with self.call_cond:
+            if kind == "offer":
+                self.call["offer_sent"] = time.time()
+                self.call["answered_at"] = 0
+                self.call["retried"] = False
+            else:
+                self.call["answered_at"] = time.time()
+            self.call_cond.notify_all()
         return {"ok": True}
 
     def send_ice(self, mid, index, candidate):
@@ -1358,7 +1454,13 @@ PAGE = r"""<!doctype html>
   .call-videos #localVideo { position: absolute; inset-inline-end: 12px; bottom: 12px; width: 26%;
     max-width: 190px; border-radius: 12px; border: 1px solid rgba(255,255,255,.28); background: #000; }
   .call-videos.voice #remoteVideo, .call-videos.voice #localVideo { display: none; }
-  .call-videos.voice { min-height: 120px; }
+  .call-videos.voice { min-height: 150px; background: transparent; }
+  .call-avatar { display: none; flex-direction: column; align-items: center; gap: 8px; }
+  .call-videos.voice .call-avatar { display: flex; }
+  .call-avatar b { width: 92px; height: 92px; border-radius: 50%; display: grid; place-items: center;
+    font-size: 34px; font-weight: 700; color: var(--primary); background: var(--primary-soft);
+    border: 1px solid var(--outline); }
+  .call-avatar small { color: var(--muted); font-size: 12px; }
   .call-msg { text-align: center; color: var(--muted); font-size: 13px; min-height: 18px; }
   .call-controls { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
   .call-controls button { min-width: 104px; }
@@ -1527,6 +1629,7 @@ PAGE = r"""<!doctype html>
     <div class="call-videos" id="callVideos">
       <video id="remoteVideo" autoplay playsinline></video>
       <video id="localVideo" autoplay playsinline muted></video>
+      <div class="call-avatar" id="callAvatar"><b id="callAvatarText">ق</b><small id="callAvatarHint">مكالمة صوت</small></div>
     </div>
     <div class="call-msg" id="callMsg"></div>
     <div class="call-controls" id="callControls"></div>
@@ -1711,6 +1814,11 @@ function renderCall() {
                   connecting: "بجهّز الصوت والصورة...", active: "المكالمة شغالة"};
   document.getElementById("callMsg").textContent = call.error || labels[call.state] || "";
   document.getElementById("callVideos").classList.toggle("voice", !call.video);
+  // A voice call has no picture to show: the peer's initial instead of a black slab.
+  const who = (call.name || peerName(call.peer) || "قريب").trim();
+  document.getElementById("callAvatarText").textContent = who.charAt(0);
+  document.getElementById("callAvatarHint").textContent =
+    call.video ? "مكالمة فيديو" : "مكالمة صوت";
   const controls = document.getElementById("callControls");
   const button = (id, text, cls) => `<button id="${id}" class="${cls || ""}">${text}</button>`;
   if (call.state === "incoming") {
@@ -1724,6 +1832,9 @@ function renderCall() {
   }
   const devices = document.getElementById("callDevices");
   devices.style.display = (call.state === "incoming" || call.state === "idle") ? "none" : "flex";
+  // A voice call has no camera to pick, so do not offer one.
+  const camRow = document.getElementById("camSelect");
+  if (camRow && camRow.parentElement) camRow.parentElement.style.display = call.video ? "" : "none";
   const wire = (id, fn) => { const el = document.getElementById(id); if (el) el.onclick = fn; };
   wire("acceptCall", () => answerCall());
   wire("declineCall", () => refuseCall());
@@ -2037,6 +2148,27 @@ async function handleSignal(sig) {
   }
   if (sig.type === "declined") { teardown(false); toast("الجهاز رفض المكالمة"); return; }
   if (sig.type === "ended") { teardown(false); toast(sig.reason || "المكالمة خلصت"); return; }
+  if (sig.type === "retry-offer") {
+    if (!pc || call.state !== "connecting") return;
+    const local = pc.localDescription;
+    if (local && local.type === "offer") {
+      try {
+        await api("/api/call/sdp", {type: "offer", sdp: local.sdp});
+        logCall("عدت إرسال العرض (offer) تاني");
+      } catch (e) {}
+    }
+    return;
+  }
+  if (sig.type === "failed") {
+    const who = call.name || peerName(call.peer);
+    const wasVideo = !!call.video;
+    teardown(false);
+    call = {state: "idle", peer: "", name: who, video: wasVideo, muted: false,
+            camera: false, error: sig.reason || "المكالمة وقفت"};
+    callVisible(true); renderCall();
+    logCall("المكالمة وقفت: " + (sig.reason || ""));
+    return;
+  }
 }
 
 async function pollSignals() {
@@ -2716,6 +2848,16 @@ def main(argv=None):
     parser.add_argument("--files-demo", default="",
                         help="browse a local folder as if it were the phone (testing the files panel)")
     parser.add_argument("--files-dest", default="", help="where pulled files land")
+    parser.add_argument("--call-ring-seconds", type=float, default=0,
+                        help="how long an outgoing call rings before giving up")
+    parser.add_argument("--call-answer-seconds", type=float, default=0,
+                        help="how long to wait for the phone's media answer")
+    parser.add_argument("--call-retry-seconds", type=float, default=0,
+                        help="when to send the offer a second time")
+    parser.add_argument("--call-incoming-seconds", type=float, default=0,
+                        help="how long the window rings before it gives up")
+    parser.add_argument("--call-connect-seconds", type=float, default=0,
+                        help="how long media may take to connect before giving up")
     parser.add_argument("--version", action="version", version="qareeb-gui " + core.VERSION)
     args = parser.parse_args(argv)
 

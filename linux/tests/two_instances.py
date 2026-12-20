@@ -59,8 +59,13 @@ check("install.sh installs to ~/.local/bin in a clean HOME",
       inst.returncode == 0 and os.path.isfile(binary) and os.access(binary, os.X_OK),
       inst.stdout + inst.stderr)
 ver = subprocess.run([binary, "--version"], capture_output=True, text=True, env=env_clean)
-check("installed binary runs and reports its version", ver.stdout.strip() == "qareeb 0.1.0",
-      ver.stdout + ver.stderr)
+# The version lives in the source, not in this test: read it, so a release bump
+# never turns this into a false failure.
+source = open(os.path.join(CLIENT_SRC, "qareeb.py"), encoding="utf-8").read()
+wanted = re.search(r'^VERSION\s*=\s*"([^"]+)"', source, re.M)
+wanted = "qareeb " + (wanted.group(1) if wanted else "?")
+check("installed binary runs and reports its version", ver.stdout.strip() == wanted,
+      (ver.stdout + ver.stderr, wanted))
 
 home_a = fresh(os.path.join(base, "home-a"))
 home_b = fresh(os.path.join(base, "home-b"))
