@@ -107,27 +107,32 @@ class FrameReader(input: InputStream) {
     private val header = ByteArray(Wire.HEADER_SIZE)
 
     fun read(): Frame? {
-        try {
-            stream.readFully(header)
-        } catch (e: EOFException) {
-            return null
+        // A frame type this build does not know is skipped whole, not treated as a broken link:
+        // an older phone must keep talking to a newer desktop that added a command, and the
+        // length in the header is enough to step over it.
+        while (true) {
+            try {
+                stream.readFully(header)
+            } catch (e: EOFException) {
+                return null
+            }
+            if (header[0] != Wire.MAGIC[0] || header[1] != Wire.MAGIC[1] ||
+                header[2] != Wire.MAGIC[2] || header[3] != Wire.MAGIC[3]
+            ) {
+                throw IOException("Not a Qareeb stream")
+            }
+            val length = ((header[6].toInt() and 0xFF) shl 24) or
+                ((header[7].toInt() and 0xFF) shl 16) or
+                ((header[8].toInt() and 0xFF) shl 8) or
+                (header[9].toInt() and 0xFF)
+            if (length < 0 || length > Wire.MAX_PAYLOAD) {
+                throw IOException("Frame too large")
+            }
+            val type = FrameType.fromCode(header[4].toInt() and 0xFF)
+            val payload = ByteArray(length)
+            if (length > 0) stream.readFully(payload)
+            if (type == null) continue
+            return Frame(type, payload)
         }
-        if (header[0] != Wire.MAGIC[0] || header[1] != Wire.MAGIC[1] ||
-            header[2] != Wire.MAGIC[2] || header[3] != Wire.MAGIC[3]
-        ) {
-            throw IOException("Not a Qareeb stream")
-        }
-        val type = FrameType.fromCode(header[4].toInt() and 0xFF)
-            ?: throw IOException("Unknown frame type")
-        val length = ((header[6].toInt() and 0xFF) shl 24) or
-            ((header[7].toInt() and 0xFF) shl 16) or
-            ((header[8].toInt() and 0xFF) shl 8) or
-            (header[9].toInt() and 0xFF)
-        if (length < 0 || length > Wire.MAX_PAYLOAD) {
-            throw IOException("Frame too large")
-        }
-        val payload = ByteArray(length)
-        if (length > 0) stream.readFully(payload)
-        return Frame(type, payload)
     }
 }

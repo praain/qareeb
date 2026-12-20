@@ -58,13 +58,16 @@ class WireTest {
     }
 
     @Test
-    fun `an unknown frame type is refused`() {
+    fun `an unknown frame type is skipped, so an older build keeps talking to a newer one`() {
         val out = ByteArrayOutputStream()
-        val header = byteArrayOf(0x51, 0x52, 0x42, 0x31, 0x7F, 0, 0, 0, 0, 0)
-        out.write(header)
-        assertThrows(IOException::class.java) {
-            FrameReader(ByteArrayInputStream(out.toByteArray())).read()
-        }
+        // A frame of a type this build does not know, carrying a body, then a text frame.
+        val unknown = byteArrayOf(0x51, 0x52, 0x42, 0x31, 0x7F, 0, 0, 0, 0, 3)
+        out.write(unknown)
+        out.write(byteArrayOf(1, 2, 3))
+        FrameWriter(out).write(FrameType.TEXT, "hello".toByteArray())
+        val frame = FrameReader(ByteArrayInputStream(out.toByteArray())).read()
+        assertEquals(FrameType.TEXT, frame?.type)
+        assertEquals("hello", frame?.text())
     }
 
     @Test
