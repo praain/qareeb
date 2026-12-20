@@ -73,6 +73,54 @@ def load_settings():
         return {}
 
 
+def gvariant_text(text):
+    """One GVariant string literal, so gdbus gets the text and not the shell's idea of it."""
+    escaped = str(text).replace("\\", "\\\\").replace("'", "\\'")
+    return "'" + escaped + "'"
+
+
+def desktop_notify(title, body, app="قريب", timeout_ms=6000):
+    """One notification on the desktop, with nothing installed for it.
+
+    notify-send is the usual tool. When it is not there, the same notification goes
+    through the session bus with gdbus (every GLib desktop ships it), then with
+    dbus-send. Nothing is installed, and a machine with none of them just stays
+    quiet instead of failing.
+    """
+    commands = []
+    sender = shutil.which("notify-send")
+    if sender:
+        commands.append([sender, "-a", app, "-t", str(timeout_ms), "-i", "qareeb",
+                         str(title), str(body)])
+    gdbus = shutil.which("gdbus")
+    if gdbus:
+        commands.append([gdbus, "call", "--session", "--dest", "org.freedesktop.Notifications",
+                         "--object-path", "/org/freedesktop/Notifications",
+                         "--method", "org.freedesktop.Notifications.Notify",
+                         gvariant_text(app), "0", gvariant_text("qareeb"),
+                         gvariant_text(title), gvariant_text(body),
+                         "@as []", "@a{sv} {}", str(int(timeout_ms))])
+    dbus_send = shutil.which("dbus-send")
+    if dbus_send:
+        commands.append([dbus_send, "--session", "--type=method_call",
+                         "--dest=org.freedesktop.Notifications",
+                         "/org/freedesktop/Notifications",
+                         "org.freedesktop.Notifications.Notify",
+                         "string:" + str(app), "uint32:0", "string:qareeb",
+                         "string:" + str(title), "string:" + str(body),
+                         "array:string:", "dict:string:string:",
+                         "int32:%d" % int(timeout_ms)])
+    for command in commands:
+        try:
+            done = subprocess.run(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                  timeout=4)
+            if done.returncode == 0:
+                return True
+        except (OSError, subprocess.SubprocessError):
+            continue
+    return False
+
+
 def save_settings(data):
     try:
         os.makedirs(os.path.dirname(SETTINGS_PATH), exist_ok=True)
@@ -106,6 +154,12 @@ class App:
         if self.theme_accent not in ("teal", "blue", "purple", "amber", "rose"):
             self.theme_accent = "teal"
         self.ftp_on = bool(settings.get("ftp_on", True))
+        # Desktop notifications: only when the window is not the thing he is looking at.
+        self.notify_on = bool(settings.get("notify", True))
+        if getattr(args, "no_notifications", False):
+            self.notify_on = False
+        self.window_focused = False
+        self.focus_at = 0.0
         self.ftp_wanted_port = int(getattr(args, "ftp_port", 0) or settings.get("ftp_port")
                                    or core.FTP_PORT)
         self.ftp_user = settings.get("ftp_user") or ""
@@ -156,6 +210,31 @@ class App:
             self.log.append({"ts": int(time.time() * 1000), "text": text})
             if len(self.log) > 300:
                 del self.log[:100]
+
+    # -- desktop notifications ---------------------------------------------
+
+    def set_focus(self, focused):
+        """The page says whether it is the window he is looking at right now."""
+        self.window_focused = bool(focused)
+        self.focus_at = time.time()
+        return {"ok": True, "focused": self.window_focused}
+
+    def window_in_front(self):
+        """True while the page says it is focused and that report is recent.
+
+        A closed window stops reporting, so a stale report counts as unfocused:
+        that is exactly when a notification is worth showing.
+        """
+        if not self.window_focused:
+            return False
+        return (time.time() - self.focus_at) < 40.0
+
+    def notify_desktop(self, title, body):
+        """A desktop notification, unless he is already looking at the window."""
+        if not self.notify_on or self.window_in_front():
+            return False
+        threading.Thread(target=desktop_notify, args=(title, body), daemon=True).start()
+        return True
 
     # -- identity ----------------------------------------------------------
 
@@ -208,6 +287,13 @@ class App:
             if handler is not None:
                 handler(event)
             return
+        # A call or a file that lands while he is in another window is worth a
+        # notification; when the window is in front it would only be noise.
+        if kind == "call-invite":
+            self.notify_desktop("مكالمة " + ("فيديو" if event.get("video") else "صوت"),
+                                "من %s" % (event.get("name") or "جهاز"))
+        elif kind == "file":
+            self.notify_desktop("وصل ملف", str(event.get("name") or "ملف"))
         if kind == "file-start" and self.pull_queue:
             self._pull_started(event.get("name", ""), event.get("size"))
         elif kind == "file" and self.pull_queue:
@@ -956,6 +1042,7 @@ class App:
                 "ftp_port": self.ftp_wanted_port,
                 "ftp_user": self.ftp_user,
                 "ftp_pin": self.ftp_pin,
+                "notify": self.notify_on,
                 "folder": self.recv,
                 "phone_user": settings.get("phone_user") or "qareeb",
                 "phone_pin": settings.get("phone_pin") or "",
@@ -993,6 +1080,9 @@ class App:
             if accent in ("teal", "blue", "purple", "amber", "rose"):
                 self.theme_accent = accent
                 settings["accent"] = accent
+        if "notify" in payload:
+            self.notify_on = bool(payload["notify"])
+            settings["notify"] = self.notify_on
         if "ftp_on" in payload:
             self.ftp_on = bool(payload["ftp_on"])
             settings["ftp_on"] = self.ftp_on
@@ -1623,6 +1713,11 @@ PAGE = r"""<!doctype html>
         <div class="hint">ده الاسم اللي بيظهر في تطبيق الموبايل.</div>
       </div>
       <div class="card">
+        <h3>إشعارات سطح المكتب</h3>
+        <label class="switch"><input type="checkbox" id="setNotify"> إشعار لما الموبايل يتصل أو يبعت ملف والنافذة مش في المقدمة</label>
+        <div class="hint">مفيش إشعار وانت شغال في النافذة؛ الإشعار بيطلع بس لما تكون في حاجة تانية أو النافذة مقفولة.</div>
+      </div>
+      <div class="card">
         <h3>نقل الملفات (FTP)</h3>
         <label class="switch"><input type="checkbox" id="setFtpOn"> شغّل سيرفر FTP على اللاب</label>
         <div class="row"><span>المنفذ</span><input type="number" id="setFtpPort" style="max-width:110px"></div>
@@ -1798,6 +1893,7 @@ function renderFtp() {
   const s = state.settings;
   document.getElementById("setName").value = s.name;
   document.getElementById("setFtpOn").checked = s.ftp_on;
+  document.getElementById("setNotify").checked = s.notify !== false;
   document.getElementById("setFtpPort").value = s.ftp_port;
   document.getElementById("setFtpUser").value = s.ftp_user || "";
   document.getElementById("setFtpPin").value = s.ftp_pin || "";
@@ -2530,6 +2626,7 @@ async function saveSettings() {
   const payload = {
     name: document.getElementById("setName").value,
     ftp_on: document.getElementById("setFtpOn").checked,
+    notify: document.getElementById("setNotify").checked,
     ftp_port: parseInt(document.getElementById("setFtpPort").value || "2221", 10),
     ftp_user: document.getElementById("setFtpUser").value,
     ftp_pin: document.getElementById("setFtpPin").value,
@@ -2628,6 +2725,17 @@ dropZone.addEventListener("drop", e => {
 });
 try { if (window.Notification && Notification.permission === "default") Notification.requestPermission(); } catch (e) {}
 refresh();
+/* The window tells the server whether it is the thing he is looking at, so a
+   desktop notification only fires when it is not. */
+async function reportFocus() {
+  try { await api("/api/focus", {focused: document.hasFocus() && !document.hidden}); }
+  catch (e) {}
+}
+window.addEventListener("focus", reportFocus);
+window.addEventListener("blur", reportFocus);
+document.addEventListener("visibilitychange", reportFocus);
+setInterval(reportFocus, 15000);
+reportFocus();
 setInterval(refresh, 1200);
 startPolling();
 const startTab = (location.hash || "").replace("#", "");
@@ -2737,6 +2845,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._json({"ok": True})
             elif path == "/api/settings":
                 self._json(self.app.apply_settings(self._payload()))
+            elif path == "/api/focus":
+                self._json(self.app.set_focus(self._payload().get("focused")))
             elif path in ("/api/file", "/api/ftp/put"):
                 peer = query.get("peer", [""])[0]
                 filename, data = parse_multipart(self._body(), self.headers.get("Content-Type"))
@@ -2880,6 +2990,8 @@ def main(argv=None):
                         help="how long the window rings before it gives up")
     parser.add_argument("--call-connect-seconds", type=float, default=0,
                         help="how long media may take to connect before giving up")
+    parser.add_argument("--no-notifications", action="store_true",
+                        help="never show a desktop notification")
     parser.add_argument("--version", action="version", version="qareeb-gui " + core.VERSION)
     args = parser.parse_args(argv)
 
