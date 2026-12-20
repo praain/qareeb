@@ -296,6 +296,24 @@ class App:
             return False
         return (time.time() - self.focus_at) < 40.0
 
+    # Desktop notifications are written by the server, so they carry their own
+    # two wordings and pick one by the window's language, the same as the page.
+    NOTIFY_TEXT = {
+        "notify.call.video": ("مكالمة فيديو", "Video call"),
+        "notify.call.voice": ("مكالمة صوت", "Voice call"),
+        "notify.call.from": ("من {name}", "from {name}"),
+        "notify.file.in": ("وصل ملف", "File received"),
+        "notify.file.name": ("{name}", "{name}"),
+        "notify.device": ("جهاز", "a device"),
+        "notify.file": ("ملف", "a file"),
+    }
+
+    def tr(self, key, **args):
+        """One notification phrase in the window's language."""
+        arabic, english = self.NOTIFY_TEXT[key]
+        text = english if self.lang == "en" else arabic
+        return text.format(**args) if args else text
+
     def notify_desktop(self, title, body):
         """A desktop notification, unless he is already looking at the window."""
         if not self.notify_on or self.window_in_front():
@@ -357,10 +375,13 @@ class App:
         # A call or a file that lands while he is in another window is worth a
         # notification; when the window is in front it would only be noise.
         if kind == "call-invite":
-            self.notify_desktop("مكالمة " + ("فيديو" if event.get("video") else "صوت"),
-                                "من %s" % (event.get("name") or "جهاز"))
+            self.notify_desktop(self.tr("notify.call.video" if event.get("video")
+                                         else "notify.call.voice"),
+                                self.tr("notify.call.from",
+                                        name=event.get("name") or self.tr("notify.device")))
         elif kind == "file":
-            self.notify_desktop("وصل ملف", str(event.get("name") or "ملف"))
+            self.notify_desktop(self.tr("notify.file.in"),
+                                str(event.get("name") or self.tr("notify.file")))
         if kind == "file-start" and self.pull_queue:
             self._pull_started(event.get("name", ""), event.get("size"))
         elif kind == "file" and self.pull_queue:
@@ -2822,6 +2843,22 @@ const I18N = {
  "devices.online": {
   "ar": "متصل",
   "en": "online"
+ },
+ "notify.online": {
+  "ar": "{name} بقى على الشبكة",
+  "en": "{name} is online"
+ },
+ "notify.call.in.video": {
+  "ar": "مكالمة فيديو من {name}",
+  "en": "Video call from {name}"
+ },
+ "notify.call.in.voice": {
+  "ar": "مكالمة صوت من {name}",
+  "en": "Voice call from {name}"
+ },
+ "notify.device": {
+  "ar": "جهاز",
+  "en": "a device"
  }
 };
 let lang = "ar";
@@ -2912,7 +2949,7 @@ function renderPeers() {
   document.getElementById("me").textContent = state.name + " · " + state.id.slice(0, 8);
   peers.forEach(p => {
     const was = knownOnline[p.id];
-    if (p.online && was === false) notify(p.name + " بقى على الشبكة");
+    if (p.online && was === false) notify(t("notify.online", {name: p.name}));
     knownOnline[p.id] = p.online;
   });
   if (!peers.length) {
@@ -3364,7 +3401,7 @@ async function handleSignal(sig) {
     call = {state: "incoming", peer: sig.peer, name: sig.name || peerName(sig.peer), video: !!sig.video,
             muted: false, camera: !!sig.video, error: ""};
     callVisible(true); renderCall(); startRing();
-    notify("مكالمة " + (sig.video ? "فيديو " : "صوت ") + "من " + (call.name || "جهاز"));
+    notify(t(sig.video ? "notify.call.in.video" : "notify.call.in.voice", {name: call.name || t("notify.device")}));
     return;
   }
   if (sig.type === "accepted") {
@@ -3690,7 +3727,7 @@ async function refresh() {
       call = {state: "incoming", peer: server.peer, name: server.name, video: !!server.video,
               muted: false, camera: !!server.video, error: ""};
       callVisible(true); renderCall(); startRing();
-      notify("مكالمة " + (server.video ? "فيديو " : "صوت ") + "من " + (server.name || "جهاز"));
+      notify(t(server.video ? "notify.call.in.video" : "notify.call.in.voice", {name: server.name || t("notify.device")}));
     } else if (server.state === "idle" && call.state !== "idle" && !pc) {
       teardown(false);
     }

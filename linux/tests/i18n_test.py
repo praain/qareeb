@@ -86,6 +86,11 @@ def main():
           'settings.get("mode") or "dark"' in source and 'settingsOf().mode || "dark"' in source
           and '"lang"' not in source[source.index('settings.get("mode")'):source.index('settings.get("mode")') + 60])
 
+    notify_block = source[source.index("NOTIFY_TEXT = {"):source.index("def tr(self, key")]
+    check("desktop notifications have both wordings and pick by language",
+          notify_block.count("(\"") >= 7 and 'self.notify_desktop(self.tr("notify.call.video"' in source
+          and 'self.notify_desktop(self.tr("notify.file.in")' in source)
+
     failed = [name for name, ok in checks if not ok]
     print("\n%d checks, %d failed" % (len(checks), len(failed)))
     return 1 if failed else 0
