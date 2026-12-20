@@ -65,6 +65,19 @@ def load_net():
 
 netinfo = load_net()
 
+def load_wifi():
+    here = os.path.dirname(os.path.abspath(__file__))
+    if here not in sys.path:
+        sys.path.insert(0, here)
+    try:
+        import qareeb_wifi
+        return qareeb_wifi
+    except Exception:
+        return None
+
+
+wifiinfo = load_wifi()
+
 SETTINGS_PATH = os.path.join(core.CONFIG_DIR, "qareeb", "desktop.json")
 
 # Call deadlines. A real phone on a home network can miss a frame, sit behind a
@@ -203,6 +216,14 @@ class App:
         }
         self.signals = []
         self.sig_seq = 0
+        # Wi-Fi over time: one sampler feeds the chart, the change log and the
+        # distance estimate, and it reads through the same cached snapshot as the tab.
+        self.wifi = None
+        if wifiinfo is not None:
+            self.wifi = wifiinfo.WifiMonitor(reader=lambda: self.net_state(max_age=2.0),
+                                             interval=3.0)
+            self.wifi.start()
+            threading.Thread(target=self.wifi.probe_ftm, daemon=True).start()
         threading.Thread(target=self._call_watchdog, daemon=True).start()
         self.first_seen = {}
         self.files = (DemoPhoneFiles(self, args.files_demo) if getattr(args, "files_demo", "")
@@ -1731,6 +1752,18 @@ PAGE = r"""<!doctype html>
         <table class="kv" id="netTable"><tr><td>لسه</td><td></td></tr></table>
       </div>
       <div class="card">
+        <h3>الواي فاي مع الوقت</h3>
+        <div class="row">
+          <span class="badge" id="wifiNow">لسه</span>
+          <span class="badge" id="wifiStats">لسه</span>
+          <span class="badge" id="wifiDistance">لسه</span>
+          <span class="badge" id="wifiFtm">لسه</span>
+        </div>
+        <canvas id="wifiChart" height="180" style="width:100%;height:180px"></canvas>
+        <div class="hint" id="wifiNote">الإشارة بالـdBm على الوقت. المسافة تقدير، والنطاق بيوضح الفرق.</div>
+        <div class="log" id="wifiChanges"></div>
+      </div>
+      <div class="card">
         <h3>الأدوات والصلاحيات</h3>
         <div class="hint">القراءة بأدوات النظام الموجودة، وبدون root قدر الإمكان. اللي مش متاح بيظهر مش متاح، مش برقم مزيف.</div>
         <table class="kv" id="netTools"><tr><td>لسه</td><td></td></tr></table>
@@ -2696,7 +2729,7 @@ document.querySelectorAll(".tab").forEach(el => el.onclick = () => {
   tab = el.dataset.tab;
   document.getElementById("panel-" + tab).classList.add("active");
   if (tab === "admin") loadFtpFiles();
-  if (tab === "net") loadNet();
+  if (tab === "net") { loadNet(); loadWifi(); startWifiTicker(); }
   if (tab === "files" && state && state.files && state.files.wired) { filesLoadedFor = "auto"; loadFiles(filesPath); }
 });
 /* ---------------------------------------------------------------- network */
@@ -2749,6 +2782,83 @@ async function loadNet() {
   catch (e) { netData = {error: "مش قادر أقرا الشبكة: " + e.message}; }
   renderNet();
 }
+/* Wi-Fi over time: the readings as they arrive, drawn on a plain canvas. */
+let wifiData = null, wifiTimer = null;
+function drawWifiChart(samples) {
+  const canvas = document.getElementById("wifiChart");
+  if (!canvas) return;
+  const ratio = window.devicePixelRatio || 1;
+  const width = canvas.clientWidth || 600, height = 180;
+  canvas.width = width * ratio; canvas.height = height * ratio;
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  ctx.clearRect(0, 0, width, height);
+  const style = getComputedStyle(document.documentElement);
+  const grid = style.getPropertyValue("--outline") || "#ddd";
+  const accent = style.getPropertyValue("--primary") || "#0B6B5B";
+  const top = -30, bottom = -95;
+  const y = value => (value - top) / (bottom - top) * height;
+  ctx.strokeStyle = grid; ctx.fillStyle = grid; ctx.font = "11px system-ui"; ctx.lineWidth = 1;
+  [-40, -60, -80].forEach(level => {
+    ctx.beginPath(); ctx.moveTo(0, y(level)); ctx.lineTo(width, y(level)); ctx.stroke();
+    ctx.fillText(level + " dBm", 6, y(level) - 4);
+  });
+  const points = (samples || []).filter(s => typeof s.rssi_dbm === "number");
+  if (points.length < 2) {
+    ctx.fillText("مفيش قراءات كفاية لسه", width / 2 - 60, height / 2);
+    return;
+  }
+  const step = width / Math.max(1, points.length - 1);
+  ctx.strokeStyle = accent; ctx.lineWidth = 2; ctx.beginPath();
+  points.forEach((point, index) => {
+    const x = index * step, yy = Math.max(2, Math.min(height - 2, y(point.rssi_dbm)));
+    if (index === 0) ctx.moveTo(x, yy); else ctx.lineTo(x, yy);
+  });
+  ctx.stroke();
+  const last = points[points.length - 1];
+  ctx.fillStyle = accent;
+  ctx.beginPath();
+  ctx.arc((points.length - 1) * step, Math.max(2, Math.min(height - 2, y(last.rssi_dbm))), 3.5, 0, 6.3);
+  ctx.fill();
+}
+function renderWifi() {
+  const data = wifiData || {};
+  const now = data.now || {};
+  const stats = data.stats || {};
+  const distance = data.distance;
+  const set = (id, text) => { const el = document.getElementById(id); if (el) el.textContent = text; };
+  set("wifiNow", now.rssi_dbm === null || now.rssi_dbm === undefined
+      ? "الإشارة: مش متاحة" : `الإشارة: ${now.rssi_dbm} dBm` +
+        (now.channel ? ` · قناة ${now.channel}` : "") +
+        (now.width_mhz ? ` · عرض ${now.width_mhz} MHz` : "") +
+        (now.link_speed_mbps ? ` · ${now.link_speed_mbps} Mbit/s` : ""));
+  set("wifiStats", stats.count
+      ? `متوسط ${stats.average} · أفضل ${stats.best} · أضعف ${stats.worst} (${stats.count} قراءة)`
+      : "مفيش قراءات لسه");
+  set("wifiDistance", distance
+      ? `المسافة للراوتر: تقدير ${distance.meters} م (بين ${distance.range_m[0]} و${distance.range_m[1]} م)`
+      : "المسافة: مش متاحة (مفيش قراءة إشارة)");
+  const ftm = data.ftm || {};
+  set("wifiFtm", ftm.ftm ? "الكارت بيدعم FTM: " + (ftm.role || "مدعوم")
+      : "FTM مش متاح" + (ftm.error ? ": " + ftm.error : " على الكارت ده"));
+  set("wifiNote", data.note || "");
+  drawWifiChart(data.samples);
+  const changes = (data.changes || []).slice(-6).map(change =>
+    `<div><span class="t">${esc(timeText(change.t * 1000))}</span>
+      <span>${esc(change.what)}: ${esc(change.from || "")} ← ${esc(change.to || "")}</span></div>`).join("");
+  document.getElementById("wifiChanges").innerHTML = changes
+    || `<div class="empty">مفيش تغييرات مسجلة</div>`;
+}
+async function loadWifi() {
+  try { wifiData = await api("/api/wifi"); }
+  catch (e) { wifiData = {available: false, error: e.message}; }
+  renderWifi();
+}
+function startWifiTicker() {
+  if (wifiTimer) return;
+  wifiTimer = setInterval(() => { if (tab === "net") loadWifi(); else stopWifiTicker(); }, 3000);
+}
+function stopWifiTicker() { if (wifiTimer) { clearInterval(wifiTimer); wifiTimer = null; } }
 document.getElementById("netRefresh").onclick = () => { netData = null; loadNet(); };
 document.getElementById("refresh").onclick = async () => { await api("/api/refresh", {}); refresh(); toast("بدور على الأجهزة..."); };
 document.getElementById("send").onclick = sendText;
@@ -2911,6 +3021,12 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/api/net":
             self._json(self.app.net_state())
+            return
+        if path == "/api/wifi":
+            if self.app.wifi is None:
+                self._json({"available": False, "error": "وحدة الواي فاي مش مثبتة"})
+            else:
+                self._json(self.app.wifi.status())
             return
         if path == "/api/state":
             self._json(self.app.state())

@@ -42,6 +42,7 @@ fetch qareeb.py "$DEST/qareeb"
 fetch qareeb_gui.py "$DEST/qareeb-gui"
 # The window reads its network picture from this module; without it the tab says so.
 fetch qareeb_net.py "$DEST/qareeb_net.py"
+fetch qareeb_wifi.py "$DEST/qareeb_wifi.py"
 chmod +x "$DEST/qareeb" "$DEST/qareeb-gui"
 
 # The app's own icon, when the repository has it. Without it the entry keeps a
@@ -86,6 +87,7 @@ echo "installed:"
 echo "  $DEST/qareeb-gui   the window (also in your applications menu as قريب)"
 echo "  $DEST/qareeb       the command-line client"
 echo "  $DEST/qareeb_net.py  the network reading module (used by the window)"
+echo "  $DEST/qareeb_wifi.py the Wi-Fi history, chart and distance estimate"
 if [ "$icon" = "qareeb" ]; then
     echo "  $ICONS/qareeb.png  the icon in your applications menu"
 fi

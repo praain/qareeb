@@ -38,6 +38,11 @@ def _run(args, timeout=TIMEOUT):
         return 127, "", str(exc)
 
 
+VERSION_ARGS = {"ip": ["-V"], "nmcli": ["--version"], "iw": ["--version"]}
+# When the version flag is not understood, a cheap read proves the tool runs.
+PROBE_ARGS = {"ip": ["-j", "link"], "nmcli": ["-t", "general"], "iw": ["dev"]}
+
+
 def probe(runner=None):
     """Which tools exist, what they answer, and whether this process is root."""
     runner = runner or _run
@@ -46,11 +51,15 @@ def probe(runner=None):
         path = shutil.which(name)
         entry = {"path": path or "", "version": "", "works": False, "error": ""}
         if path:
-            code, out, err = runner([path, "--version"])
+            code, out, err = runner([path] + VERSION_ARGS.get(name, ["--version"]))
             entry["version"] = (out or err).strip().splitlines()[0][:80] if (out or err) else ""
             entry["works"] = code == 0
             if code != 0:
-                entry["error"] = (err or "").strip()[:120]
+                # Some builds do not answer a version flag; ask them something harmless.
+                probe_code, probe_out, probe_err = runner([path] + PROBE_ARGS.get(name, []))
+                entry["works"] = probe_code == 0
+                if not entry["works"]:
+                    entry["error"] = (probe_err or err or "").strip()[:120]
         else:
             entry["error"] = "مش مثبت"
         tools[name] = entry
