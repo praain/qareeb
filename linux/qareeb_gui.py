@@ -214,6 +214,8 @@ class App:
             self._pull_finished(event.get("name", ""), event.get("path", ""), event.get("size"))
         elif kind == "file-reject" and self.pull_queue:
             self._pull_rejected(event.get("path"), event.get("error"))
+        elif kind == "file-incomplete" and self.pull_queue:
+            self._pull_interrupted(event.get("name", ""), event.get("have"), event.get("size"))
         with self.lock:
             if event.get("name"):
                 self.peer_names[peer] = event["name"]
@@ -237,6 +239,15 @@ class App:
                     self.add(peer, {"mine": False, "kind": "file", "name": event.get("name", "file"),
                                     "size": event.get("size", 0), "path": event.get("path", ""),
                                     "ts": int(time.time() * 1000)})
+            elif kind == "file-incomplete":
+                for item in reversed(self.chats.get(peer, [])):
+                    if item.get("kind") == "file" and item.get("pending"):
+                        item.update({"pending": False, "paused": True,
+                                     "received": int(event.get("have") or 0),
+                                     "size": int(event.get("size") or item.get("size") or 0)})
+                        break
+                self.log_event("انقطع نقل %s عند %s" % (
+                    event.get("name", ""), core.human(int(event.get("have") or 0))))
             elif kind == "connected":
                 self.add(peer, {"mine": False, "kind": "system", "text": "اتصل",
                                 "ts": int(time.time() * 1000)})
@@ -870,7 +881,9 @@ class App:
         if not self.pull_queue:
             return None
         record = self._pull_record(name)
-        path = unique_path(self.pull_dest, name)
+        # A partial from an earlier attempt is the same transfer: keep its name so the
+        # resume finds it instead of starting a second copy beside it.
+        path = core.find_partial(self.pull_dest, name, size) or unique_path(self.pull_dest, name)
         if record is not None:
             record.update({"state": "running", "size": int(size or 0), "path": path})
         return path
@@ -887,6 +900,15 @@ class App:
                            "path": path})
         if self.pull_queue and self.pull_queue[0] == (core.safe_name(name) or "file"):
             self.pull_queue.pop(0)
+
+    def _pull_interrupted(self, name, have, size):
+        """The link dropped mid-file: the partial stays and the next try resumes it."""
+        record = self._pull_record(name)
+        if record is not None:
+            record.update({"state": "paused", "received": int(have or 0),
+                           "size": int(size or record.get("size") or 0),
+                           "error": "انقطع النقل، جرّب تاني وهاي كمّل من مكانه"})
+        self.log_event("انقطع نقل %s عند %s" % (name, core.human(int(have or 0))))
 
     def _pull_failed(self, name, error):
         record = self._pull_record(name)

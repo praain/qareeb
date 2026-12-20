@@ -47,6 +47,11 @@ CHUNK_SIZE = 32 * 1024
 BEACON_PORT = 47821
 SERVICE_TYPE = "_qareeb._tcp"
 
+# A resumable transfer only pauses for the other side's RECEIPT on a big file.
+# docs/file-resume.md is the shared spec; the offset travels inside FILE_START.
+RESUME_WAIT_BYTES = 4 * 1024 * 1024
+RESUME_WAIT_SECONDS = 1.5
+
 HELLO = 1
 TEXT = 2
 FILE_START = 3
@@ -113,6 +118,26 @@ class Conn:
         self.connected_at = time.time()
         self.last_rx = None
         self.rtt_ms = 0
+        # The receiver's answer to a resume offer: {transfer id: bytes on disk}.
+        self.receipts = {}
+        self.receipt_cond = threading.Condition()
+
+    def note_receipt(self, transfer_id, have):
+        with self.receipt_cond:
+            self.receipts[str(transfer_id)] = int(have)
+            self.receipt_cond.notify_all()
+
+    def wait_receipt(self, transfer_id, timeout=RESUME_WAIT_SECONDS):
+        """Wait for the receiver's RECEIPT for this transfer; None if it never comes."""
+        deadline = time.time() + max(0.0, timeout)
+        with self.receipt_cond:
+            while True:
+                if str(transfer_id) in self.receipts:
+                    return self.receipts.pop(str(transfer_id))
+                left = deadline - time.time()
+                if left <= 0:
+                    return None
+                self.receipt_cond.wait(left)
 
     def send(self, ftype, payload=b""):
         if len(payload) > MAX_PAYLOAD:
@@ -195,6 +220,73 @@ def human(size):
             return ("%d %s" % (value, unit)) if unit == "B" else ("%.1f %s" % (value, unit))
         value /= 1024.0
     return "%.1f GB" % value
+
+
+# ------------------------------------------------- resumable transfers
+# docs/file-resume.md, the same spec the phone follows. No new frame type: the
+# offset rides inside FILE_START and comes back inside RECEIPT (6), which both
+# sides already know and older builds ignore. The rule that keeps this safe is
+# that the offset declared in FILE_START is the truth on disk - the receiver cuts
+# its partial to it before writing anything - so a lost RECEIPT costs the partial
+# and never the file.
+def part_paths(final_path):
+    """The partial file and its state file, beside the name the file will take."""
+    part = final_path + ".part"
+    return part, part + ".json"
+
+
+def read_part_state(path):
+    try:
+        with open(path, "r", encoding="utf-8") as handle:
+            data = json.load(handle)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def write_part_state(path, data):
+    try:
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump(data, handle, ensure_ascii=False)
+    except OSError:
+        pass
+
+
+def find_partial(folder, name, size):
+    """An unfinished transfer of this same file already in this folder, if any.
+
+    Returns the final path the partial belongs to, so a second attempt writes into
+    the same name and resumes instead of starting a new one beside it.
+    """
+    try:
+        entries = os.listdir(folder)
+    except OSError:
+        return None
+    for entry in entries:
+        if not entry.endswith(".part"):
+            continue
+        part = os.path.join(folder, entry)
+        known = read_part_state(part + ".json")
+        if known and known.get("name") == name and int(known.get("size") or -1) == int(size or 0):
+            return part[:-len(".part")]
+    return None
+
+
+def free_path(path):
+    """name.ext, then name (2).ext - a finished file is never overwritten."""
+    if not os.path.exists(path):
+        return path
+    folder, base = os.path.split(path)
+    stem, dot, suffix = base.rpartition(".")
+    if not dot:
+        stem, suffix = base, ""
+    counter = 2
+    while True:
+        tail = ("%s (%d)" % (stem, counter)) + (("." + suffix) if suffix else "")
+        candidate = os.path.join(folder, tail)
+        if not os.path.exists(candidate):
+            return candidate
+        counter += 1
 
 
 # ------------------------------------------------------------------- identity
@@ -596,6 +688,34 @@ class Client:
         incoming_size = 0
         received = 0
         rejecting = False
+        skip = 0
+        part_state = {}
+        part = ""
+        declared = 0
+        on_disk = 0
+        same = False
+        pending = False
+
+        def begin_stream():
+            """Cut the partial to the declared offset at the first byte, not before.
+
+            Cutting when FILE_START arrives would destroy the very partial the
+            RECEIPT just offered: the sender probes with have 0, hears M, and only
+            then declares have M. So the cut waits for the first chunk, or for
+            FILE_END when there is nothing left to send.
+            """
+            nonlocal handle, skip, pending
+            if not pending:
+                return
+            keep = min(declared, on_disk) if same else 0
+            handle = open(part, "r+b" if os.path.exists(part) else "w+b")
+            handle.truncate(keep)
+            handle.seek(keep)
+            skip = declared - keep
+            pending = False
+            part_state.update({"bytes": keep, "updated": int(time.time())})
+            write_part_state(part + ".json", part_state)
+
         try:
             while True:
                 frame = conn.recv()
@@ -620,11 +740,17 @@ class Client:
                     incoming_id = str(meta.get("id") or "")
                     incoming_name = str(meta.get("name") or "file")
                     incoming_size = int(meta.get("size") or 0)
+                    incoming_mime = str(meta.get("mime") or "application/octet-stream")
+                    # Where the sender says the stream starts. It is the truth on disk:
+                    # the partial is cut to it before a single byte is written, so a
+                    # lost RECEIPT costs the partial and never the file.
+                    want = max(0, min(int(meta.get("have") or 0), incoming_size))
+                    skip = 0
                     received = 0
                     rejecting = False
                     if self.max_file_bytes and incoming_size > self.max_file_bytes:
                         rejecting = True
-                        conn.send_json(FILE_REJECT, {"id": incoming_id})
+                        conn.send_json(FILE_REJECT, {"id": incoming_id, "error": "too_large"})
                         warn("%s offered %s (%s), over the %s limit - rejected"
                              % (conn.peer_name, incoming_name, human(incoming_size),
                                 human(self.max_file_bytes)))
@@ -636,25 +762,93 @@ class Client:
                                 target = self.file_sink(conn.peer_id, incoming_name, incoming_size)
                             except Exception:
                                 target = None
-                        incoming_path = target or os.path.join(
-                            self.recv_dir, "%d-%s" % (int(time.time()), safe_name(incoming_name)))
-                        handle = open(incoming_path, "wb")
-                        say("%s is sending %s (%s)" % (conn.peer_name, incoming_name, human(incoming_size)))
-                        self.notify({"kind": "file-start", "peer": conn.peer_id, "name": incoming_name,
-                                     "size": incoming_size})
+                        incoming_path = target or os.path.join(self.recv_dir, safe_name(incoming_name))
+                        if handle is not None:
+                            handle.close()
+                            handle = None
+                        part, state = part_paths(incoming_path)
+                        known = read_part_state(state)
+                        on_disk = os.path.getsize(part) if os.path.exists(part) else 0
+                        # The same file only when the id comes back, or when the name
+                        # returns with the same size. Anything else starts from zero.
+                        same = on_disk > 0 and (
+                            (known.get("id") and str(known.get("id")) == incoming_id)
+                            or (incoming_size > 0 and int(known.get("size") or -1) == incoming_size))
+                        mine = min(incoming_size, on_disk) if same else 0
+                        if mine > 0 and mine != want:
+                            conn.send_json(RECEIPT, {"id": incoming_id, "have": mine})
+                            say("%s is resuming %s at %s; this side has %s"
+                                % (conn.peer_name, incoming_name, human(want), human(mine)))
+                        declared = want
+                        pending = True
+                        skip = 0
+                        part_state = {"name": incoming_name, "size": incoming_size,
+                                      "bytes": min(want, on_disk) if same else 0,
+                                      "id": incoming_id, "mime": incoming_mime,
+                                      "updated": int(time.time())}
+                        write_part_state(state, part_state)
+                        say("%s is sending %s (%s)%s" % (
+                            conn.peer_name, incoming_name, human(incoming_size),
+                            (" from %s" % human(want)) if want else ""))
+                        self.notify({"kind": "file-start", "peer": conn.peer_id,
+                                     "name": incoming_name, "size": incoming_size,
+                                     "have": want})
                 elif ftype == FILE_CHUNK:
+                    if pending:
+                        begin_stream()
                     if handle is not None:
-                        handle.write(payload)
-                        received += len(payload)
+                        data = payload
+                        if skip > 0:
+                            drop = min(skip, len(data))
+                            skip -= drop
+                            data = data[drop:]
+                        if data:
+                            handle.write(data)
+                            received += len(data)
                 elif ftype == FILE_END:
+                    if pending:
+                        begin_stream()
                     if handle is not None:
                         handle.close()
                         handle = None
-                        say("saved %s from %s -> %s" % (incoming_name, conn.peer_name, incoming_path))
-                        self.notify({"kind": "file", "peer": conn.peer_id, "name": incoming_name,
-                                     "path": incoming_path, "size": received})
+                        part, state = part_paths(incoming_path)
+                        got = os.path.getsize(part) if os.path.exists(part) else 0
+                        if got >= incoming_size:
+                            final = free_path(incoming_path)
+                            try:
+                                os.replace(part, final)
+                            except OSError as exc:
+                                fail("could not finish %s (%s)" % (incoming_name, exc))
+                                final = ""
+                            try:
+                                os.remove(state)
+                            except OSError:
+                                pass
+                            if final:
+                                say("saved %s from %s -> %s"
+                                    % (incoming_name, conn.peer_name, final))
+                                self.notify({"kind": "file", "peer": conn.peer_id,
+                                             "name": incoming_name, "path": final, "size": got})
+                        else:
+                            part_state.update({"bytes": got, "updated": int(time.time())})
+                            write_part_state(state, part_state)
+                            warn("incomplete: %s kept at %s (%s of %s), the next attempt resumes it"
+                                 % (incoming_name, part, human(got), human(incoming_size)))
+                            self.notify({"kind": "file-incomplete", "peer": conn.peer_id,
+                                         "name": incoming_name, "path": part,
+                                         "size": incoming_size, "have": got})
                     if rejecting:
                         rejecting = False
+                elif ftype == RECEIPT:
+                    try:
+                        body = json.loads(payload.decode("utf-8", "replace") or "{}")
+                    except ValueError:
+                        body = {}
+                    receipt_id = str(body.get("id") or "")
+                    have = int(body.get("have") or 0)
+                    conn.note_receipt(receipt_id, have)
+                    self.notify({"kind": "receipt", "peer": conn.peer_id,
+                                 "id": receipt_id, "have": have})
                 elif ftype == FILE_REJECT:
                     try:
                         body = json.loads(payload.decode("utf-8", "replace") or "{}")
@@ -720,7 +914,7 @@ class Client:
                                      "mid": str(body.get("mid") or ""),
                                      "index": int(body.get("index") or 0),
                                      "candidate": str(body.get("candidate") or "")})
-                # HELLO, BYE and RECEIPT need no action.
+                # HELLO and BYE need no action.
         except (ProtocolError, OSError) as exc:
             if not self.quiet:
                 warn("connection with %s dropped (%s)" % (conn.peer_name, exc))
@@ -730,9 +924,13 @@ class Client:
                     handle.close()
                 except OSError:
                     pass
-                if incoming_path and os.path.exists(incoming_path) and received < incoming_size:
-                    warn("incomplete file kept at %s (%s of %s)"
-                         % (incoming_path, human(received), human(incoming_size)))
+                part, state = part_paths(incoming_path)
+                got = os.path.getsize(part) if os.path.exists(part) else 0
+                if got < incoming_size:
+                    part_state.update({"bytes": got, "updated": int(time.time())})
+                    write_part_state(state, part_state)
+                    warn("incomplete file kept at %s (%s of %s), the next attempt resumes it"
+                         % (part, human(got), human(incoming_size)))
             with self.lock:
                 if self.conns.get(conn.peer_id) is conn:
                     del self.conns[conn.peer_id]
@@ -758,20 +956,28 @@ class Client:
         except (OSError, ProtocolError):
             return False
 
-    def send_file(self, conn, path, display_name=None):
+    def send_file(self, conn, path, display_name=None, resume=True):
         size = os.path.getsize(path)
         if self.max_file_bytes and size > self.max_file_bytes:
             raise ValueError("file is %s, over the %s limit" % (human(size), human(self.max_file_bytes)))
         transfer_id = "t" + uuid.uuid4().hex[:12]
         mime = mimetypes.guess_type(path)[0] or "application/octet-stream"
-        conn.send_json(FILE_START, {
-            "id": transfer_id,
-            "name": display_name or os.path.basename(path),
-            "size": size,
-            "mime": mime,
-        })
+        name = display_name or os.path.basename(path)
+        start = 0
+        conn.send_json(FILE_START, {"id": transfer_id, "name": name, "size": size,
+                                    "mime": mime, "have": 0})
+        if resume and size > RESUME_WAIT_BYTES:
+            # Only a big file is worth a pause: the other side answers with what it
+            # really holds, and we say again, explicitly, where the stream starts.
+            have = conn.wait_receipt(transfer_id, RESUME_WAIT_SECONDS)
+            if have and 0 < have <= size:
+                conn.send_json(FILE_START, {"id": transfer_id, "name": name, "size": size,
+                                            "mime": mime, "have": have})
+                start = have
+                say("resuming %s at %s of %s" % (name, human(have), human(size)))
         sent = 0
         with open(path, "rb") as handle:
+            handle.seek(start)
             while True:
                 chunk = handle.read(CHUNK_SIZE)
                 if not chunk:
