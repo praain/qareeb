@@ -102,10 +102,14 @@ class Registry:
         record["id"] = str(device_id)
         record.setdefault("first_seen", now)
         record["last_seen"] = float(fields.pop("last_seen", now))
+        before = dict(record)
         record.update(_clean(dict(fields, id=record["id"])))
         record["first_seen"] = float(record.get("first_seen") or now)
         self.devices[record["id"]] = record
-        self.save()
+        # The window asks about devices every second; only a real change is
+        # worth a write, so a quiet network does not rewrite the file.
+        if record != before:
+            self.save()
         return dict(record)
 
     def get(self, device_id):

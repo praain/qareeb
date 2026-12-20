@@ -78,6 +78,20 @@ def load_wifi():
 
 wifiinfo = load_wifi()
 
+def load_registry():
+    """The device registry beside this file, or None when the install is older."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    if here not in sys.path:
+        sys.path.insert(0, here)
+    try:
+        import qareeb_registry
+        return qareeb_registry
+    except Exception:
+        return None
+
+
+registryinfo = load_registry()
+
 SETTINGS_PATH = os.path.join(core.CONFIG_DIR, "qareeb", "desktop.json")
 
 # Call deadlines. A real phone on a home network can miss a frame, sit behind a
@@ -191,6 +205,8 @@ class App:
         if getattr(args, "no_notifications", False):
             self.notify_on = False
         self.window_focused = False
+        # What this laptop knows about each phone, kept between runs.
+        self.registry = registryinfo.Registry() if registryinfo else None
         self.focus_at = 0.0
         self.ftp_wanted_port = int(getattr(args, "ftp_port", 0) or settings.get("ftp_port")
                                    or core.FTP_PORT)
@@ -321,6 +337,43 @@ class App:
         threading.Thread(target=desktop_notify, args=(title, body), daemon=True).start()
         return True
 
+    # -- device registry ---------------------------------------------------
+
+    def remember_device(self, device_id, **fields):
+        """One line in the registry: who this device is and when it was last here.
+
+        Nothing is invented: a field the phone did not send is left out, and the
+        registry keeps what it already had.
+        """
+        if self.registry is None or not device_id:
+            return None
+        clean = {key: value for key, value in fields.items() if value not in (None, "")}
+        try:
+            return self.registry.record(device_id, **clean)
+        except (ValueError, OSError):
+            return None
+
+    def devices_snapshot(self):
+        """Every known device, with the live ones marked by the discovery list."""
+        if self.registry is None:
+            return {"available": False, "devices": []}
+        live = {}
+        for peer in self.peers():
+            live[peer["id"]] = peer
+        rows = []
+        for row in self.registry.snapshot():
+            seen = live.get(row["id"])
+            row = dict(row)
+            row["online"] = bool(seen and (seen.get("online") or seen.get("connected")))
+            row["name"] = row.get("name") or (seen or {}).get("name") or row["id"]
+            if seen:
+                row["rtt_ms"] = seen.get("rtt_ms") or row.get("rtt_ms")
+                row["ip"] = seen.get("ip") or row.get("ip")
+                row["connected"] = bool(seen.get("connected"))
+            rows.append(row)
+        rows.sort(key=lambda item: (not item["online"], item["name"]))
+        return {"available": True, "devices": rows}
+
     # -- identity ----------------------------------------------------------
 
     def _identity(self, args, settings):
@@ -432,6 +485,9 @@ class App:
                                 "ts": int(time.time() * 1000)})
                 self.log_event("اتصال بـ %s" % event.get("name", peer),
                               "log.connect", name=event.get("name", peer))
+                self.remember_device(peer, name=event.get("name"),
+                                     ip=event.get("host") or event.get("ip"),
+                                     port=event.get("port"))
             elif kind == "disconnected":
                 self.add(peer, {"mine": False, "kind": "system", "text": "انقطع الاتصال",
                                 "key": "chat.sys.disconnected",
@@ -4126,6 +4182,9 @@ class Handler(BaseHTTPRequestHandler):
                 self._json({"available": False, "error": "وحدة الواي فاي مش مثبتة"})
             else:
                 self._json(self.app.wifi.status())
+            return
+        if path == "/api/devices":
+            self._json(self.app.devices_snapshot())
             return
         if path == "/api/state":
             self._json(self.app.state())

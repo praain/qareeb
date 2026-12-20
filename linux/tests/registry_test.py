@@ -70,6 +70,13 @@ check("and keeps the name, fingerprint and trust",
       row["name"] == "Pixel 8" and row["fingerprint"] == "08AC-CEDD" and row["trusted"] is True)
 check("last_seen moves forward", row["last_seen"] == later)
 
+# -- a repeated sighting does not rewrite the file -------------------------
+stamp = os.path.getmtime(path)
+again.record("dev-abc123", ip="192.168.1.44", last_seen=later)
+check("the same sighting twice does not rewrite the file", os.path.getmtime(path) == stamp)
+again.record("dev-abc123", ip="192.168.1.99", last_seen=later + 1)
+check("a changed sighting does rewrite it", os.path.getmtime(path) >= stamp)
+
 # -- states ----------------------------------------------------------------
 online = again.snapshot(now=later + 5)
 check("a device heard from a moment ago is online", online[0]["online"] is True)
