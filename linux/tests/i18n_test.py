@@ -80,6 +80,12 @@ def main():
     check("the call box translates the server's reasons",
           "call.error ? serverText(call.error)" in source and "function serverText(" in source)
 
+    check("the window starts in pure black, before any setting is read",
+          '<html lang="ar" dir="rtl" data-mode="dark"' in source)
+    check("the theme default is dark and never follows the language",
+          'settings.get("mode") or "dark"' in source and 'settingsOf().mode || "dark"' in source
+          and '"lang"' not in source[source.index('settings.get("mode")'):source.index('settings.get("mode")') + 60])
+
     failed = [name for name, ok in checks if not ok]
     print("\n%d checks, %d failed" % (len(checks), len(failed)))
     return 1 if failed else 0

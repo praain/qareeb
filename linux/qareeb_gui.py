@@ -174,9 +174,12 @@ class App:
         self.port = self.client.start_server(0)
         self.ftp_server = None
         self.ftp_port = 0
-        self.theme_mode = str(settings.get("mode") or "system").lower()
+        # Pure black is the default the user asked for, on a fresh profile and
+        # for anything unreadable: the theme follows his choice, never the OS
+        # and never the language.
+        self.theme_mode = str(settings.get("mode") or "dark").lower()
         if self.theme_mode not in ("system", "light", "dark", "space"):
-            self.theme_mode = "system"
+            self.theme_mode = "dark"
         self.theme_accent = str(settings.get("accent") or "teal").lower()
         if self.theme_accent not in ("teal", "blue", "purple", "amber", "rose"):
             self.theme_accent = "teal"
@@ -1166,7 +1169,7 @@ class App:
             except OSError:
                 pass
         if payload.get("mode") is not None:
-            mode = str(payload.get("mode") or "system").lower()
+            mode = str(payload.get("mode") or "dark").lower()
             if mode in ("system", "light", "dark", "space"):
                 self.theme_mode = mode
                 settings["mode"] = mode
@@ -1527,7 +1530,7 @@ class DemoPhoneFiles:
 # ------------------------------------------------------------------ web layer
 
 PAGE = r"""<!doctype html>
-<html lang="ar" dir="rtl" data-mode="light" data-accent="teal">
+<html lang="ar" dir="rtl" data-mode="dark" data-accent="teal">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -2811,6 +2814,14 @@ const I18N = {
  "toast.copied": {
   "ar": "اتنسخ: {text}",
   "en": "Copied: {text}"
+ },
+ "chat.pick.device": {
+  "ar": "اختار جهاز من القائمة على اليمين",
+  "en": "Pick a device from the list on the right"
+ },
+ "devices.online": {
+  "ar": "متصل",
+  "en": "online"
  }
 };
 let lang = "ar";
@@ -2925,8 +2936,9 @@ function renderChat() {
   const box = document.getElementById("messages");
   const peer = (state.peers || []).find(p => p.id === selected);
   const hint = document.getElementById("peerHint");
-  if (hint) hint.textContent = peer ? (peer.name + (peer.connected ? " · متصل" : "")) : "اختار جهاز من القائمة على اليمين";
-  if (!selected || !peer) { box.innerHTML = '<div class="empty">اختار جهاز من القائمة على اليمين</div>'; return; }
+  if (hint) hint.textContent = peer ? (peer.name + (peer.connected ? " · " + t("devices.online") : ""))
+      : t("chat.pick.device");
+  if (!selected || !peer) { box.innerHTML = `<div class="empty">${esc(t("chat.pick.device"))}</div>`; return; }
   const items = (state.chats || {})[selected] || [];
   if (!items.length) { box.innerHTML = `<div class="empty">${esc(t("chat.empty"))}</div>`; return; }
   box.innerHTML = items.map(m => {
@@ -3419,7 +3431,7 @@ const ACCENTS = [["teal", "#0B6B5B", "#6FD3BC", "أخضر مزرق"], ["blue", "
 
 function settingsOf() { return (state && state.settings) || {}; }
 function resolveMode() {
-  const mode = settingsOf().mode || "system";
+  const mode = settingsOf().mode || "dark";
   if (mode !== "system") return mode;
   return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 }
@@ -3431,7 +3443,7 @@ function applyTheme() {
   const key = mode + ":" + window.innerWidth + "x" + window.innerHeight;
   if (key !== lastSky) { lastSky = key; paintSky(mode); }
   document.querySelectorAll("#modeRow button").forEach(b =>
-    b.classList.toggle("primary", b.dataset.mode === (settingsOf().mode || "system")));
+    b.classList.toggle("primary", b.dataset.mode === (settingsOf().mode || "dark")));
   const row = document.getElementById("accentRow");
   if (row) {
     row.innerHTML = ACCENTS.map(([key, light, dark, label]) =>
@@ -3928,7 +3940,7 @@ document.querySelectorAll("#modeRow button").forEach(b =>
 window.addEventListener("resize", () => paintSky(resolveMode()));
 try {
   window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
-    if ((settingsOf().mode || "system") === "system") applyTheme();
+    if ((settingsOf().mode || "dark") === "system") applyTheme();
   });
 } catch (e) {}
 document.getElementById("filesRefresh").onclick = () => loadFiles(filesPath);
