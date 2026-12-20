@@ -78,11 +78,7 @@ fun SettingsScreen(
 ) {
     val context = LocalContext.current
     var confirmClear by remember { mutableStateOf(false) }
-    val version = remember {
-        runCatching {
-            context.packageManager.getPackageInfo(context.packageName, 0).versionName
-        }.getOrNull() ?: "0.1.0"
-    }
+    val version = remember { appVersion(context) }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -331,9 +327,9 @@ fun SettingsScreen(
             }
 
             SettingsSection(stringResource(R.string.settings_about)) {
-                InfoRow(stringResource(R.string.settings_developer), "Mr_PraAin")
-                Spacer(modifier = Modifier.height(10.dp))
-                InfoRow(stringResource(R.string.settings_version), version)
+                // The developer and the installed version on one line, the version read from
+                // the package so it cannot drift from the build.
+                InfoRow(stringResource(R.string.settings_developer), "Mr_PraAin · $version")
                 Spacer(modifier = Modifier.height(10.dp))
                 TextButton(onClick = {
                     runCatching {

@@ -101,6 +101,7 @@ private val BUILT_IN_AVATARS = listOf(
 @Composable
 fun OnboardingScreen(onDone: (String, Uri?, Bitmap?) -> Unit) {
     val context = LocalContext.current
+    val version = remember { appVersion(context) }
     var name by remember { mutableStateOf("") }
     var photo by remember { mutableStateOf<Uri?>(null) }
     var cropped by remember { mutableStateOf<Bitmap?>(null) }
@@ -196,7 +197,7 @@ fun OnboardingScreen(onDone: (String, Uri?, Bitmap?) -> Unit) {
                 )
 
                 Spacer(modifier = Modifier.height(20.dp))
-                IntroCard()
+                IntroCard(version)
                 Spacer(modifier = Modifier.height(22.dp))
                 PhotoPickerCircle(
                     photo = photo,
@@ -352,7 +353,7 @@ fun OnboardingScreen(onDone: (String, Uri?, Bitmap?) -> Unit) {
  * occupy: an introduction instead of a wall of system dialogs.
  */
 @Composable
-private fun IntroCard() {
+private fun IntroCard(version: String) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -367,7 +368,7 @@ private fun IntroCard() {
         IntroLine(stringResource(R.string.intro_3))
         Spacer(modifier = Modifier.height(2.dp))
         Text(
-            text = stringResource(R.string.intro_developer),
+            text = stringResource(R.string.intro_developer_version, version),
             fontSize = 16.sp,
             fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.primary

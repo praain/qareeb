@@ -73,6 +73,7 @@
     <string name="intro_2">ابعت أي ملف من تليفون للتاني أو للاب.</string>
     <string name="intro_3">مكالمة صوت وفيديو بين نفس الشبكة، بدون إنترنت.</string>
     <string name="intro_developer">المطوّر: Mr_PraAin</string>
+    <string name="intro_developer_version">المطوّر: Mr_PraAin · الإصدار %1$s</string>
     <string name="settings_developer">المطوّر</string>
     <string name="settings_notifications_need">الإشعارات محتاجة إذن من النظام.</string>
     <string name="channel_calls">المكالمات</string>
