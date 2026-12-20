@@ -183,6 +183,8 @@ class App:
         self.ftp_on = bool(settings.get("ftp_on", True))
         # Desktop notifications: only when the window is not the thing he is looking at.
         self.notify_on = bool(settings.get("notify", True))
+        # The interface language: Arabic (right to left) or English (left to right).
+        self.lang = "en" if str(settings.get("lang") or "ar").lower() == "en" else "ar"
         if getattr(args, "no_notifications", False):
             self.notify_on = False
         self.window_focused = False
@@ -1095,6 +1097,7 @@ class App:
                 "ftp_user": self.ftp_user,
                 "ftp_pin": self.ftp_pin,
                 "notify": self.notify_on,
+                "lang": self.lang,
                 "folder": self.recv,
                 "phone_user": settings.get("phone_user") or "qareeb",
                 "phone_pin": settings.get("phone_pin") or "",
@@ -1132,6 +1135,9 @@ class App:
             if accent in ("teal", "blue", "purple", "amber", "rose"):
                 self.theme_accent = accent
                 settings["accent"] = accent
+        if payload.get("lang") is not None:
+            self.lang = "en" if str(payload.get("lang")).lower() == "en" else "ar"
+            settings["lang"] = self.lang
         if "notify" in payload:
             self.notify_on = bool(payload["notify"])
             settings["notify"] = self.notify_on
@@ -1496,12 +1502,22 @@ PAGE = r"""<!doctype html>
     --variant: #EFEDE7; --outline: #C9C6BE; --error: #B3261E;
     --card-fill: #FFFFFF; --card-line: #C9C6BE; --header-fill: #FFFFFF; --header-ink: #1A1C1B;
   }
+  /* Pure black, for an AMOLED panel: nothing is drawn as a lighter grey slab.
+     The glass fill is dropped here and the contrast comes from the 1px outlines,
+     so the cards stay readable without lighting up the whole screen. */
   html[data-mode="dark"] {
     --bg: #000000; --surface: #000000; --text: #EDEDED; --muted: #B5B5B5;
-    --variant: #141414; --outline: #3A3A3A; --error: #F2B8B5;
-    --card-fill: rgba(255,255,255,.06); --card-line: rgba(255,255,255,.10);
-    --header-fill: rgba(255,255,255,.05); --header-ink: #EDEDED;
+    --variant: #101010; --outline: #3A3A3A; --error: #F2B8B5;
+    --card-fill: #000000; --card-line: #2A2A2A;
+    --header-fill: #000000; --header-ink: #EDEDED;
   }
+  html[data-mode="dark"] .card { background: #000000; border-color: var(--card-line); }
+  html[data-mode="dark"] header { border-bottom: 1px solid var(--card-line); }
+  html[data-mode="dark"] header .pill { background: transparent; border: 1px solid var(--card-line); }
+  html[data-mode="dark"] .tab { background: transparent; }
+  html[data-mode="dark"] .tab.active { background: #000000; }
+  html[data-mode="dark"] .bubble { background: #000000; border-color: var(--card-line); }
+  html[data-mode="dark"] .toast { background: #EDEDED; color: #000000; }
   html[data-mode="space"] {
     --bg: #060A14; --surface: #0D1526; --text: #E4EAF6; --muted: #AEBBD1;
     --variant: #1A2438; --outline: #2C3A54; --error: #FFB4AB;
@@ -1529,15 +1545,20 @@ PAGE = r"""<!doctype html>
   html[data-mode="space"] body { background: transparent; }
   .app { position: relative; z-index: 1; display: flex; flex-direction: column; height: 100vh; }
   header { display: flex; align-items: center; gap: 12px; padding: 12px 18px;
-    background: var(--header-fill); color: var(--header-ink); direction: rtl;
+    background: var(--header-fill); color: var(--header-ink); direction: inherit;
     border-bottom: 1px solid var(--card-line); }
   header .brand { font-size: 20px; font-weight: 700; letter-spacing: .5px; }
   header .me { opacity: .9; font-size: 13px; }
   header .spacer { flex: 1; }
   header .pill { background: rgba(255,255,255,.18); border-radius: 999px; padding: 4px 10px; font-size: 12px; }
-  main { flex: 1; display: flex; min-height: 0; direction: ltr; }
-  aside { width: 300px; background: var(--surface); border-right: 1px solid var(--outline);
-    display: flex; flex-direction: column; min-height: 0; direction: rtl; }
+  /* The whole layout mirrors with the language: dir on <html> drives the flow, and
+     nothing here hard-codes a side. Arabic puts the device list on the right,
+     English puts it on the left, and the divider follows with a logical border. */
+  main { flex: 1; display: flex; min-height: 0; direction: inherit; }
+  /* The device list sits on the right, next to the tabs, with the divider on its
+     left edge. main stays ltr so the two children keep this order on any locale. */
+  aside { width: 300px; background: var(--surface); border-inline-end: 1px solid var(--outline);
+    display: flex; flex-direction: column; min-height: 0; direction: inherit; }
   .aside-head { display: flex; align-items: center; gap: 8px; padding: 12px 14px; border-bottom: 1px solid var(--outline); }
   .aside-head h2 { font-size: 15px; margin: 0; flex: 1; }
   .devices { overflow-y: auto; flex: 1; }
@@ -1550,7 +1571,7 @@ PAGE = r"""<!doctype html>
   .device .meta { min-width: 0; flex: 1; }
   .device .n { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .device .a { font-size: 12px; color: var(--muted); }
-  section { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; direction: rtl; }
+  section { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; direction: inherit; }
   .tabs { display: flex; gap: 4px; padding: 10px 16px 0; background: var(--surface); border-bottom: 1px solid var(--outline); }
   .tab { padding: 8px 14px; border-radius: 10px 10px 0 0; cursor: pointer; color: var(--muted); font-size: 14px; }
   .tab.active { background: var(--bg); color: var(--primary); font-weight: 700; }
@@ -1608,7 +1629,7 @@ PAGE = r"""<!doctype html>
     align-items: center; justify-content: center; z-index: 20; }
   .call-overlay.show { display: flex; }
   .call-box { width: min(880px, 94vw); background: var(--surface); border: 1px solid var(--outline);
-    border-radius: 20px; padding: 16px; display: flex; flex-direction: column; gap: 12px; direction: rtl; }
+    border-radius: 20px; padding: 16px; display: flex; flex-direction: column; gap: 12px; direction: inherit; }
   .call-head { display: flex; align-items: center; gap: 10px; }
   .call-head .t { font-weight: 700; flex: 1; }
   .call-head .timer { font-variant-numeric: tabular-nums; color: var(--muted); direction: ltr; }
@@ -1643,48 +1664,49 @@ PAGE = r"""<!doctype html>
   <div class="brand">قريب</div>
   <div class="me" id="me"></div>
   <div class="spacer"></div>
+  <button id="langBtn" class="pill" style="cursor:pointer">English</button>
   <div class="pill" id="ftpPill"></div>
 </header>
 <main>
   <aside>
     <div class="aside-head">
-      <h2>الأجهزة</h2>
-      <button id="refresh" title="بحث من جديد">تحديث</button>
+      <h2 data-i18n="devices"></h2>
+      <button id="refresh" data-i18n="refresh" data-i18n-title="refresh_title"></button>
     </div>
     <div class="devices" id="devices"></div>
   </aside>
   <section>
     <div class="tabs">
-      <div class="tab active" data-tab="chat">المحادثة</div>
-      <div class="tab" data-tab="files">الملفات</div>
-      <div class="tab" data-tab="admin">الإدارة</div>
-      <div class="tab" data-tab="net">الشبكة</div>
-      <div class="tab" data-tab="settings">الإعدادات</div>
+      <div class="tab active" data-tab="chat" data-i18n="tab.chat"></div>
+      <div class="tab" data-tab="files" data-i18n="tab.files"></div>
+      <div class="tab" data-tab="admin" data-i18n="tab.admin"></div>
+      <div class="tab" data-tab="net" data-i18n="tab.net"></div>
+      <div class="tab" data-tab="settings" data-i18n="tab.settings"></div>
     </div>
     <div class="panel active" id="panel-chat">
       <div class="row callbar">
-        <span class="hint" id="peerHint">اختار جهاز من القائمة على الشمال</span>
+        <span class="hint" id="peerHint" data-i18n="pick.device"></span>
         <span style="flex:1"></span>
-        <button id="callVoice" class="callbtn" title="مكالمة صوت — من غير كاميرا خالص">
-          <span class="big">صوت</span><small>بدون كاميرا</small></button>
-        <button id="callVideo" class="callbtn primary" title="مكالمة فيديو — بالكاميرا في الاتجاهين">
-          <span class="big">فيديو</span><small>بالكاميرا</small></button>
+        <button id="callVoice" class="callbtn" data-i18n-title="call.voice.title">
+          <span class="big" data-i18n="call.voice"></span><small data-i18n="call.voice.sub"></small></button>
+        <button id="callVideo" class="callbtn primary" data-i18n-title="call.video.title">
+          <span class="big" data-i18n="call.video"></span><small data-i18n="call.video.sub"></small></button>
       </div>
-      <div class="messages" id="messages"><div class="empty">اختار جهاز من القائمة على الشمال</div></div>
+      <div class="messages" id="messages"><div class="empty" data-i18n="pick.device"></div></div>
       <div class="composer">
-        <button id="attach" title="ابعت ملف">+ ملف</button>
+        <button id="attach" data-i18n="send.file" data-i18n-title="send.file.title"></button>
         <input type="file" id="fileInput" style="display:none">
-        <input type="text" id="text" placeholder="اكتب رسالة... أو اسحب ملف هنا" autocomplete="off">
-        <button class="primary" id="send">إرسال</button>
+        <input type="text" id="text" data-i18n-placeholder="composer.hint" autocomplete="off">
+        <button class="primary" id="send" data-i18n="send"></button>
       </div>
     </div>
     <div class="panel" id="panel-files">
       <div class="card">
-        <h3>ملفات الموبايل</h3>
+        <h3 data-i18n="files.title"></h3>
         <div class="row">
           <span class="badge" id="trustBadge">-</span>
           <span class="grow hint" id="trustHint"></span>
-          <button id="trustBtn">وثّق اللابتوب</button>
+          <button id="trustBtn" data-i18n="trust.button"></button>
         </div>
         <div class="hint">التوثيق مرة واحدة على الموبايل. بعدها اللابتوب ده يقدر يشوف مجلدات الموبايل ويسحب منها من غير ما توافق على كل ملف.</div>
       </div>
@@ -1726,10 +1748,10 @@ PAGE = r"""<!doctype html>
     </div>
     <div class="panel" id="panel-admin">
       <div class="card">
-        <h3>تفاصيل الجهاز</h3>
-        <table class="kv" id="deviceInfo"><tr><td>اختار جهاز</td><td></td></tr></table>
-        <div class="row"><button class="danger" id="disconnect">افصل الاتصال</button>
-          <button id="reconnect">إعادة الاتصال</button>
+        <h3 data-i18n="admin.title"></h3>
+        <table class="kv" id="deviceInfo"><tr><td data-i18n="admin.pick"></td><td></td></tr></table>
+        <div class="row"><button class="danger" id="disconnect" data-i18n="admin.disconnect"></button>
+          <button id="reconnect" data-i18n="admin.reconnect"></button>
           <span class="hint">الفصل بيقطع الرابط الحالي بس، الجهاز بيفضل ظاهر. إعادة الاتصال بتقفل الرابط وتبني واحد جديد.</span></div>
       </div>
       <div class="card">
@@ -1740,19 +1762,19 @@ PAGE = r"""<!doctype html>
         <div class="hint">بيمشي على FTP بالـPIN اللي في الإعدادات، فمفيش أي موافقة مطلوبة من ناحية الموبايل.</div>
       </div>
       <div class="card">
-        <h3>سجل الاتصال والنقل</h3>
+        <h3 data-i18n="admin.log"></h3>
         <div class="log" id="log"></div>
       </div>
     </div>
     <div class="panel" id="panel-net">
       <div class="card">
-        <h3>الشبكة دلوقتي</h3>
-        <div class="row"><button id="netRefresh">اقرأ تاني</button>
+        <h3 data-i18n="net.title"></h3>
+        <div class="row"><button id="netRefresh" data-i18n="net.refresh"></button>
           <span class="hint" id="netHint"></span></div>
         <table class="kv" id="netTable"><tr><td>لسه</td><td></td></tr></table>
       </div>
       <div class="card">
-        <h3>الواي فاي مع الوقت</h3>
+        <h3 data-i18n="wifi.title"></h3>
         <div class="row">
           <span class="badge" id="wifiNow">لسه</span>
           <span class="badge" id="wifiStats">لسه</span>
@@ -1760,48 +1782,48 @@ PAGE = r"""<!doctype html>
           <span class="badge" id="wifiFtm">لسه</span>
         </div>
         <canvas id="wifiChart" height="180" style="width:100%;height:180px"></canvas>
-        <div class="hint" id="wifiNote">الإشارة بالـdBm على الوقت. المسافة تقدير، والنطاق بيوضح الفرق.</div>
+        <div class="hint" id="wifiNote" data-i18n="wifi.hint"></div>
         <div class="log" id="wifiChanges"></div>
       </div>
       <div class="card">
-        <h3>الأدوات والصلاحيات</h3>
+        <h3 data-i18n="net.tools"></h3>
         <div class="hint">القراءة بأدوات النظام الموجودة، وبدون root قدر الإمكان. اللي مش متاح بيظهر مش متاح، مش برقم مزيف.</div>
         <table class="kv" id="netTools"><tr><td>لسه</td><td></td></tr></table>
       </div>
       <div class="card">
-        <h3>الواجهات</h3>
+        <h3 data-i18n="net.ifaces"></h3>
         <div class="filelist" id="netIfaces"><div class="empty">لسه</div></div>
       </div>
     </div>
     <div class="panel" id="panel-settings">
       <div class="card">
-        <h3>المظهر</h3>
+        <h3 data-i18n="theme.title"></h3>
         <div class="row" id="modeRow" style="gap:6px;flex-wrap:wrap">
-          <button data-mode="system">حسب النظام</button>
-          <button data-mode="light">فاتح</button>
-          <button data-mode="dark">داكن</button>
-          <button data-mode="space">فضائي</button>
+          <button data-mode="system" data-i18n="theme.system"></button>
+          <button data-mode="light" data-i18n="theme.light"></button>
+          <button data-mode="dark" data-i18n="theme.dark"></button>
+          <button data-mode="space" data-i18n="theme.space"></button>
         </div>
         <div class="hint">نفس أوضاع التطبيق: فاتح، داكن بأسود حقيقي، وفضائي بالنجوم.</div>
       </div>
       <div class="card">
-        <h3>اللون الأساسي</h3>
+        <h3 data-i18n="accent.title"></h3>
         <div class="row" id="accentRow" style="gap:8px"></div>
         <div class="hint">نفس الخمس ألوان اللي في التطبيق.</div>
       </div>
       <div class="card">
-        <h3>اسمي على الشبكة</h3>
+        <h3 data-i18n="name.title"></h3>
         <div class="row"><input type="text" id="setName"></div>
-        <div class="hint">ده الاسم اللي بيظهر في تطبيق الموبايل.</div>
+        <div class="hint" data-i18n="name.hint"></div>
       </div>
       <div class="card">
-        <h3>إشعارات سطح المكتب</h3>
+        <h3 data-i18n="notify.title"></h3>
         <label class="switch"><input type="checkbox" id="setNotify"> إشعار لما الموبايل يتصل أو يبعت ملف والنافذة مش في المقدمة</label>
         <div class="hint">مفيش إشعار وانت شغال في النافذة؛ الإشعار بيطلع بس لما تكون في حاجة تانية أو النافذة مقفولة.</div>
       </div>
       <div class="card">
-        <h3>نقل الملفات (FTP)</h3>
-        <label class="switch"><input type="checkbox" id="setFtpOn"> شغّل سيرفر FTP على اللاب</label>
+        <h3 data-i18n="ftp.title"></h3>
+        <label class="switch"><input type="checkbox" id="setFtpOn"> <span data-i18n="ftp.on"></span></label>
         <div class="row"><span>المنفذ</span><input type="number" id="setFtpPort" style="max-width:110px"></div>
         <div class="row"><span>مستخدم</span><input type="text" id="setFtpUser" placeholder="اختياري"></div>
         <div class="row"><span>PIN</span><input type="password" id="setFtpPin" placeholder="اختياري"></div>
@@ -1840,6 +1862,374 @@ PAGE = r"""<!doctype html>
 </div>
 <div class="toast" id="toast"></div>
 <script>
+/* ------------------------------------------------------------------ i18n */
+/* One table, both languages, and the direction follows the language: Arabic is
+   right-to-left and mirrors the whole layout, English is left-to-right. Arabic
+   here is plain standard Arabic, not a dialect. */
+const I18N = {
+ "devices": {
+  "ar": "الأجهزة",
+  "en": "Devices"
+ },
+ "refresh": {
+  "ar": "تحديث",
+  "en": "Refresh"
+ },
+ "refresh_title": {
+  "ar": "بحث من جديد",
+  "en": "Search again"
+ },
+ "tab.chat": {
+  "ar": "المحادثة",
+  "en": "Chat"
+ },
+ "tab.files": {
+  "ar": "الملفات",
+  "en": "Files"
+ },
+ "tab.admin": {
+  "ar": "الإدارة",
+  "en": "Admin"
+ },
+ "tab.net": {
+  "ar": "الشبكة",
+  "en": "Network"
+ },
+ "tab.settings": {
+  "ar": "الإعدادات",
+  "en": "Settings"
+ },
+ "pick.device": {
+  "ar": "اختر جهازًا من القائمة",
+  "en": "Pick a device from the list"
+ },
+ "call.voice": {
+  "ar": "صوت",
+  "en": "Voice"
+ },
+ "call.voice.sub": {
+  "ar": "بدون كاميرا",
+  "en": "No camera"
+ },
+ "call.video": {
+  "ar": "فيديو",
+  "en": "Video"
+ },
+ "call.video.sub": {
+  "ar": "بالكاميرا",
+  "en": "With camera"
+ },
+ "call.voice.title": {
+  "ar": "مكالمة صوتية، بدون كاميرا",
+  "en": "Voice call, no camera"
+ },
+ "call.video.title": {
+  "ar": "مكالمة فيديو، بالكاميرا في الاتجاهين",
+  "en": "Video call, camera both ways"
+ },
+ "send.file": {
+  "ar": "+ ملف",
+  "en": "+ File"
+ },
+ "send.file.title": {
+  "ar": "إرسال ملف",
+  "en": "Send a file"
+ },
+ "composer.hint": {
+  "ar": "اكتب رسالة، أو أفلت ملفًا هنا",
+  "en": "Write a message, or drop a file here"
+ },
+ "send": {
+  "ar": "إرسال",
+  "en": "Send"
+ },
+ "files.title": {
+  "ar": "ملفات الهاتف",
+  "en": "Phone files"
+ },
+ "trust.button": {
+  "ar": "توثيق الحاسوب",
+  "en": "Trust this computer"
+ },
+ "files.trust.hint": {
+  "ar": "التوثيق مرة واحدة على الهاتف. بعدها يستطيع هذا الحاسوب عرض مجلدات الهاتف وسحبها دون الموافقة على كل ملف.",
+  "en": "Trusted once on the phone. After that this computer can list the phone\"s folders and pull files without approving each one."
+ },
+ "admin.title": {
+  "ar": "تفاصيل الجهاز",
+  "en": "Device details"
+ },
+ "admin.pick": {
+  "ar": "اختر جهازًا",
+  "en": "Pick a device"
+ },
+ "admin.disconnect": {
+  "ar": "قطع الاتصال",
+  "en": "Disconnect"
+ },
+ "admin.reconnect": {
+  "ar": "إعادة الاتصال",
+  "en": "Reconnect"
+ },
+ "admin.disconnect.hint": {
+  "ar": "القطع ينهي الرابط الحالي فقط، ويبقى الجهاز ظاهرًا. إعادة الاتصال تنشئ رابطًا جديدًا.",
+  "en": "Disconnecting ends the current link only; the device stays listed. Reconnecting builds a new link."
+ },
+ "admin.log": {
+  "ar": "سجل الاتصال والنقل",
+  "en": "Connection and transfer log"
+ },
+ "net.title": {
+  "ar": "الشبكة الآن",
+  "en": "Network now"
+ },
+ "net.refresh": {
+  "ar": "قراءة أخرى",
+  "en": "Read again"
+ },
+ "wifi.title": {
+  "ar": "الواي فاي مع الوقت",
+  "en": "Wi-Fi over time"
+ },
+ "wifi.hint": {
+  "ar": "الإشارة بالـdBm على الوقت. المسافة تقديرية، والنطاق يوضح الفرق.",
+  "en": "Signal in dBm over time. The distance is an estimate, and the range shows the uncertainty."
+ },
+ "net.tools": {
+  "ar": "الأدوات والصلاحيات",
+  "en": "Tools and privileges"
+ },
+ "net.tools.hint": {
+  "ar": "القراءة بأدوات النظام المتاحة، ودون root قدر الإمكان. ما لا يتاح يظهر غير متاح، لا برقم مزيف.",
+  "en": "Read with the system tools that are available, without root where possible. What cannot be read shows as unavailable, never as a made-up number."
+ },
+ "net.ifaces": {
+  "ar": "الواجهات",
+  "en": "Interfaces"
+ },
+ "theme.title": {
+  "ar": "المظهر",
+  "en": "Appearance"
+ },
+ "theme.system": {
+  "ar": "حسب النظام",
+  "en": "System"
+ },
+ "theme.light": {
+  "ar": "فاتح",
+  "en": "Light"
+ },
+ "theme.dark": {
+  "ar": "داكن",
+  "en": "Dark"
+ },
+ "theme.space": {
+  "ar": "فضائي",
+  "en": "Space"
+ },
+ "theme.hint": {
+  "ar": "أوضاع التطبيق نفسها: فاتح، وداكن بأسود حقيقي، وفضائي بالنجوم.",
+  "en": "The app\"s own modes: light, dark with true black, and space with the stars."
+ },
+ "accent.title": {
+  "ar": "اللون الأساسي",
+  "en": "Accent colour"
+ },
+ "accent.hint": {
+  "ar": "ألوان التطبيق الخمسة نفسها.",
+  "en": "The app\"s five colours."
+ },
+ "name.title": {
+  "ar": "اسمي على الشبكة",
+  "en": "My name on the network"
+ },
+ "name.hint": {
+  "ar": "الاسم الذي يظهر في تطبيق الهاتف.",
+  "en": "The name the phone app shows."
+ },
+ "notify.title": {
+  "ar": "إشعارات سطح المكتب",
+  "en": "Desktop notifications"
+ },
+ "notify.label": {
+  "ar": "إشعار عند اتصال الهاتف أو إرساله ملفًا والنافذة ليست في المقدمة",
+  "en": "Notify when the phone calls or sends a file while the window is not in front"
+ },
+ "notify.hint": {
+  "ar": "لا إشعار أثناء العمل في النافذة؛ يظهر فقط حين تكون في نافذة أخرى أو مغلقة.",
+  "en": "No notification while you work in the window; only when it is behind something else or closed."
+ },
+ "ftp.title": {
+  "ar": "نقل الملفات (FTP)",
+  "en": "File transfer (FTP)"
+ },
+ "ftp.on": {
+  "ar": "تشغيل خادم FTP على الحاسوب",
+  "en": "Run the FTP server on this computer"
+ },
+ "ftp.port": {
+  "ar": "المنفذ",
+  "en": "Port"
+ },
+ "ftp.user": {
+  "ar": "المستخدم",
+  "en": "User"
+ },
+ "ftp.optional": {
+  "ar": "اختياري",
+  "en": "optional"
+ },
+ "ftp.pin": {
+  "ar": "الرقم السري",
+  "en": "PIN"
+ },
+ "folder.title": {
+  "ar": "مجلد الملفات",
+  "en": "Files folder"
+ },
+ "settings.save": {
+  "ar": "حفظ الإعدادات",
+  "en": "Save settings"
+ },
+ "settings.lang": {
+  "ar": "اللغة",
+  "en": "Language"
+ },
+ "wifi.signal": {
+  "ar": "الإشارة: {value} dBm",
+  "en": "Signal: {value} dBm"
+ },
+ "wifi.unavailable": {
+  "ar": "الإشارة: غير متاحة",
+  "en": "Signal: unavailable"
+ },
+ "wifi.channel": {
+  "ar": "قناة {n}",
+  "en": "channel {n}"
+ },
+ "wifi.width": {
+  "ar": "عرض {n} MHz",
+  "en": "width {n} MHz"
+ },
+ "wifi.speed": {
+  "ar": "{n} Mbit/s",
+  "en": "{n} Mbit/s"
+ },
+ "wifi.stats": {
+  "ar": "متوسط {avg} · أفضل {best} · أضعف {worst} ({n} قراءة)",
+  "en": "Average {avg} · best {best} · worst {worst} ({n} readings)"
+ },
+ "wifi.nostats": {
+  "ar": "لا توجد قراءات بعد",
+  "en": "No readings yet"
+ },
+ "wifi.distance": {
+  "ar": "المسافة إلى الراوتر: تقدير {m} م (بين {low} و{high} م)",
+  "en": "Distance to the router: about {m} m (between {low} and {high} m)"
+ },
+ "wifi.nodistance": {
+  "ar": "المسافة: غير متاحة، لا توجد قراءة إشارة",
+  "en": "Distance: unavailable, no signal reading"
+ },
+ "wifi.ftm.yes": {
+  "ar": "البطاقة تدعم FTM: {role}",
+  "en": "Card supports FTM: {role}"
+ },
+ "wifi.ftm.no": {
+  "ar": "FTM غير متاح: {why}",
+  "en": "FTM unavailable: {why}"
+ },
+ "wifi.lastread": {
+  "ar": "آخر قراءة: {time}",
+  "en": "Last read: {time}"
+ },
+ "devices.empty": {
+  "ar": "لا توجد أجهزة ظاهرة. افتح التطبيق على الهاتف وابقَ على شاشة الأجهزة، ثم اضغط تحديث.",
+  "en": "No devices visible. Open the app on the phone, stay on the devices screen, then press Refresh."
+ },
+ "devices.searching": {
+  "ar": "جارٍ البحث عن الأجهزة",
+  "en": "Searching for devices"
+ },
+ "call.incoming": {
+  "ar": "مكالمة واردة",
+  "en": "Incoming call"
+ },
+ "call.ringing": {
+  "ar": "جارٍ رنين الهاتف",
+  "en": "Ringing the phone"
+ },
+ "call.connecting": {
+  "ar": "جارٍ تجهيز الصوت والصورة",
+  "en": "Setting up audio and video"
+ },
+ "call.active": {
+  "ar": "المكالمة جارية",
+  "en": "Call in progress"
+ },
+ "call.accept": {
+  "ar": "رد",
+  "en": "Answer"
+ },
+ "call.decline": {
+  "ar": "رفض",
+  "en": "Decline"
+ },
+ "call.ok": {
+  "ar": "تم",
+  "en": "Done"
+ },
+ "call.mute": {
+  "ar": "كتم الميكروفون",
+  "en": "Mute"
+ },
+ "call.muted": {
+  "ar": "الميكروفون مكتوم",
+  "en": "Mic muted"
+ },
+ "call.cam.on": {
+  "ar": "الكاميرا تعمل",
+  "en": "Camera on"
+ },
+ "call.cam.off": {
+  "ar": "الكاميرا متوقفة",
+  "en": "Camera off"
+ },
+ "call.end": {
+  "ar": "إنهاء",
+  "en": "End"
+ },
+ "call.voice.title2": {
+  "ar": "مكالمة صوتية",
+  "en": "Voice call"
+ },
+ "call.video.title2": {
+  "ar": "مكالمة فيديو",
+  "en": "Video call"
+ }
+};
+let lang = "ar";
+function t(key, vars) {
+  const entry = I18N[key];
+  let text = entry ? (entry[lang] || entry.ar || key) : key;
+  if (vars) Object.keys(vars).forEach(name => { text = text.replace("{" + name + "}", vars[name]); });
+  return text;
+}
+function applyLang() {
+  document.documentElement.lang = lang;
+  document.documentElement.dir = lang === "ar" ? "rtl" : "ltr";
+  document.querySelectorAll("[data-i18n]").forEach(el => { el.textContent = t(el.dataset.i18n); });
+  document.querySelectorAll("[data-i18n-title]").forEach(el => { el.title = t(el.dataset.i18nTitle); });
+  document.querySelectorAll("[data-i18n-placeholder]").forEach(el => { el.placeholder = t(el.dataset.i18nPlaceholder); });
+  const button = document.getElementById("langBtn");
+  if (button) button.textContent = lang === "ar" ? "English" : "العربية";
+  if (typeof render === "function" && state) render();
+}
+function setLang(next, save) {
+  lang = next === "en" ? "en" : "ar";
+  applyLang();
+  if (save) api("/api/settings", {lang: lang}).catch(() => {});
+}
 let state = null, selected = null, tab = "chat", ftpLoadedFor = null, knownOnline = {};
 
 function toast(text) {
@@ -1881,7 +2271,7 @@ function renderPeers() {
     knownOnline[p.id] = p.online;
   });
   if (!peers.length) {
-    box.innerHTML = '<div class="empty">مفيش أجهزة ظاهرة.<br>افتح التطبيق على الموبايل واقعد على شاشة الأجهزة،<br>وبعدين اضغط تحديث.</div>';
+    box.innerHTML = `<div class="empty">${esc(t("devices.empty"))}</div>`;
     return;
   }
   if (!selected) selected = peers[0].id;
@@ -1901,8 +2291,8 @@ function renderChat() {
   const box = document.getElementById("messages");
   const peer = (state.peers || []).find(p => p.id === selected);
   const hint = document.getElementById("peerHint");
-  if (hint) hint.textContent = peer ? (peer.name + (peer.connected ? " · متصل" : "")) : "اختار جهاز من القائمة على الشمال";
-  if (!selected || !peer) { box.innerHTML = '<div class="empty">اختار جهاز من القائمة على الشمال</div>'; return; }
+  if (hint) hint.textContent = peer ? (peer.name + (peer.connected ? " · متصل" : "")) : "اختار جهاز من القائمة على اليمين";
+  if (!selected || !peer) { box.innerHTML = '<div class="empty">اختار جهاز من القائمة على اليمين</div>'; return; }
   const items = (state.chats || {})[selected] || [];
   if (!items.length) { box.innerHTML = '<div class="empty">مفيش رسايل لسه. اكتب تحت وابعت، أو اسحب ملف على الشات.</div>'; return; }
   box.innerHTML = items.map(m => {
@@ -1930,10 +2320,13 @@ function agoText(seconds) {
   return "من " + Math.round(seconds / 3600) + " ساعة";
 }
 function timeText(ms) {
-  return ms ? new Date(ms).toLocaleTimeString("ar-EG", {hour: "2-digit", minute: "2-digit", second: "2-digit"}) : "-";
+  // The clock follows the interface language, not the device locale.
+  const locale = lang === "ar" ? "ar-EG" : "en-GB";
+  return ms ? new Date(ms).toLocaleTimeString(locale, {hour: "2-digit", minute: "2-digit", second: "2-digit"}) : "-";
 }
 function dateTimeText(ms) {
-  return ms ? new Date(ms).toLocaleString("ar-EG", {day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit"}) : "-";
+  const locale = lang === "ar" ? "ar-EG" : "en-GB";
+  return ms ? new Date(ms).toLocaleString(locale, {day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit"}) : "-";
 }
 function renderAdmin() {
   const peer = (state.peers || []).find(p => p.id === selected);
@@ -2004,14 +2397,14 @@ function describeSdp(sdp) {
 }
 
 function callTitle() {
-  return (call.name || peerName(call.peer) || "مكالمة") +
-    (call.video ? " · مكالمة فيديو" : " · مكالمة صوت");
+  return (call.name || peerName(call.peer) || t("call.voice.title2")) +
+    (call.video ? " · " + t("call.video.title2") : " · " + t("call.voice.title2"));
 }
 function renderCall() {
   if (!callVisibleNow()) return;
   document.getElementById("callTitle").textContent = callTitle();
-  const labels = {outgoing: "بجرس على الموبايل...", incoming: "مكالمة جاية",
-                  connecting: "بجهّز الصوت والصورة...", active: "المكالمة شغالة"};
+  const labels = {outgoing: t("call.ringing"), incoming: t("call.incoming"),
+                  connecting: t("call.connecting"), active: t("call.active")};
   document.getElementById("callMsg").textContent = call.error || labels[call.state] || "";
   document.getElementById("callVideos").classList.toggle("voice", !call.video);
   // A voice call has no picture to show: the peer's initial instead of a black slab.
@@ -2022,13 +2415,13 @@ function renderCall() {
   const controls = document.getElementById("callControls");
   const button = (id, text, cls) => `<button id="${id}" class="${cls || ""}">${text}</button>`;
   if (call.state === "incoming") {
-    controls.innerHTML = button("acceptCall", "أرد", "primary") + button("declineCall", "أرفض", "danger");
+    controls.innerHTML = button("acceptCall", t("call.accept"), "primary") + button("declineCall", t("call.decline"), "danger");
   } else if (call.state === "idle") {
-    controls.innerHTML = button("closeCall", "تمام");
+    controls.innerHTML = button("closeCall", t("call.ok"));
   } else {
-    controls.innerHTML = button("muteCall", call.muted ? "المايك مقفول" : "كتم المايك", call.muted ? "on" : "")
-      + (call.video ? button("camCall", call.camera ? "الكاميرا شغالة" : "الكاميرا مقفولة", call.camera ? "on" : "") : "")
-      + button("endCall", "إنهاء", "danger");
+    controls.innerHTML = button("muteCall", call.muted ? t("call.muted") : t("call.mute"), call.muted ? "on" : "")
+      + (call.video ? button("camCall", call.camera ? t("call.cam.on") : t("call.cam.off"), call.camera ? "on" : "") : "")
+      + button("endCall", t("call.end"), "danger");
   }
   const devices = document.getElementById("callDevices");
   devices.style.display = (call.state === "incoming" || call.state === "idle") ? "none" : "flex";
@@ -2636,9 +3029,14 @@ function render() {
     loadFiles(filesPath);
   }
 }
+let langApplied = false;
 async function refresh() {
   try {
     state = await api("/api/state");
+    if (!langApplied) {
+      langApplied = true;
+      setLang((state.settings && state.settings.lang) || "ar", false);
+    }
     render();
     const server = state.call || {};
     if (server.state === "incoming" && call.state === "idle") {
@@ -2734,18 +3132,31 @@ document.querySelectorAll(".tab").forEach(el => el.onclick = () => {
 });
 /* ---------------------------------------------------------------- network */
 let netData = null;
-const NET_ROWS = [["interface", "الواجهة"], ["interface_status", "حالة الواجهة"],
-  ["network_type", "نوع الشبكة"], ["ipv4", "IPv4"], ["subnet", "الشبكة الفرعية"],
-  ["ipv6", "IPv6"], ["mac", "MAC"], ["gateway", "البوابة"],
-  ["default_route", "المسار الافتراضي"], ["dns", "سيرفرات DNS"],
-  ["ssid", "اسم الشبكة SSID"], ["bssid", "BSSID"], ["rssi_dbm", "الإشارة dBm"],
-  ["frequency_mhz", "التردد MHz"], ["channel", "القناة"],
-  ["width_mhz", "عرض القناة MHz"], ["link_speed_mbps", "سرعة الرابط Mbit/s"],
-  ["noise_dbm", "الضجيج dBm"]];
+const NET_ROWS = [
+  ["interface", "الواجهة", "Interface"], ["interface_status", "حالة الواجهة", "Interface state"],
+  ["network_type", "نوع الشبكة", "Network type"], ["ipv4", "IPv4", "IPv4"],
+  ["subnet", "الشبكة الفرعية", "Subnet"], ["ipv6", "IPv6", "IPv6"], ["mac", "MAC", "MAC"],
+  ["gateway", "البوابة", "Gateway"], ["default_route", "المسار الافتراضي", "Default route"],
+  ["dns", "سيرفرات DNS", "DNS servers"], ["ssid", "اسم الشبكة SSID", "SSID"],
+  ["bssid", "BSSID", "BSSID"], ["rssi_dbm", "الإشارة dBm", "Signal dBm"],
+  ["frequency_mhz", "التردد MHz", "Frequency MHz"], ["channel", "القناة", "Channel"],
+  ["width_mhz", "عرض القناة MHz", "Channel width MHz"],
+  ["link_speed_mbps", "سرعة الرابط Mbit/s", "Link speed Mbit/s"],
+  ["noise_dbm", "الضجيج dBm", "Noise dBm"]];
+const REASONS = {
+  "no-wifi": ["لا يوجد اتصال واي فاي", "No Wi-Fi connection"],
+  "no-signal": ["لا توجد قراءة إشارة، وiw يحتاج صلاحية على أغلب التعريفات", "No signal reading; iw needs a privilege on most drivers"],
+  "needs-privilege": ["يحتاج صلاحية", "Needs a privilege"],
+  "noise-needs-privilege": ["الضجيج غير متاح دون صلاحية", "Noise needs a privilege"],
+  "no-ipv6": ["لا يوجد عنوان IPv6 عام على الواجهة", "No global IPv6 address on this interface"],
+  "no-route": ["لا يوجد مسار افتراضي", "No default route"],
+  "unknown": ["غير متاح", "Unavailable"]};
 function netCell(field, data) {
   const value = data ? data[field] : null;
   if (value === null || value === undefined || value === "") {
-    const why = ((data && data.unavailable) || {})[field] || "مش متاح";
+    const code = ((data && data.unavailable_codes) || {})[field];
+    const why = code && REASONS[code] ? REASONS[code][lang === "ar" ? 0 : 1]
+      : (((data && data.unavailable) || {})[field] || "unavailable");
     return `<span class="badge">${esc(why)}</span>`;
   }
   const shown = Array.isArray(value) ? value.join(" · ") : String(value);
@@ -2756,8 +3167,8 @@ function renderNet() {
   const table = document.getElementById("netTable");
   if (!netData) { table.innerHTML = "<tr><td>لسه</td><td></td></tr>"; return; }
   if (netData.error) { table.innerHTML = `<tr><td>خطأ</td><td>${esc(netData.error)}</td></tr>`; return; }
-  table.innerHTML = NET_ROWS.map(([field, label]) =>
-    `<tr><td>${esc(label)}</td><td>${netCell(field, netData)}</td></tr>`).join("");
+  table.innerHTML = NET_ROWS.map(([field, ar, en]) =>
+    `<tr><td>${esc(lang === "ar" ? ar : en)}</td><td>${netCell(field, netData)}</td></tr>`).join("");
   const probe = netData.probe || {};
   const tools = probe.tools || {};
   document.getElementById("netTools").innerHTML = Object.keys(tools).map(name => {
@@ -2775,7 +3186,7 @@ function renderNet() {
   }).join("");
   document.getElementById("netIfaces").innerHTML = ifaces || `<div class="empty">مفيش واجهات</div>`;
   document.getElementById("netHint").textContent = netData.generated
-    ? "آخر قراءة: " + timeText(netData.generated * 1000) : "";
+    ? t("wifi.lastread", {time: timeText(netData.generated * 1000)}) : "";
 }
 async function loadNet() {
   try { netData = await api("/api/net"); }
@@ -2828,19 +3239,19 @@ function renderWifi() {
   const distance = data.distance;
   const set = (id, text) => { const el = document.getElementById(id); if (el) el.textContent = text; };
   set("wifiNow", now.rssi_dbm === null || now.rssi_dbm === undefined
-      ? "الإشارة: مش متاحة" : `الإشارة: ${now.rssi_dbm} dBm` +
-        (now.channel ? ` · قناة ${now.channel}` : "") +
-        (now.width_mhz ? ` · عرض ${now.width_mhz} MHz` : "") +
-        (now.link_speed_mbps ? ` · ${now.link_speed_mbps} Mbit/s` : ""));
+      ? t("wifi.unavailable") : t("wifi.signal", {value: now.rssi_dbm}) +
+        (now.channel ? " · " + t("wifi.channel", {n: now.channel}) : "") +
+        (now.width_mhz ? " · " + t("wifi.width", {n: now.width_mhz}) : "") +
+        (now.link_speed_mbps ? " · " + t("wifi.speed", {n: now.link_speed_mbps}) : ""));
   set("wifiStats", stats.count
-      ? `متوسط ${stats.average} · أفضل ${stats.best} · أضعف ${stats.worst} (${stats.count} قراءة)`
-      : "مفيش قراءات لسه");
+      ? t("wifi.stats", {avg: stats.average, best: stats.best, worst: stats.worst, n: stats.count})
+      : t("wifi.nostats"));
   set("wifiDistance", distance
-      ? `المسافة للراوتر: تقدير ${distance.meters} م (بين ${distance.range_m[0]} و${distance.range_m[1]} م)`
-      : "المسافة: مش متاحة (مفيش قراءة إشارة)");
+      ? t("wifi.distance", {m: distance.meters, low: distance.range_m[0], high: distance.range_m[1]})
+      : t("wifi.nodistance"));
   const ftm = data.ftm || {};
-  set("wifiFtm", ftm.ftm ? "الكارت بيدعم FTM: " + (ftm.role || "مدعوم")
-      : "FTM مش متاح" + (ftm.error ? ": " + ftm.error : " على الكارت ده"));
+  set("wifiFtm", ftm.ftm ? t("wifi.ftm.yes", {role: ftm.role || "FTM"})
+      : t("wifi.ftm.no", {why: ftm.error || "-"}));
   set("wifiNote", data.note || "");
   drawWifiChart(data.samples);
   const changes = (data.changes || []).slice(-6).map(change =>
@@ -2860,6 +3271,7 @@ function startWifiTicker() {
 }
 function stopWifiTicker() { if (wifiTimer) { clearInterval(wifiTimer); wifiTimer = null; } }
 document.getElementById("netRefresh").onclick = () => { netData = null; loadNet(); };
+document.getElementById("langBtn").onclick = () => setLang(lang === "ar" ? "en" : "ar", true);
 document.getElementById("refresh").onclick = async () => { await api("/api/refresh", {}); refresh(); toast("بدور على الأجهزة..."); };
 document.getElementById("send").onclick = sendText;
 document.getElementById("text").addEventListener("keydown", e => { if (e.key === "Enter") sendText(); });

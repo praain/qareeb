@@ -229,6 +229,7 @@ python3 linux/tests/resume_test.py      # 22 فحص لاستكمال النقل:
 python3 linux/tests/notify_test.py      # 8 فحص لإشعارات سطح المكتب: مكالمة/ملف، وفي المقدمة ما بيطلعش
 python3 linux/tests/net_test.py         # 23 فحص لمعلومات الشبكة: القراءات، المصادر، واللي مش متاح وسببه
 python3 linux/tests/wifi_test.py        # 19 فحص للواي فاي: المعادلة، النطاق، التغييرات، FTM، الحلقة
+python3 linux/tests/i18n_test.py        # 8 فحص للغتين: كل مفتاح في اللغتين، والاتجاه يتبع اللغة
 python3 linux/tests/browser_call_test.py  # مكالمة WebRTC حقيقية بين نافذتين في Chrome (محتاج Chrome على الجهاز)
 ```
 

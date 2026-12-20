@@ -1,0 +1,65 @@
+#!/usr/bin/env python3
+"""Bilingual interface test: both languages exist for every key, and the layout mirrors.
+
+The page is one string inside qareeb_gui.py, so this reads it, pulls the string
+table out and checks it against every data-i18n the markup asks for. A key with no
+English, a data-i18n with no key, and a direction that is not driven by the
+language are all failures here rather than surprises in the window.
+
+Run:  python3 linux/tests/i18n_test.py
+"""
+
+import json
+import os
+import re
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+LINUX = os.path.dirname(HERE)
+
+checks = []
+
+
+def check(name, ok, detail=""):
+    checks.append((name, ok))
+    print(("PASS  " if ok else "FAIL  ") + name + ("" if ok else "  -- " + str(detail)[-500:]))
+
+
+def main():
+    source = open(os.path.join(LINUX, "qareeb_gui.py"), encoding="utf-8").read()
+    start = source.index("const I18N = {")
+    end = source.index("let lang = ", start)
+    table = json.loads(source[start + len("const I18N = "):source.rindex(";", start, end)])
+
+    check("the string table loads and has both languages",
+          bool(table) and all(set(entry) >= {"ar", "en"} for entry in table.values()), len(table))
+    check("no key is missing an Arabic or an English string",
+          all(entry.get("ar") and entry.get("en") for entry in table.values()),
+          [key for key, entry in table.items() if not entry.get("ar") or not entry.get("en")])
+
+    used = set(re.findall(r'data-i18n(?:-title|-placeholder)?="([^"]+)"', source))
+    used |= set(re.findall(r'\bt\("([\w.]+)"', source))
+    missing = sorted(key for key in used if key not in table)
+    check("every string the page asks for exists", not missing, missing)
+    check("the page actually asks for strings", len(used) > 40, len(used))
+
+    check("the direction follows the language",
+          'document.documentElement.dir = lang === "ar" ? "rtl" : "ltr"' in source)
+    style = source.split("<style>")[1].split("</style>")[0]
+    check("the layout inherits the direction instead of hard-coding a side",
+          "direction: inherit" in style and "direction: rtl" not in style)
+    check("the language is remembered in the settings",
+          '"lang": self.lang' in source and 'settings["lang"] = self.lang' in source)
+
+    dialect = [entry["ar"] for entry in table.values()
+               if any(word in entry["ar"] for word in ("مفيش", "اللي ", "عشان", "دلوقتي", " بقى ",
+                                                        "حاجة", "كده", "بتاع", "هينزل", "عايز"))]
+    check("the Arabic strings are standard Arabic, not dialect", not dialect, dialect[:5])
+
+    failed = [name for name, ok in checks if not ok]
+    print("\n%d checks, %d failed" % (len(checks), len(failed)))
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

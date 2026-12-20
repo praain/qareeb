@@ -345,7 +345,7 @@ def snapshot(runner=None, probe_result=None):
             result["ipv6"] = active["ipv6"][0]["address"]
             result["sources"]["ipv6"] = "ip"
         result["network_type"] = active["kind"]
-        result["sources"]["network_type"] = "نوع الواجهة اللي الترافيك خارج منها"
+        result["sources"]["network_type"] = "interface"
 
     # -- DNS (unprivileged) ------------------------------------------------
     if info.get("resolv_conf"):
@@ -428,9 +428,13 @@ def snapshot(runner=None, probe_result=None):
         "ipv6": "مفيش عنوان IPv6 عام على الواجهة",
         "gateway": "مفيش مسار افتراضي",
     }
+    codes = {"ssid": "no-wifi", "bssid": "no-wifi", "rssi_dbm": "no-signal",
+             "width_mhz": "needs-privilege", "noise_dbm": "noise-needs-privilege",
+             "ipv6": "no-ipv6", "gateway": "no-route"}
     for field in FIELDS:
         if result[field] is None:
             result.setdefault("unavailable", {})[field] = reasons.get(field, "مش متاح")
+            result.setdefault("unavailable_codes", {})[field] = codes.get(field, "unknown")
     result["network_type"] = result["network_type"] or "none"
     return result
 
