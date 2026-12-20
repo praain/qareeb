@@ -227,6 +227,7 @@ python3 linux/tests/call_test.py        # 29 فحص للإشارات: مكالم
 python3 linux/tests/call_timeout_test.py  # 23 فحص لمواعيد المكالمة: مفيش رد، مفيش رد وسائط، مفيش رد هنا، الصوت مابوصلش
 python3 linux/tests/resume_test.py      # 22 فحص لاستكمال النقل: انقطاع، إعادة تشغيل، مرسل قديم، إزاحة أكبر من الجزء
 python3 linux/tests/notify_test.py      # 8 فحص لإشعارات سطح المكتب: مكالمة/ملف، وفي المقدمة ما بيطلعش
+python3 linux/tests/net_test.py         # 23 فحص لمعلومات الشبكة: القراءات، المصادر، واللي مش متاح وسببه
 python3 linux/tests/browser_call_test.py  # مكالمة WebRTC حقيقية بين نافذتين في Chrome (محتاج Chrome على الجهاز)
 ```
 

@@ -51,6 +51,20 @@ def load_core():
 
 core = load_core()
 
+def load_net():
+    """The network module beside this file, or None when the install is older."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    if here not in sys.path:
+        sys.path.insert(0, here)
+    try:
+        import qareeb_net
+        return qareeb_net
+    except Exception:
+        return None
+
+
+netinfo = load_net()
+
 SETTINGS_PATH = os.path.join(core.CONFIG_DIR, "qareeb", "desktop.json")
 
 # Call deadlines. A real phone on a home network can miss a frame, sit behind a
@@ -204,6 +218,23 @@ class App:
         self.files_dest = os.path.abspath(os.path.expanduser(
             getattr(args, "files_dest", "") or settings.get("files_dest")
             or os.path.join(os.path.expanduser("~"), "Downloads", "qareeb")))
+
+    def net_state(self, max_age=3.0):
+        """The machine's network picture, cached briefly: reading it shells out."""
+        with self.lock:
+            now = time.time()
+            if getattr(self, "_net_cache", None) and now - self._net_at < max_age:
+                return self._net_cache
+        if netinfo is None:
+            return {"error": "وحدة الشبكة مش مثبتة (qareeb_net.py)"}
+        try:
+            snap = netinfo.snapshot()
+        except Exception as exc:
+            return {"error": "مش قادر أقرا الشبكة: %s" % exc}
+        with self.lock:
+            self._net_cache = snap
+            self._net_at = time.time()
+        return snap
 
     def log_event(self, text):
         with self.lock:
@@ -1606,6 +1637,7 @@ PAGE = r"""<!doctype html>
       <div class="tab active" data-tab="chat">المحادثة</div>
       <div class="tab" data-tab="files">الملفات</div>
       <div class="tab" data-tab="admin">الإدارة</div>
+      <div class="tab" data-tab="net">الشبكة</div>
       <div class="tab" data-tab="settings">الإعدادات</div>
     </div>
     <div class="panel active" id="panel-chat">
@@ -1689,6 +1721,23 @@ PAGE = r"""<!doctype html>
       <div class="card">
         <h3>سجل الاتصال والنقل</h3>
         <div class="log" id="log"></div>
+      </div>
+    </div>
+    <div class="panel" id="panel-net">
+      <div class="card">
+        <h3>الشبكة دلوقتي</h3>
+        <div class="row"><button id="netRefresh">اقرأ تاني</button>
+          <span class="hint" id="netHint"></span></div>
+        <table class="kv" id="netTable"><tr><td>لسه</td><td></td></tr></table>
+      </div>
+      <div class="card">
+        <h3>الأدوات والصلاحيات</h3>
+        <div class="hint">القراءة بأدوات النظام الموجودة، وبدون root قدر الإمكان. اللي مش متاح بيظهر مش متاح، مش برقم مزيف.</div>
+        <table class="kv" id="netTools"><tr><td>لسه</td><td></td></tr></table>
+      </div>
+      <div class="card">
+        <h3>الواجهات</h3>
+        <div class="filelist" id="netIfaces"><div class="empty">لسه</div></div>
       </div>
     </div>
     <div class="panel" id="panel-settings">
@@ -2647,8 +2696,60 @@ document.querySelectorAll(".tab").forEach(el => el.onclick = () => {
   tab = el.dataset.tab;
   document.getElementById("panel-" + tab).classList.add("active");
   if (tab === "admin") loadFtpFiles();
+  if (tab === "net") loadNet();
   if (tab === "files" && state && state.files && state.files.wired) { filesLoadedFor = "auto"; loadFiles(filesPath); }
 });
+/* ---------------------------------------------------------------- network */
+let netData = null;
+const NET_ROWS = [["interface", "الواجهة"], ["interface_status", "حالة الواجهة"],
+  ["network_type", "نوع الشبكة"], ["ipv4", "IPv4"], ["subnet", "الشبكة الفرعية"],
+  ["ipv6", "IPv6"], ["mac", "MAC"], ["gateway", "البوابة"],
+  ["default_route", "المسار الافتراضي"], ["dns", "سيرفرات DNS"],
+  ["ssid", "اسم الشبكة SSID"], ["bssid", "BSSID"], ["rssi_dbm", "الإشارة dBm"],
+  ["frequency_mhz", "التردد MHz"], ["channel", "القناة"],
+  ["width_mhz", "عرض القناة MHz"], ["link_speed_mbps", "سرعة الرابط Mbit/s"],
+  ["noise_dbm", "الضجيج dBm"]];
+function netCell(field, data) {
+  const value = data ? data[field] : null;
+  if (value === null || value === undefined || value === "") {
+    const why = ((data && data.unavailable) || {})[field] || "مش متاح";
+    return `<span class="badge">${esc(why)}</span>`;
+  }
+  const shown = Array.isArray(value) ? value.join(" · ") : String(value);
+  const source = ((data && data.sources) || {})[field];
+  return esc(shown) + (source ? ` <span class="badge">${esc(source)}</span>` : "");
+}
+function renderNet() {
+  const table = document.getElementById("netTable");
+  if (!netData) { table.innerHTML = "<tr><td>لسه</td><td></td></tr>"; return; }
+  if (netData.error) { table.innerHTML = `<tr><td>خطأ</td><td>${esc(netData.error)}</td></tr>`; return; }
+  table.innerHTML = NET_ROWS.map(([field, label]) =>
+    `<tr><td>${esc(label)}</td><td>${netCell(field, netData)}</td></tr>`).join("");
+  const probe = netData.probe || {};
+  const tools = probe.tools || {};
+  document.getElementById("netTools").innerHTML = Object.keys(tools).map(name => {
+    const tool = tools[name] || {};
+    const state = tool.path ? (tool.works ? "متاح" : "موجود بس مش شغال") : "مش مثبت";
+    return `<tr><td>${esc(name)}</td><td>${esc(state)} ${tool.version ? "· " + esc(tool.version) : ""}</td></tr>`;
+  }).join("") + `<tr><td>root</td><td>${probe.root ? "شغال كـroot" : "بدون root"}</td></tr>`;
+  const ifaces = (netData.interfaces || []).map(item => {
+    const v4 = (item.ipv4 || []).map(a => `${a.address}/${a.prefix}`).join(" · ") || "—";
+    const v6 = (item.ipv6 || []).map(a => a.address).join(" · ") || "—";
+    return `<div class="filerow"><b>${esc(item.name)}</b>
+      <span class="badge">${esc(item.kind)}</span>
+      <span class="badge ${item.up ? "on" : ""}">${item.up ? "شغالة" : "مقفولة"}</span>
+      <div class="hint">${esc(item.mac || "بدون MAC")} · ${esc(v4)} · ${esc(v6)}</div></div>`;
+  }).join("");
+  document.getElementById("netIfaces").innerHTML = ifaces || `<div class="empty">مفيش واجهات</div>`;
+  document.getElementById("netHint").textContent = netData.generated
+    ? "آخر قراءة: " + timeText(netData.generated * 1000) : "";
+}
+async function loadNet() {
+  try { netData = await api("/api/net"); }
+  catch (e) { netData = {error: "مش قادر أقرا الشبكة: " + e.message}; }
+  renderNet();
+}
+document.getElementById("netRefresh").onclick = () => { netData = null; loadNet(); };
 document.getElementById("refresh").onclick = async () => { await api("/api/refresh", {}); refresh(); toast("بدور على الأجهزة..."); };
 document.getElementById("send").onclick = sendText;
 document.getElementById("text").addEventListener("keydown", e => { if (e.key === "Enter") sendText(); });
@@ -2807,6 +2908,9 @@ class Handler(BaseHTTPRequestHandler):
         path = parsed.path
         if path in ("/", "/index.html"):
             self._send(200, PAGE, "text/html; charset=utf-8")
+            return
+        if path == "/api/net":
+            self._json(self.app.net_state())
             return
         if path == "/api/state":
             self._json(self.app.state())

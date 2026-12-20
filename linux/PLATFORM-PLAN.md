@@ -191,7 +191,7 @@ Video Calls، Network Topology، Event Logs، Security، Settings. مع تقسي
 | المرحلة | الحالة | آخر تحديث |
 | --- | --- | --- |
 | 0 — خطة التنفيذ | ✅ هذا الملف | 2026-12-20 |
-| 1 — Network Intelligence | ⏳ | — |
+| 1 — Network Intelligence | ✅ `qareeb_net.py` + تاب الشبكة | 2026-12-20 |
 | 2 — Wi-Fi monitoring | ⏳ | — |
 | 3 — Device management | ⏳ | — |
 | 4 — File transfer center | ⏳ | — |
@@ -200,3 +200,27 @@ Video Calls، Network Topology، Event Logs، Security، Settings. مع تقسي
 | 7 — Topology | ⏳ | — |
 | 8 — Dashboard 12 tabs | ⏳ | — |
 | 9 — Integration and testing | ⏳ | — |
+
+## سجل المراحل
+
+### المرحلة 1 — Network Intelligence (تمت)
+
+**الملفات:** `linux/qareeb_net.py` (جديد)، `linux/tests/net_test.py` (جديد)،
+`linux/qareeb_gui.py` (تاب «الشبكة» + `/api/net` + استيراد آمن للوحدة)،
+`linux/install.sh` (تثبيت الوحدة).
+
+**اللي بيشتغل:** كل الحقول المطلوبة: SSID، IPv4، IPv6، MAC، BSSID، البوابة، DNS، الشبكة
+الفرعية، اسم الواجهة وحالتها، المسار الافتراضي، التردد، القناة، عرض القناة، سرعة الرابط،
+RSSI بالـdBm، الضجيج، ونوع الشبكة. المصادر: `ip -j` ثم `nmcli` ثم `iw` ثم
+`/proc/net/wireless` كاحتياطي، وكل قيمة معاها مصدرها. فحص القدرات (`probe`) بيتم قبل أي نداء
+وبيوضح أي أداة موجودة وشغالة وهل العملية root. أي حقل مش متاح بيظهر بسببه بالعربي، مفيش رقم
+مزيف. الوحدة read-only، كل نداء بمهلة 3 ثواني، ومفيش `sudo` ولا تعديل إعدادات.
+
+**الاختبارات:** `linux/tests/net_test.py` 23 فحص: كل parser على نص حقيقي من الأدوات، تجميع
+الصورة كاملة من مخرجات مزروعة، جهاز مفيهوش أي أداة (كل حقل فاضي وسببه)، والجهاز الحالي
+بقراءة حقيقية. والباقي زي ما هو: gui 19، notify 8، files_protocol 19، files 25، resume 22،
+call 29، call_timeout 23، interop 22، two_instances 20 = 210 فحص، صفر فشل.
+
+**ما اتأكدش:** مفيش واي فاي في البيئة دي، فقراءة SSID/BSSID/RSSI/القناة/العرض اتراجعت على نصوص
+ملتقطة من `nmcli`/`iw` مش على كارتة حقيقية. `iw` محتاج صلاحية على أغلب التعريفات ومحاولتش
+أشغله كـroot. `nmcli` مش مثبت هنا أصلًا.
