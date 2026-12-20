@@ -682,6 +682,22 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
 
             is LanEvent.FileSent -> finishProgress(event.peerId, event.transferId)
 
+            is LanEvent.FileInterrupted -> {
+                // The partial stays on disk, so the next attempt continues from it.
+                finishProgress(event.peerId, event.transferId)
+                addItem(
+                    event.peerId,
+                    ChatItem(
+                        id = newId("i"),
+                        mine = false,
+                        ts = System.currentTimeMillis(),
+                        text = "الملف ناقص: ${event.name} (${event.received} من ${event.size}). " +
+                            "لو الطرف التاني بعته تاني هيكمل من مكانه.",
+                        failed = true
+                    )
+                )
+            }
+
             is LanEvent.Failed -> markPendingFailed(event.peerId)
 
             is LanEvent.FileDeclined -> addItem(

@@ -3,6 +3,7 @@ package com.qareeb.app.core
 import android.content.Context
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -14,6 +15,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileInputStream
+import java.io.RandomAccessFile
 import java.io.FileOutputStream
 import java.net.InetSocketAddress
 import java.net.ServerSocket
@@ -55,6 +57,15 @@ sealed interface LanEvent {
     data class CallEnded(val peerId: String) : LanEvent
     data class FileDeclined(val peerId: String, val name: String, val size: Long) : LanEvent
     data class FileRejected(val peerId: String, val transferId: String) : LanEvent
+
+    /** A transfer stopped before the whole file arrived; the partial stays for the next attempt. */
+    data class FileInterrupted(
+        val peerId: String,
+        val transferId: String,
+        val name: String,
+        val received: Long,
+        val size: Long
+    ) : LanEvent
     /** An unknown device asked to be trusted; the owner has to answer. */
     data class TrustRequested(val peerId: String, val name: String) : LanEvent
 }
@@ -108,6 +119,9 @@ class Lan(
     /** Called when a device without a valid token asks to be trusted. */
     @Volatile
     var trustRequester: ((peerId: String, name: String) -> Unit)? = null
+
+    /** RECEIPT answers that arrived while a file was being sent, keyed by transfer id. */
+    private val resumeOffsets = ConcurrentHashMap<String, Long>()
 
     /** Where received files are written, shown in the storage settings. */
     val receivedFolder: String
@@ -230,20 +244,51 @@ class Lan(
         }
     }
 
+    /**
+     * Sends one file, resuming from whatever the receiver says it already has.
+     *
+     * The first FILE_START declares zero; if the receiver answers with a RECEIPT carrying what it
+     * holds, a second FILE_START declares that offset and the stream starts there. Only files over
+     * [RESUMABLE_MIN_BYTES] wait for the answer, so a small send never pays the pause.
+     */
     fun sendFile(peerId: String, transferId: String, file: File, displayName: String, mime: String) {
         val session = sessions[peerId] ?: return
         scope.launch {
             val total = file.length()
             try {
+                resumeOffsets.remove(transferId)
                 val start = JSONObject()
                     .put("id", transferId)
                     .put("name", displayName)
                     .put("size", total)
                     .put("mime", mime)
+                    .put("have", 0L)
                 session.writer.write(FrameType.FILE_START, start.toString().toByteArray(Charsets.UTF_8))
+
+                var offset = 0L
+                if (total > RESUMABLE_MIN_BYTES) {
+                    val deadline = System.currentTimeMillis() + RESUME_WAIT_MS
+                    while (System.currentTimeMillis() < deadline) {
+                        val answer = resumeOffsets.remove(transferId)
+                        if (answer != null) {
+                            offset = clampHave(answer, total)
+                            break
+                        }
+                        delay(25L)
+                    }
+                    if (offset > 0L) {
+                        session.writer.write(
+                            FrameType.FILE_START,
+                            start.put("have", offset).toString().toByteArray(Charsets.UTF_8)
+                        )
+                    }
+                }
+
                 FileInputStream(file).use { input ->
+                    if (offset > 0L) input.channel.position(offset)
                     val buffer = ByteArray(Wire.CHUNK_SIZE)
-                    var sent = 0L
+                    var sent = offset
+                    _events.tryEmit(LanEvent.FileProgress(peerId, transferId, sent, total))
                     while (isActive) {
                         val read = input.read(buffer)
                         if (read <= 0) break
@@ -257,6 +302,8 @@ class Lan(
                 _events.tryEmit(LanEvent.FileSent(peerId, transferId, displayName, file.absolutePath, total, mime))
             } catch (e: Exception) {
                 _events.tryEmit(LanEvent.Failed(peerId, e.message ?: "send failed"))
+            } finally {
+                resumeOffsets.remove(transferId)
             }
         }
     }
@@ -301,7 +348,7 @@ class Lan(
 
     private fun readLoop(session: Session) {
         scope.launch {
-            var fileOut: FileOutputStream? = null
+            var incoming: Incoming? = null
             var fileName = ""
             var filePath = ""
             var fileMime = ""
@@ -331,8 +378,11 @@ class Lan(
                             fileName = json.optString("name", "file")
                             fileMime = json.optString("mime", "application/octet-stream")
                             fileSize = json.optLong("size", 0L)
+                            val declared = json.optLong("have", 0L)
                             received = 0L
                             rejecting = false
+                            incoming?.close()
+                            incoming = null
                             val decision = filePolicy?.invoke(session.peerId, fileName, fileSize)
                                 ?: FileDecision.Accept
                             awaitingDecision = decision == FileDecision.Ask
@@ -345,43 +395,61 @@ class Lan(
                                 )
                                 _events.tryEmit(LanEvent.FileDeclined(session.peerId, fileName, fileSize))
                             } else {
-                                val target =
-                                    File(incomingDir, "${System.currentTimeMillis()}-${safeName(fileName)}")
-                                filePath = target.absolutePath
-                                fileOut = FileOutputStream(target)
+                                // Tell the sender what is already on disk, before anything is
+                                // written. Its number is the only trustworthy offset.
+                                val onDisk = partialBytes(fileName, fileSize, fileId)
+                                if (onDisk > 0L && onDisk != clampHave(declared, fileSize)) {
+                                    sendControl(
+                                        session.peerId,
+                                        FrameType.RECEIPT,
+                                        JSONObject().put("id", fileId).put("have", onDisk)
+                                    )
+                                }
+                                incoming = Incoming(fileId, fileName, fileSize, fileMime, declared)
                             }
                         }
 
                         FrameType.FILE_CHUNK -> {
-                            val out = fileOut
-                            if (out != null) {
-                                out.write(frame.payload)
-                                received += frame.payload.size
+                            val current = incoming
+                            if (current != null) {
+                                current.write(frame.payload)
+                                received = current.received
                                 _events.tryEmit(LanEvent.FileProgress(session.peerId, fileId, received, fileSize))
                             }
                         }
 
                         FrameType.FILE_END -> {
-                            try {
-                                fileOut?.flush()
-                                fileOut?.close()
-                            } catch (e: Exception) {
-                                // The write already failed; the receipt below still reports the file.
-                            }
-                            fileOut = null
+                            val current = incoming
+                            incoming = null
                             if (rejecting) {
                                 rejecting = false
-                            } else _events.tryEmit(
-                                LanEvent.FileReceived(
-                                    session.peerId,
-                                    fileId,
-                                    fileName,
-                                    filePath,
-                                    received,
-                                    fileMime,
-                                    pending = awaitingDecision
-                                )
-                            )
+                            } else if (current != null) {
+                                val finished = current.finish()
+                                if (finished != null) {
+                                    filePath = finished
+                                    _events.tryEmit(
+                                        LanEvent.FileReceived(
+                                            session.peerId,
+                                            fileId,
+                                            fileName,
+                                            finished,
+                                            current.received,
+                                            fileMime,
+                                            pending = awaitingDecision
+                                        )
+                                    )
+                                } else {
+                                    _events.tryEmit(
+                                        LanEvent.FileInterrupted(
+                                            session.peerId,
+                                            fileId,
+                                            fileName,
+                                            current.received,
+                                            fileSize
+                                        )
+                                    )
+                                }
+                            }
                         }
 
                         FrameType.CALL_INVITE -> {
@@ -457,18 +525,21 @@ class Lan(
                             JSONObject(frame.text()).optString("path", "")
                         )
 
-                        FrameType.HELLO, FrameType.BYE, FrameType.RECEIPT,
+                        FrameType.RECEIPT -> {
+                            val json = JSONObject(frame.text())
+                            val answer = json.optString("id")
+                            if (answer.isNotEmpty()) resumeOffsets[answer] = json.optLong("have", 0L)
+                        }
+
+                        FrameType.HELLO, FrameType.BYE,
                         FrameType.TRUST_REPLY, FrameType.LIST_RESULT -> Unit
                     }
                 }
             } catch (e: Exception) {
                 // Connection dropped; the finally block reports it.
             } finally {
-                try {
-                    fileOut?.close()
-                } catch (e: Exception) {
-                    // Nothing left to close.
-                }
+                incoming?.close()
+                incoming = null
                 sessions.remove(session.peerId, session)
                 _events.tryEmit(LanEvent.Disconnected(session.peerId))
                 closeSession(session)
@@ -592,6 +663,133 @@ class Lan(
         } catch (e: Exception) {
             // Already closed.
         }
+    }
+
+    /** The bytes this receiver really has for the file that just arrived, or zero. */
+    private fun partialBytes(name: String, size: Long, id: String): Long {
+        val part = File(incomingDir, safeName(name) + PART_SUFFIX)
+        if (!part.exists()) return 0L
+        val record = File(incomingDir, safeName(name) + PART_SUFFIX + ".json")
+        val json = runCatching { JSONObject(record.readText()) }.getOrNull() ?: return 0L
+        val matches = partialMatches(
+            recordId = json.optString("id").takeIf { it.isNotEmpty() },
+            recordName = json.optString("name").takeIf { it.isNotEmpty() },
+            recordSize = json.optLong("size", -1L),
+            id = id,
+            name = name,
+            size = size
+        )
+        if (!matches) return 0L
+        return clampHave(part.length(), size)
+    }
+
+    /** A finished file never overwrites one already received. */
+    private fun uniqueTarget(name: String): File {
+        val base = safeName(name)
+        var target = File(incomingDir, base)
+        if (!target.exists()) return target
+        val dot = base.lastIndexOf('.')
+        val stem = if (dot > 0) base.substring(0, dot) else base
+        val extension = if (dot > 0) base.substring(dot) else ""
+        var index = 2
+        while (target.exists() && index < 1000) {
+            target = File(incomingDir, "$stem ($index)$extension")
+            index++
+        }
+        return target
+    }
+
+    /**
+     * One file arriving: its partial on disk, its record, and where the stream should land.
+     *
+     * The cut to the declared offset happens at the first chunk, not at FILE_START: the sender's
+     * first FILE_START always declares zero, and cutting then would destroy the very partial the
+     * resume exists for.
+     */
+    private inner class Incoming(
+        private val id: String,
+        private val name: String,
+        private val size: Long,
+        private val mime: String,
+        private val declaredHave: Long
+    ) {
+        private val part = File(incomingDir, safeName(name) + PART_SUFFIX)
+        private val record = File(incomingDir, safeName(name) + PART_SUFFIX + ".json")
+        private var handle: RandomAccessFile? = null
+        private var skip = 0L
+
+        var received = 0L
+            private set
+
+        fun write(payload: ByteArray) {
+            open()
+            val out = handle ?: return
+            var offset = 0
+            if (skip > 0L) {
+                val dropped = minOf(skip, payload.size.toLong()).toInt()
+                skip -= dropped
+                offset = dropped
+                if (offset >= payload.size) return
+            }
+            out.write(payload, offset, payload.size - offset)
+            received += (payload.size - offset)
+        }
+
+        /** Renames a finished file, or keeps the partial and returns null. */
+        fun finish(): String? {
+            open()
+            runCatching { handle?.fd?.sync() }
+            close()
+            if (!transferComplete(received, size)) {
+                writeRecord()
+                return null
+            }
+            val target = uniqueTarget(name)
+            return if (part.renameTo(target)) {
+                record.delete()
+                target.absolutePath
+            } else {
+                writeRecord()
+                null
+            }
+        }
+
+        fun close() {
+            runCatching { handle?.close() }
+            handle = null
+        }
+
+        private fun open() {
+            if (handle != null) return
+            val onDisk = if (part.exists()) part.length() else 0L
+            val plan = resumePlan(declaredHave, onDisk, size)
+            val opened = RandomAccessFile(part, "rw")
+            opened.setLength(plan.startAt)
+            opened.seek(plan.startAt)
+            handle = opened
+            skip = plan.skipIncoming
+            received = plan.startAt
+            writeRecord()
+        }
+
+        private fun writeRecord() {
+            runCatching {
+                record.writeText(
+                    JSONObject()
+                        .put("name", name)
+                        .put("size", size)
+                        .put("bytes", received)
+                        .put("id", id)
+                        .put("mime", mime)
+                        .put("updated", System.currentTimeMillis())
+                        .toString()
+                )
+            }
+        }
+    }
+
+    private companion object {
+        const val PART_SUFFIX = ".part"
     }
 
     private fun safeName(name: String): String {
