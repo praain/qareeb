@@ -195,7 +195,9 @@ fun OnboardingScreen(onDone: (String, Uri?, Bitmap?) -> Unit) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
-                Spacer(modifier = Modifier.height(26.dp))
+                Spacer(modifier = Modifier.height(20.dp))
+                IntroCard()
+                Spacer(modifier = Modifier.height(22.dp))
                 PhotoPickerCircle(
                     photo = photo,
                     cropped = cropped,
@@ -343,6 +345,44 @@ fun OnboardingScreen(onDone: (String, Uri?, Bitmap?) -> Unit) {
             }
         }
     }
+}
+
+/**
+ * What the app does, in plain words and large type. This is what the permissions screen used to
+ * occupy: an introduction instead of a wall of system dialogs.
+ */
+@Composable
+private fun IntroCard() {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(24.dp))
+            .background(Color.White.copy(alpha = 0.06f))
+            .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(24.dp))
+            .padding(horizontal = 20.dp, vertical = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        IntroLine(stringResource(R.string.intro_1))
+        IntroLine(stringResource(R.string.intro_2))
+        IntroLine(stringResource(R.string.intro_3))
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = stringResource(R.string.intro_developer),
+            fontSize = 16.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.primary
+        )
+    }
+}
+
+@Composable
+private fun IntroLine(text: String) {
+    Text(
+        text = text,
+        fontSize = 18.sp,
+        lineHeight = 28.sp,
+        color = Color.White.copy(alpha = 0.92f)
+    )
 }
 
 private fun decodeAvatar(context: Context, res: Int): Bitmap? = try {

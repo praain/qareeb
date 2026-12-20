@@ -62,6 +62,8 @@ private const val REPO_URL = "https://github.com/praain/qareeb"
 @Composable
 fun SettingsScreen(
     settings: AppSettings,
+    notificationsAllowed: Boolean,
+    onAskNotifications: () -> Unit,
     downloadFolder: String,
     ftpRunning: Boolean,
     ftpAddress: String,
@@ -162,9 +164,20 @@ fun SettingsScreen(
             SettingsSection(stringResource(R.string.settings_notifications)) {
                 SwitchRow(
                     title = stringResource(R.string.settings_notifications_enabled),
-                    description = null,
+                    description = if (notificationsAllowed) {
+                        null
+                    } else {
+                        stringResource(R.string.settings_notifications_need)
+                    },
                     checked = settings.notificationsEnabled
-                ) { onChange(settings.copy(notificationsEnabled = it)) }
+                ) { enabled ->
+                    // Switching them on is the moment the permission becomes relevant.
+                    if (enabled && !notificationsAllowed) {
+                        onAskNotifications()
+                    } else {
+                        onChange(settings.copy(notificationsEnabled = enabled))
+                    }
+                }
                 SwitchRow(
                     title = stringResource(R.string.settings_sound),
                     description = null,
@@ -318,6 +331,8 @@ fun SettingsScreen(
             }
 
             SettingsSection(stringResource(R.string.settings_about)) {
+                InfoRow(stringResource(R.string.settings_developer), "Mr_PraAin")
+                Spacer(modifier = Modifier.height(10.dp))
                 InfoRow(stringResource(R.string.settings_version), version)
                 Spacer(modifier = Modifier.height(10.dp))
                 TextButton(onClick = {

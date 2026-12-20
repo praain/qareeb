@@ -55,11 +55,14 @@ import com.qareeb.app.ui.HomeScreen
 import com.qareeb.app.ui.DevicesScreen
 import com.qareeb.app.ui.DistanceInfoDialog
 import com.qareeb.app.ui.OnboardingScreen
-import com.qareeb.app.ui.PermissionsScreen
-import com.qareeb.app.ui.OPTIONAL_PERMISSIONS
-import com.qareeb.app.ui.REQUIRED_PERMISSIONS
-import com.qareeb.app.ui.missingOptionalPermissions
-import com.qareeb.app.ui.missingPermissions
+import com.qareeb.app.ui.Ask
+import com.qareeb.app.ui.PERM_CAMERA
+import com.qareeb.app.ui.PERM_LOCATION
+import com.qareeb.app.ui.PERM_MIC
+import com.qareeb.app.ui.PERM_NOTIFICATIONS
+import com.qareeb.app.ui.PermissionAsker
+import com.qareeb.app.ui.isGranted
+import com.qareeb.app.ui.openAppSettings
 import com.qareeb.app.ui.WifiInfoScreen
 import com.qareeb.app.ui.QareebTheme
 import com.qareeb.app.ui.QareebViewModel
@@ -118,46 +121,32 @@ private fun ApplySystemBars(mode: ThemeMode) {
 @Composable
 private fun QareebRoot(viewModel: QareebViewModel, state: UiState) {
     val context = LocalContext.current
-    var missing by remember { mutableStateOf(missingPermissions(context)) }
+
+    // Nothing is asked at launch. Each feature asks for what it needs, right when it needs it:
+    // first a line in the app saying why, then the system dialog. A refusal costs that one feature
+    // and offers to ask again; the rest of the app keeps working.
+    var asking by remember { mutableStateOf<Ask?>(null) }
+    var denied by remember { mutableStateOf<Ask?>(null) }
+    val launched = remember { mutableStateOf<Ask?>(null) }
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
-    ) { missing = missingPermissions(context) }
-
-    // Location is asked once and never gated on, so a refusal is not repeated at every launch.
-    val prefs = remember {
-        context.getSharedPreferences("qareeb_permissions", Context.MODE_PRIVATE)
-    }
-    var askedLocation by remember { mutableStateOf(prefs.getBoolean("asked_location", false)) }
-
-    val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) missing = missingPermissions(context)
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
-
-    // Ask the normal way, with the system dialogs, as soon as the app opens. The hard gate is the
-    // microphone, the camera and notifications; location rides along in the same pass because the
-    // network name needs it, and the app opens whether or not it is granted.
-    LaunchedEffect(Unit) {
-        val toAsk: List<String> = when {
-            missing.isNotEmpty() -> REQUIRED_PERMISSIONS + OPTIONAL_PERMISSIONS
-            !askedLocation && missingOptionalPermissions(context).isNotEmpty() -> OPTIONAL_PERMISSIONS
-            else -> emptyList()
-        }
-        if (toAsk.isNotEmpty()) {
-            if (!askedLocation) {
-                askedLocation = true
-                prefs.edit().putBoolean("asked_location", true).apply()
-            }
-            permissionLauncher.launch(toAsk.toTypedArray())
+    ) { result ->
+        val request = launched.value
+        launched.value = null
+        if (request != null) {
+            if (result.values.all { it }) request.onGranted() else denied = request
         }
     }
+    val asker = PermissionAsker(
+        granted = { isGranted(context, it) },
+        launch = { asking = it }
+    )
+    val micReason = stringResource(R.string.perm_reason_mic)
+    val videoReason = stringResource(R.string.perm_reason_video)
+    val locationReason = stringResource(R.string.perm_reason_location)
+    val notificationsReason = stringResource(R.string.perm_reason_notifications)
 
     val screen = when {
-        missing.isNotEmpty() -> "permissions"
         state.call.state != CallState.Idle || state.call.failed -> "call"
         state.profile == null -> "onboarding"
         state.activePeerId != null -> "chat"
@@ -172,12 +161,16 @@ private fun QareebRoot(viewModel: QareebViewModel, state: UiState) {
         StarfieldBackground(animate = state.call.state == CallState.Idle && !state.call.failed)
         val key = screen
         when {
-            key == "permissions" -> PermissionsScreen()
-
             key == "call" -> CallScreen(
                 call = state.call,
                 rtc = viewModel.currentRtc(),
-                onAccept = viewModel::acceptCall,
+                onAccept = {
+                    val video = state.call.video
+                    asker.request(
+                        if (video) listOf(PERM_MIC, PERM_CAMERA) else listOf(PERM_MIC),
+                        if (video) videoReason else micReason
+                    ) { viewModel.acceptCall() }
+                },
                 onDecline = viewModel::declineCall,
                 onHangup = viewModel::endCall,
                 onToggleMute = viewModel::toggleMute,
@@ -207,7 +200,9 @@ private fun QareebRoot(viewModel: QareebViewModel, state: UiState) {
                     localIp = viewModel.localIp,
                     deviceId = viewModel.deviceId,
                     onOpenChat = viewModel::openChat,
-                    onOpenWifiInfo = viewModel::openWifiInfo,
+                    onOpenWifiInfo = {
+                        asker.request(PERM_LOCATION, locationReason) { viewModel.openWifiInfo() }
+                    },
                     onTab = viewModel::selectTab
                 )
 
@@ -216,8 +211,14 @@ private fun QareebRoot(viewModel: QareebViewModel, state: UiState) {
                     onOpenChat = viewModel::openChat,
                     onRefresh = viewModel::refresh,
                     onShowDistanceInfo = viewModel::showDistanceInfo,
-                    onVoiceCall = viewModel::startCall,
-                    onVideoCall = viewModel::startVideoCall,
+                    onVoiceCall = { id ->
+                        asker.request(listOf(PERM_MIC), micReason) { viewModel.startCall(id) }
+                    },
+                    onVideoCall = { id ->
+                        asker.request(listOf(PERM_MIC, PERM_CAMERA), videoReason) {
+                            viewModel.startVideoCall(id)
+                        }
+                    },
                     onTab = viewModel::selectTab
                 )
 
@@ -235,6 +236,18 @@ private fun QareebRoot(viewModel: QareebViewModel, state: UiState) {
                     ftpUser = viewModel.ftpUser,
                     ftpPin = viewModel.ftpPin,
                     trustedDevices = state.trustedDevices,
+                    notificationsAllowed = PERM_NOTIFICATIONS == null ||
+                        isGranted(context, PERM_NOTIFICATIONS),
+                    onAskNotifications = {
+                        val permission = PERM_NOTIFICATIONS
+                        if (permission == null) {
+                            viewModel.updateSettings(state.settings.copy(notificationsEnabled = true))
+                        } else {
+                            asker.request(listOf(permission), notificationsReason) {
+                                viewModel.updateSettings(state.settings.copy(notificationsEnabled = true))
+                            }
+                        }
+                    },
                     onChange = viewModel::updateSettings,
                     onToggleFtp = viewModel::setFtpEnabled,
                     onRevokeTrust = viewModel::revokeTrust,
@@ -276,6 +289,63 @@ private fun QareebRoot(viewModel: QareebViewModel, state: UiState) {
             dismissButton = {
                 TextButton(onClick = viewModel::denyTrust) {
                     Text(stringResource(R.string.trust_later))
+                }
+            }
+        )
+    }
+
+    // The line that explains a permission, shown before the system dialog ever appears.
+    val pending = asking
+    if (pending != null) {
+        AlertDialog(
+            onDismissRequest = { asking = null },
+            title = { Text(stringResource(R.string.perm_dialog_title)) },
+            text = { Text(pending.reason) },
+            confirmButton = {
+                TextButton(onClick = {
+                    launched.value = pending
+                    asking = null
+                    permissionLauncher.launch(pending.permissions.toTypedArray())
+                }) {
+                    Text(stringResource(R.string.perm_allow))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { asking = null }) {
+                    Text(stringResource(R.string.perm_not_now))
+                }
+            }
+        )
+    }
+
+    // A refusal is not a dead end: the feature says what it needs and where to change the answer.
+    val refused = denied
+    if (refused != null) {
+        AlertDialog(
+            onDismissRequest = { denied = null },
+            title = { Text(stringResource(R.string.perm_denied_title)) },
+            text = {
+                Column {
+                    Text(refused.reason)
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(stringResource(R.string.perm_denied_body))
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    denied = null
+                    launched.value = refused
+                    permissionLauncher.launch(refused.permissions.toTypedArray())
+                }) {
+                    Text(stringResource(R.string.perm_retry))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    denied = null
+                    openAppSettings(context)
+                }) {
+                    Text(stringResource(R.string.perm_open_settings))
                 }
             }
         )
