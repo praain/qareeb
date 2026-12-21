@@ -113,6 +113,10 @@ class Conn:
         self.port = port
         self.peer_id = ""
         self.peer_name = ""
+        # What the device announced about itself in HELLO (0.2.11 sends app/type/caps).
+        self.peer_app = ""
+        self.peer_type = ""
+        self.peer_caps = []
         self.wlock = threading.Lock()
         self.closed = False
         self.connected_at = time.time()
@@ -205,6 +209,12 @@ def handshake(conn, my_id, my_name, my_port, expect_id=None, token=None):
         raise ProtocolError("a different device answered (%s)" % peer_id[:8])
     conn.peer_id = peer_id
     conn.peer_name = str(hello.get("name") or peer_id)
+    # What the device says about itself, when it says anything: the phone sends
+    # these in HELLO from 0.2.11 on, an older build sends none and nothing is made up.
+    conn.peer_app = str(hello.get("app") or "")
+    conn.peer_type = str(hello.get("type") or "")
+    caps = hello.get("caps")
+    conn.peer_caps = [str(item) for item in caps] if isinstance(caps, list) else []
     return conn
 
 
@@ -393,6 +403,37 @@ def browse_mdns(timeout=3.0):
     return parse_avahi(done.stdout or "")
 
 
+BEACON_INTERVAL = 3.0
+
+
+def beacon_quality(peer, now=None):
+    """How much of a device's beacon stream is missing.
+
+    The phone numbers its beacons, so the hole between two numbers is exactly the
+    frames that did not arrive. A build that sends no numbers is measured by the
+    time between the first and last beacon instead, and the answer says it is an
+    estimate rather than a count. Fewer than three beacons is not a measurement,
+    so the loss stays None instead of being invented.
+    """
+    now = time.time() if now is None else now
+    frames = int(peer.get("beacons") or 0)
+    first_seq = int(peer.get("first_seq") or 0)
+    last_seq = int(peer.get("last_seq") or 0)
+    out = {"beacons": frames, "loss_pct": None, "loss_exact": False,
+           "beacon_interval_s": BEACON_INTERVAL}
+    if frames < 3:
+        return out
+    if first_seq and last_seq >= first_seq:
+        expected = last_seq - first_seq + 1
+        out["loss_exact"] = True
+    else:
+        span = max(0.0, now - float(peer.get("first_beacon") or now))
+        expected = max(frames, int(round(span / BEACON_INTERVAL)) + 1)
+    missing = max(0, expected - frames)
+    out["loss_pct"] = round(100.0 * missing / expected, 1) if expected else None
+    return out
+
+
 class Discovery:
     """Keeps a live list of Qareeb devices seen on the local network."""
 
@@ -409,6 +450,7 @@ class Discovery:
         self.lock = threading.Lock()
         self.sock = None
         self.running = False
+        self.seq = 0
 
     def start(self):
         if self.running:
@@ -454,14 +496,16 @@ class Discovery:
             if not device_id or port <= 0 or device_id == self.my_id:
                 continue
             self.seen(device_id, str(beacon.get("name") or device_id), addr[0], port, "beacon",
-                      ftp=int(beacon.get("ftp") or 0))
+                      ftp=int(beacon.get("ftp") or 0), seq=int(beacon.get("seq") or 0))
 
     def _broadcast_loop(self):
         sock = self.sock
         if sock is None:
             return
         while self.running:
-            beacon = {"id": self.my_id, "name": self.my_name, "port": self.my_port}
+            self.seq += 1
+            beacon = {"id": self.my_id, "name": self.my_name, "port": self.my_port,
+                      "seq": self.seq}
             if self.ftp_port:
                 beacon["ftp"] = self.ftp_port
             payload = json.dumps(beacon, ensure_ascii=False).encode("utf-8")
@@ -471,9 +515,24 @@ class Discovery:
                 pass
             time.sleep(3.0)
 
-    def seen(self, device_id, name, host, port, source, ftp=0):
+    def seen(self, device_id, name, host, port, source, ftp=0, seq=0):
+        """One beacon (or one connection) from a device, and what it says about the link.
+
+        The phone broadcasts every three seconds and counts its frames. When the
+        count arrives, the gap between the numbers is the loss: a beacon that
+        never made it leaves a hole. A build that sends no count is measured by
+        time instead, which is an estimate and is marked as one.
+        """
+        now = time.time()
         with self.lock:
             previous = self.peers.get(device_id) or {}
+            frames = int(previous.get("beacons") or 0) + 1
+            first_at = previous.get("first_beacon") or now
+            first_seq = previous.get("first_seq") or 0
+            last_seq = previous.get("last_seq") or 0
+            if seq:
+                first_seq = first_seq or seq
+                last_seq = seq
             self.peers[device_id] = {
                 "id": device_id,
                 "name": name,
@@ -481,13 +540,23 @@ class Discovery:
                 "port": port,
                 "source": source,
                 "ftp": ftp or previous.get("ftp", 0),
-                "last_seen": time.time(),
+                "last_seen": now,
+                "first_beacon": first_at,
+                "beacons": frames,
+                "first_seq": first_seq,
+                "last_seq": last_seq,
             }
 
     def snapshot(self, max_age=12.0):
         now = time.time()
         with self.lock:
-            fresh = [p for p in self.peers.values() if now - p["last_seen"] <= max_age]
+            fresh = []
+            for peer in self.peers.values():
+                if now - peer["last_seen"] > max_age:
+                    continue
+                row = dict(peer)
+                row.update(beacon_quality(peer, now))
+                fresh.append(row)
         return sorted(fresh, key=lambda p: p["name"].lower())
 
     def find(self, target, timeout=8.0):

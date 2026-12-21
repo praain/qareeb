@@ -92,6 +92,21 @@ def load_registry():
 
 registryinfo = load_registry()
 
+
+def load_transfer():
+    """The transfer queue beside this file, or None when the install is older."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    if here not in sys.path:
+        sys.path.insert(0, here)
+    try:
+        import qareeb_transfer
+        return qareeb_transfer
+    except Exception:
+        return None
+
+
+transferinfo = load_transfer()
+
 SETTINGS_PATH = os.path.join(core.CONFIG_DIR, "qareeb", "desktop.json")
 
 # Call deadlines. A real phone on a home network can miss a frame, sit behind a
@@ -207,6 +222,9 @@ class App:
         self.window_focused = False
         # What this laptop knows about each phone, kept between runs.
         self.registry = registryinfo.Registry() if registryinfo else None
+        # The transfer queue: one file at a time, each one hashed when it lands.
+        self.queue = (transferinfo.TransferQueue(runner=self._transfer_runner)
+                          if transferinfo else None)
         self.focus_at = 0.0
         self.ftp_wanted_port = int(getattr(args, "ftp_port", 0) or settings.get("ftp_port")
                                    or core.FTP_PORT)
@@ -255,7 +273,7 @@ class App:
         self.pull_records = {}
         self.pull_dest = ""
         self.pull_queue = []
-        self.transfers = {}
+        self.downloads = {}
         self.transfer_seq = 0
         self.files_dest = os.path.abspath(os.path.expanduser(
             getattr(args, "files_dest", "") or settings.get("files_dest")
@@ -374,6 +392,128 @@ class App:
         self.log_event("شلت الجهاز %s" % (gone.get("name") or device_id),
                        "log.device.forgot", name=gone.get("name") or device_id)
         return {"ok": True}
+
+    # -- transfer queue ----------------------------------------------------
+
+    def _transfer_runner(self, job, on_progress, should_stop):
+        """Move one file: a phone file pulled here, or a local file sent there.
+
+        The bytes come from the same FTP the phone already runs, in chunks, so a
+        pause stops it in the middle of the file instead of at the end. A paused
+        pull leaves a .part file and the resumed job starts that file again from
+        zero: this is the one place where the queue is honest about restarting
+        rather than continuing.
+        """
+        peer = self.find_peer(job.peer) if job.peer else {}
+        host = (peer or {}).get("host") or ""
+        if not host and self.registry is not None:
+            known = self.registry.get(job.peer) or {}
+            host = known.get("ip") or ""
+        if not host:
+            raise IOError("الجهاز مش موجود على الشبكة")
+        user, pin = self.settings_login()
+        port = int((peer or {}).get("ftp_port") or core.FTP_PORT)
+        if job.direction == "in":
+            return self._pull_one(job, host, port, user, pin, on_progress, should_stop)
+        return self._push_one(job, host, port, user, pin, on_progress, should_stop)
+
+    def _pull_one(self, job, host, port, user, pin, on_progress, should_stop):
+        os.makedirs(self.recv, exist_ok=True)
+        name = os.path.basename(job.remote_path.rstrip("/")) or job.name
+        local = os.path.join(self.recv, name)
+        part = local + ".part"
+        written = 0
+        client = core.ftp_client()
+        client.connect(host, port, timeout=20)
+        core.ftp_login(client, user, pin)
+        try:
+            if job.size:
+                on_progress(0, job.size)
+            with open(part, "wb") as handle:
+                def sink(chunk):
+                    nonlocal written
+                    if should_stop():
+                        raise IOError("paused")
+                    handle.write(chunk)
+                    written += len(chunk)
+                    on_progress(written, job.size or None)
+                try:
+                    client.retrbinary("RETR " + job.remote_path, sink)
+                except IOError:
+                    if should_stop():
+                        return {"paused": True, "path": part}
+                    raise
+        finally:
+            try:
+                client.quit()
+            except Exception:
+                pass
+        os.replace(part, local)
+        return {"path": local, "done": written}
+
+    def _push_one(self, job, host, port, user, pin, on_progress, should_stop):
+        size = job.size or (os.path.getsize(job.path) if os.path.isfile(job.path) else 0)
+        client = core.ftp_client()
+        client.connect(host, port, timeout=20)
+        core.ftp_login(client, user, pin)
+        sent = 0
+        try:
+            with open(job.path, "rb") as handle:
+                def reader():
+                    nonlocal sent
+                    if should_stop():
+                        raise IOError("paused")
+                    chunk = handle.read(64 * 1024)
+                    sent += len(chunk)
+                    on_progress(sent, size or None)
+                    return chunk
+                try:
+                    client.storbinary("STOR " + (job.remote_path or job.name), reader())
+                except IOError:
+                    if should_stop():
+                        return {"paused": True, "path": job.path}
+                    raise
+        finally:
+            try:
+                client.quit()
+            except Exception:
+                pass
+        return {"path": job.path, "done": sent}
+
+    def transfer_state(self):
+        if self.queue is None:
+            return {"available": False, "jobs": [], "counts": {}}
+        return {"available": True, "jobs": self.queue.snapshot(),
+                "counts": self.queue.counts()}
+
+    def transfer_action(self, action, payload):
+        """The queue's buttons, from the window."""
+        if self.queue is None:
+            return {"error": "no queue"}
+        job_id = payload.get("id")
+        if action == "pause":
+            return {"job": self.queue.pause(job_id)}
+        if action == "resume":
+            return {"job": self.queue.resume(job_id)}
+        if action == "retry":
+            return {"job": self.queue.retry(job_id)}
+        if action == "remove":
+            return {"ok": self.queue.remove(job_id)}
+        if action == "clear":
+            self.queue.clear_finished()
+            return {"ok": True}
+        if action == "add":
+            peer_id = payload.get("peer") or ""
+            remote = str(payload.get("remote") or "")
+            if not remote:
+                return {"error": "no file"}
+            name = os.path.basename(remote.rstrip("/")) or remote
+            job = self.queue.add(name, os.path.join(self.recv, name),
+                                     size=int(payload.get("size") or 0), direction="in",
+                                     remote_path=remote, peer=peer_id)
+            self.log_event("حطيت %s في طابور النقل" % name, "log.transfer.queued", name=name)
+            return {"job": job}
+        return {"error": "unknown action"}
 
     def devices_snapshot(self):
         """Every known device, with the live ones marked by the discovery list."""
@@ -508,9 +648,13 @@ class App:
                                 "ts": int(time.time() * 1000)})
                 self.log_event("اتصال بـ %s" % event.get("name", peer),
                               "log.connect", name=event.get("name", peer))
+                conn_here = self.client.conns.get(peer)
                 self.remember_device(peer, name=event.get("name"),
                                      ip=event.get("host") or event.get("ip"),
-                                     port=event.get("port"))
+                                     port=event.get("port"),
+                                     app=getattr(conn_here, "peer_app", ""),
+                                     kind=getattr(conn_here, "peer_type", ""),
+                                     caps=getattr(conn_here, "peer_caps", None))
             elif kind == "disconnected":
                 self.add(peer, {"mine": False, "kind": "system", "text": "انقطع الاتصال",
                                 "key": "chat.sys.disconnected",
@@ -611,6 +755,10 @@ class App:
                 "seen": max(0, int(now - seen_at)), "seen_at": int(seen_at * 1000),
                 "connected_at": 0, "rtt_ms": 0, "last_activity": None,
                 "protocol": "QRB1 v1", "state": "على الشبكة",
+                "beacons": peer.get("beacons", 0), "loss_pct": peer.get("loss_pct"),
+                "loss_exact": peer.get("loss_exact", False),
+                "app": peer.get("app", ""), "kind": peer.get("type", ""),
+                "caps": peer.get("caps") or [],
             }
         for peer_id, conn in list(self.client.conns.items()):
             if conn.closed:
@@ -631,6 +779,9 @@ class App:
                 "last_activity": max(0, int(now - last)),
                 "protocol": "QRB1 v1", "state": "متصل",
                 "name": conn.peer_name or entry.get("name") or peer_id,
+                "app": conn.peer_app or entry.get("app", ""),
+                "kind": conn.peer_type or entry.get("kind", ""),
+                "caps": conn.peer_caps or entry.get("caps") or [],
             })
         for peer_id, name in self.peer_names.items():
             found.setdefault(peer_id, {"id": peer_id, "name": name, "host": "", "ip": "", "port": 0,
@@ -729,8 +880,27 @@ class App:
         return {"ok": True}
 
     def reconnect(self, peer_id):
-        """Drop the link and build a fresh one, the button beside disconnect."""
-        peer = self.find_peer(peer_id)
+        """Drop the link and build a fresh one, the button beside disconnect.
+
+        A device that is not broadcasting right now can still be dialled on the
+        address the registry last saw it at: that is the difference between a
+        device that is merely quiet and one that is gone.
+        """
+        peer = None
+        try:
+            peer = self.find_peer(peer_id)
+        except LookupError:
+            peer = {"id": peer_id, "name": self.peer_names.get(peer_id, peer_id),
+                    "host": "", "port": 0}
+        if not peer.get("host"):
+            known = (self.registry.get(peer_id) if self.registry else None) or {}
+            if known.get("ip") and known.get("port"):
+                peer = dict(peer, host=known["ip"], port=int(known["port"]),
+                            name=peer.get("name") or known.get("name") or peer_id)
+                self.log_event("هجرب أوصل %s على آخر عنوان في السجل (%s:%d)"
+                               % (peer["name"], peer["host"], peer["port"]),
+                               "log.reconnect.registry", name=peer["name"],
+                               addr="%s:%d" % (peer["host"], peer["port"]))
         if not peer.get("host"):
             raise LookupError("الجهاز مش موجود على الشبكة دلوقتي")
         old = self.client.conns.get(peer_id)
@@ -1024,7 +1194,7 @@ class App:
         except OSError as exc:
             raise LookupError("مش قادر أكتب في المجلد: %s" % exc)
         with self.lock:
-            self.transfers[transfer_id] = transfer
+            self.downloads[transfer_id] = transfer
 
         def run():
             try:
@@ -1044,11 +1214,11 @@ class App:
 
     def _transfer_changed(self, transfer):
         with self.lock:
-            self.transfers[transfer.id] = transfer
+            self.downloads[transfer.id] = transfer
 
     def files_state(self):
         with self.lock:
-            transfers = [t.snapshot() for t in self.transfers.values()][-40:]
+            transfers = [t.snapshot() for t in self.downloads.values()][-40:]
             transfers += [dict(record) for record in self.pull_records.values()][-40:]
         return {
             "wired": bool(getattr(self.files, "wired", False)),
@@ -1761,6 +1931,17 @@ PAGE = r"""<!doctype html>
   table.kv td:last-child { direction: ltr; text-align: left; }
   .log { display: flex; flex-direction: column; gap: 4px; max-height: 28vh; overflow-y: auto; font-size: 12px; }
   .log div { display: flex; gap: 8px; border-bottom: 1px solid var(--variant); padding: 4px 2px; }
+  /* The transfer queue: one row per file, a bar for how far it got. */
+  .queue { display: flex; flex-direction: column; gap: 8px; }
+  .queue .job { display: flex; align-items: center; gap: 10px; padding: 10px 12px;
+    border: 1px solid var(--card-line); border-radius: var(--radius-item); }
+  .queue .job .meta { flex: 1; min-width: 0; }
+  .queue .job .n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .queue .job .a { color: var(--muted); font-size: 12px; }
+  .queue .job .bar { width: 120px; height: 6px; border-radius: 3px; background: var(--variant); overflow: hidden; }
+  .queue .job .bar span { display: block; height: 100%; background: var(--primary); }
+  .queue .job.failed .bar span { background: var(--error); }
+  .queue .job .acts { display: flex; gap: 6px; }
   .log .t { color: var(--muted); flex: none; direction: ltr; }
   .badge { font-size: 11px; border-radius: 999px; padding: 2px 8px; background: var(--variant); color: var(--muted); }
   .badge.on { background: var(--primary-soft); color: var(--primary); }
@@ -1824,6 +2005,7 @@ PAGE = r"""<!doctype html>
     <div class="tabs">
       <div class="tab active" data-tab="chat" data-i18n="tab.chat"></div>
       <div class="tab" data-tab="files" data-i18n="tab.files"></div>
+      <div class="tab" data-tab="transfer" data-i18n="tab.transfer"></div>
       <div class="tab" data-tab="admin" data-i18n="tab.admin"></div>
       <div class="tab" data-tab="net" data-i18n="tab.net"></div>
       <div class="tab" data-tab="settings" data-i18n="tab.settings"></div>
@@ -1875,6 +2057,7 @@ PAGE = r"""<!doctype html>
           <div class="filelist" id="dirList"></div>
         </div>
         <div class="row"><button class="primary" id="filesPull" data-i18n="files.pullselected"></button>
+          <button id="filesQueue" data-i18n="files.queue"></button>
           <button id="filesOpenFolder">افتح المجلد</button>
           <span class="hint" id="filesHint"></span></div>
       </div>
@@ -1889,6 +2072,15 @@ PAGE = r"""<!doctype html>
         <div class="row"><button id="ftpPut" data-i18n="files.upload"></button><input type="file" id="ftpInput" style="display:none">
           <span class="hint" id="ftpPeerHint" data-i18n="pick.first"></span></div>
         <div class="hint">بيروح على مجلد الاستقبال في التطبيق عن طريق FTP على البورت 2221.</div>
+      </div>
+    </div>
+    <div class="panel" id="panel-transfer">
+      <div class="card">
+        <h3 data-i18n="transfer.title"></h3>
+        <div class="row"><span class="grow hint" data-i18n="transfer.hint"></span>
+          <button id="transferClear" data-i18n="transfer.clear"></button></div>
+        <div class="hint" id="transferCounts">-</div>
+        <div class="queue" id="transferJobs"><div class="empty" data-i18n="transfer.empty"></div></div>
       </div>
     </div>
     <div class="panel" id="panel-admin">
@@ -3090,6 +3282,102 @@ const I18N = {
  "call.why.network": {
   "ar": "شبكة اللاب اتغيرت",
   "en": "the laptop's network changed"
+ },
+ "admin.loss": {
+  "ar": "الفقد في إطارات HELLO",
+  "en": "HELLO frame loss"
+ },
+ "admin.app": {
+  "ar": "نسخة التطبيق على الموبايل",
+  "en": "Phone app version"
+ },
+ "admin.kind": {
+  "ar": "نوع الجهاز",
+  "en": "Device type"
+ },
+ "log.reconnect.registry": {
+  "ar": "هجرب أوصل {name} على آخر عنوان في السجل ({addr})",
+  "en": "Trying {name} at the address the registry last saw ({addr})"
+ },
+ "tab.transfer": {
+  "ar": "النقل",
+  "en": "Transfer"
+ },
+ "files.queue": {
+  "ar": "حط في الطابور",
+  "en": "Add to queue"
+ },
+ "transfer.title": {
+  "ar": "طابور النقل",
+  "en": "Transfer queue"
+ },
+ "transfer.hint": {
+  "ar": "ملف واحد في المرة، وكل ملف بيتحسب SHA-256 لما يوصل.",
+  "en": "One file at a time, and every file is hashed with SHA-256 when it lands."
+ },
+ "transfer.clear": {
+  "ar": "نضّف اللي خلص",
+  "en": "Clear finished"
+ },
+ "transfer.empty": {
+  "ar": "مفيش ملفات في الطابور",
+  "en": "Nothing in the queue"
+ },
+ "transfer.counts": {
+  "ar": "شغال {running} · مستني {queued} · واقف {paused} · خلص {done} · فشل {failed}",
+  "en": "{running} running · {queued} waiting · {paused} paused · {done} done · {failed} failed"
+ },
+ "transfer.pause": {
+  "ar": "وقّف",
+  "en": "Pause"
+ },
+ "transfer.resume": {
+  "ar": "كمّل",
+  "en": "Resume"
+ },
+ "transfer.retry": {
+  "ar": "جرّب تاني",
+  "en": "Retry"
+ },
+ "transfer.remove": {
+  "ar": "شيل",
+  "en": "Remove"
+ },
+ "transfer.from.phone": {
+  "ar": "من الموبايل",
+  "en": "from the phone"
+ },
+ "transfer.to.phone": {
+  "ar": "للموبايل",
+  "en": "to the phone"
+ },
+ "transfer.state.queued": {
+  "ar": "مستني",
+  "en": "waiting"
+ },
+ "transfer.state.running": {
+  "ar": "بيتنقل",
+  "en": "moving"
+ },
+ "transfer.state.paused": {
+  "ar": "واقف",
+  "en": "paused"
+ },
+ "transfer.state.done": {
+  "ar": "خلص",
+  "en": "done"
+ },
+ "transfer.state.failed": {
+  "ar": "فشل",
+  "en": "failed"
+ },
+ "transfer.queued": {
+  "ar": "حطيت {n} ملف في الطابور",
+  "en": "Queued {n} files"
+ },
+ "log.transfer.queued": {
+  "ar": "حطيت {name} في طابور النقل",
+  "en": "Queued {name}"
  }
 };
 let lang = "ar";
@@ -3125,6 +3413,10 @@ let state = null, selected = null, tab = "chat", ftpLoadedFor = null, knownOnlin
 
 const SERVER_EN = {
  "انقطع الاتصال": "The connection dropped",
+ "الجهاز مش موجود على الشبكة": "The phone is not on the network",
+ "الجهاز مش موجود على الشبكة دلوقتي": "The phone is not on the network right now",
+ "hash": "The file did not hash as promised",
+ "hash mismatch": "The file did not hash as promised",
  "انقطع الاتصال بالجهاز": "The link to the phone dropped",
  "الجهاز رفض المكالمة": "The phone declined the call",
  "الطرف التاني قفل": "The other side hung up",
@@ -3192,6 +3484,7 @@ function knownDevice(id) {
   row.known = !!known;
   row.live = !!live;
   row.trusted = !!(known && known.trusted);
+  row.host = row.host || row.ip || "";
   row.fingerprint = (known && known.fingerprint) || "";
   return row;
 }
@@ -3303,6 +3596,9 @@ function renderAdmin() {
     info.innerHTML += `
       <tr><td>${t("admin.fingerprint")}</td><td>${esc(peer.fingerprint || "-")}</td></tr>
       <tr><td>${t("admin.trust")}</td><td><span class="badge ${peer.trusted ? "on" : ""}">${esc(peer.trusted ? t("admin.trust.yes") : t("admin.trust.no"))}</span></td></tr>
+      <tr><td>${t("admin.loss")}</td><td>${peer.loss_pct === null || peer.loss_pct === undefined ? "-" : peer.loss_pct + "%" + (peer.loss_exact ? "" : " (~)")}</td></tr>
+      <tr><td>${t("admin.app")}</td><td>${esc(peer.app || "-")}</td></tr>
+      <tr><td>${t("admin.kind")}</td><td>${esc(peer.kind || "-")}</td></tr>
       <tr><td>${t("admin.registry")}</td><td>${peer.known ? t("admin.registry.known") : t("admin.registry.live")}</td></tr>`;
   }
   document.getElementById("disconnect").disabled = !(peer && peer.connected);
@@ -3314,6 +3610,63 @@ function renderAdmin() {
     ? log.map(item => `<div><span class="t">${clock(item.ts)}</span><span>${esc(item.key ? t(item.key, item.args || {}) : item.text)}</span></div>`).join("")
     : `<div class="empty">${esc(t("log.empty"))}</div>`;
   document.getElementById("pullHint").textContent = peer ? peer.name : "";
+}
+// Which table key names each state, so every one of them is a literal the
+// translation check can see rather than a string built at run time.
+const STATE_KEYS = {queued: "transfer.state.queued", running: "transfer.state.running",
+                    paused: "transfer.state.paused", done: "transfer.state.done",
+                    failed: "transfer.state.failed"};
+function renderTransfers() {
+  const box = document.getElementById("transferJobs");
+  const counts = document.getElementById("transferCounts");
+  if (!box) return;
+  const jobs = transferState.jobs || [];
+  const c = transferState.counts || {};
+  if (counts) counts.textContent = t("transfer.counts", {running: c.running || 0, queued: c.queued || 0,
+                                                         paused: c.paused || 0, done: c.done || 0,
+                                                         failed: c.failed || 0});
+  if (!jobs.length) { box.innerHTML = `<div class="empty">${esc(t("transfer.empty"))}</div>`; return; }
+  box.innerHTML = jobs.map(job => {
+    const percent = job.percent === null || job.percent === undefined ? "" : job.percent + "%";
+    const bar = `<span class="bar"><span style="width:${Math.max(0, Math.min(100, job.percent || 0))}%"></span></span>`;
+    const speed = job.speed_bps ? core_human(job.speed_bps) + "/s" : "";
+    const hash = job.sha256 ? `<code title="${esc(job.sha256)}">${esc(job.sha256.slice(0, 12))}…</code>` : "";
+    const buttons = [];
+    if (job.state === "running" || job.state === "queued") buttons.push(`<button data-act="pause" data-id="${job.id}">${esc(t("transfer.pause"))}</button>`);
+    if (job.state === "paused") buttons.push(`<button data-act="resume" data-id="${job.id}">${esc(t("transfer.resume"))}</button>`);
+    if (job.state === "failed") buttons.push(`<button data-act="retry" data-id="${job.id}">${esc(t("transfer.retry"))}</button>`);
+    if (job.state !== "running") buttons.push(`<button data-act="remove" data-id="${job.id}">${esc(t("transfer.remove"))}</button>`);
+    return `<div class="job ${job.state}" data-id="${job.id}">
+      <div class="meta">
+        <div class="n">${esc(job.name)} <span class="hint">${esc(job.direction === "in" ? t("transfer.from.phone") : t("transfer.to.phone"))}</span></div>
+        <div class="a">${esc(t(STATE_KEYS[job.state] || "transfer.state.queued"))} ${percent} ${esc(speed)} ${hash} ${job.error ? esc("· " + serverText(job.error)) : ""}</div>
+      </div>${bar}<div class="acts">${buttons.join("")}</div></div>`;
+  }).join("");
+  box.querySelectorAll("button[data-act]").forEach(el => el.onclick = async () => {
+    try { await api("/api/transfers", {action: el.dataset.act, id: el.dataset.id}); } catch (e) {}
+    pollTransfers();
+  });
+}
+function core_human(bytes) {
+  const units = ["B", "KB", "MB", "GB"];
+  let value = bytes, unit = 0;
+  while (value >= 1024 && unit < units.length - 1) { value /= 1024; unit += 1; }
+  return (unit === 0 ? Math.round(value) : value.toFixed(1)) + " " + units[unit];
+}
+let transferState = {jobs: [], counts: {}};
+async function pollTransfers() {
+  try { transferState = await api("/api/transfers"); } catch (e) { return; }
+  renderTransfers();
+}
+function queueSelectedFiles() {
+  const picked = [...document.querySelectorAll("#phoneFiles input:checked")];
+  if (!picked.length) return toast(t("toast.pick.file"));
+  picked.forEach(el => {
+    api("/api/transfers", {action: "add", peer: selected, remote: el.dataset.path,
+                            size: Number(el.dataset.size) || 0}).catch(e => toast(t("toast.failed", {error: e.message})));
+  });
+  toast(t("transfer.queued", {n: picked.length}));
+  setTimeout(pollTransfers, 400);
 }
 function renderFtp() {
   const peer = (state.peers || []).find(p => p.id === selected);
@@ -3932,7 +4285,7 @@ function renderFiles() {
       const left = e.dir
         ? '<span class="badge">مجلد</span>'
         : '<span class="hint mono" dir="ltr">' + humanSize(e.size) + '</span>';
-      const box = e.dir ? "" : '<input type="checkbox" class="pick" data-path="' + esc(full) + '"' +
+      const box = e.dir ? "" : '<input type="checkbox" class="pick" data-path="' + esc(full) + '" data-size="' + (e.size || 0) + '"' +
         (filesSel.has(full) ? " checked" : "") + '>';
       return '<div class="fileitem" data-entry="' + esc(full) + '" data-dir="' + (e.dir ? "1" : "") + '">' +
         box + '<span>' + icon + '</span><span class="grow">' + esc(e.name) + '</span>' + left + '</div>';
@@ -4051,9 +4404,10 @@ function render() {
   // During a call the page keeps its hands off the DOM: rebuilding the lists and
   // repainting the sky every 1.2 s costs frames exactly when the encoder needs them.
   if (call.state === "idle") {
-    renderPeers(); renderChat(); renderFtp(); renderAdmin(); renderFiles();
+    renderPeers(); renderChat(); renderFtp(); renderAdmin(); renderFiles(); renderTransfers();
   }
   applyTheme();
+  if (tab === "transfer") pollTransfers();
   if (tab === "admin" && selected && ftpLoadedFor !== selected) {
     ftpLoadedFor = selected;
     loadFtpFiles();
@@ -4379,6 +4733,11 @@ document.getElementById("deviceForget").onclick = async () => {
   selected = null;
   refresh();
 };
+document.getElementById("filesQueue").onclick = queueSelectedFiles;
+document.getElementById("transferClear").onclick = async () => {
+  try { await api("/api/transfers", {action: "clear"}); } catch (e) {}
+  pollTransfers();
+};
 document.getElementById("micSelect").onchange = e => switchDevice("audio", e.target.value);
 document.getElementById("camSelect").onchange = e => switchDevice("video", e.target.value);
 document.getElementById("saveSettings").onclick = saveSettings;
@@ -4494,6 +4853,9 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/devices":
             self._json(self.app.devices_snapshot())
             return
+        if path == "/api/transfers":
+            self._json(self.app.transfer_state())
+            return
         if path == "/api/state":
             self._json(self.app.state())
             return
@@ -4558,6 +4920,10 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/disconnect":
                 payload = self._payload()
                 self._json(self.app.disconnect(payload.get("peer")))
+            elif path == "/api/transfers":
+                payload = self._payload()
+                action = str(payload.pop("action", "") or "")
+                self._json(self.app.transfer_action(action, payload))
             elif path == "/api/device":
                 payload = self._payload()
                 action = str(payload.get("action") or "")
