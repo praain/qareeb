@@ -3,8 +3,12 @@ package com.qareeb.app.core
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.MediaRecorder
+import android.net.ConnectivityManager
+import android.net.LinkProperties
+import android.net.Network
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import org.json.JSONObject
 import org.webrtc.AudioSource
@@ -53,6 +57,8 @@ class WebRtcCall(
     private val context: Context,
     val peerId: String,
     val video: Boolean,
+    /** True when this phone made the call. The inviter owns the offer, and owns the restart. */
+    private val inviter: Boolean,
     private val signal: (FrameType, JSONObject) -> Unit,
     private val onState: (RtcState) -> Unit,
     private val onRemoteVideo: () -> Unit = {}
@@ -80,6 +86,18 @@ class WebRtcCall(
     private val closed = AtomicBoolean(false)
 
     private val mainHandler = Handler(Looper.getMainLooper())
+
+    /**
+     * Decides when a dead connection is worth repairing. A Wi-Fi handover reports several address
+     * changes in a row and ICE flickers while it settles, so the decision is not "react to every
+     * event" but "react once, and only when reacting can help".
+     */
+    private val icePolicy = IceRestartPolicy()
+
+    /** The addresses the call's candidates were gathered on, and what they are now. */
+    private var fingerprint: NetworkFingerprint? = null
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private var pendingCheck: Runnable? = null
 
     /**
      * Runs a peer-connection call on the main thread, never inside another call's callback.
@@ -160,6 +178,8 @@ class WebRtcCall(
             applyAudioQuality()
 
             if (video) startCamera(built, connection)
+            act(icePolicy.decide(IceTrigger.Started, inviter, signalingStable(), now()), IceTrigger.Started)
+            watchNetwork()
             onState(RtcState.Connecting)
             true
         } catch (e: Exception) {
@@ -224,7 +244,37 @@ class WebRtcCall(
 
     private fun createAnswer() = negotiate(offer = false)
 
-    private fun negotiate(offer: Boolean) = onMain {
+    /**
+     * Re-gathers candidates on the network the phone is on now and renegotiates the call.
+     *
+     * The old candidates point at an address that no longer exists, so a plain renegotiation would
+     * only repeat them. `IceRestart` starts a new generation of candidates and a new ufrag, which
+     * is the difference between repairing the call and re-announcing the broken one.
+     *
+     * Returns false when the restart was not started: no call, or a negotiation is already in
+     * flight and a second offer would collide with it.
+     */
+    fun restartIce(reason: String): Boolean {
+        if (closed.get()) return false
+        val connection = peer ?: return false
+        val state = connection.signalingState()
+        if (state != PeerConnection.SignalingState.STABLE) {
+            CallLog.add("restart ($reason) held: signalling is $state")
+            return false
+        }
+        CallLog.add("restart ($reason)")
+        negotiate(offer = true, iceRestart = true)
+        // If the other side never answers, the call sits in HAVE_LOCAL_OFFER and every later
+        // restart is held. Say so in the trace rather than leaving a silent stuck call.
+        mainHandler.postDelayed({
+            if (!closed.get() && peer?.signalingState() == PeerConnection.SignalingState.HAVE_LOCAL_OFFER) {
+                CallLog.add("the restart offer was never answered")
+            }
+        }, RESTART_ANSWER_TIMEOUT_MS)
+        return true
+    }
+
+    private fun negotiate(offer: Boolean, iceRestart: Boolean = false) = onMain {
         val connection = peer ?: return@onMain
         val observer = object : SdpObserver {
             override fun onCreateSuccess(description: SessionDescription?) {
@@ -254,7 +304,7 @@ class WebRtcCall(
 
             override fun onSetFailure(error: String?) = Unit
         }
-        if (offer) connection.createOffer(observer, OFFER_CONSTRAINTS)
+        if (offer) connection.createOffer(observer, offerConstraints(iceRestart))
         else connection.createAnswer(observer, ANSWER_CONSTRAINTS)
     }
 
@@ -276,6 +326,12 @@ class WebRtcCall(
             return@onMain
         }
         CallLog.add("remote $type m-lines=${kinds(sdp)}")
+        if (type == "offer" && connection.signalingState() == PeerConnection.SignalingState.HAVE_LOCAL_OFFER) {
+            // Both sides tried to repair the call at the same moment. Ours is already on its way
+            // out; applying theirs on top of it would fail and end the call.
+            CallLog.add("glare: keeping our own offer, dropping theirs")
+            return@onMain
+        }
         if (video && !kinds(sdp).contains("video")) {
             // The answer can only mirror the offer, so a video call with an audio-only offer is
             // an audio call however it was started.
@@ -412,6 +468,7 @@ class WebRtcCall(
 
     fun release() {
         if (!closed.compareAndSet(false, true)) return
+        stopWatchingNetwork()
         try {
             capturer?.stopCapture()
         } catch (e: Exception) {
@@ -449,6 +506,97 @@ class WebRtcCall(
         }
     }
 
+    /**
+     * Watches the phone's own addresses for the length of the call.
+     *
+     * A call's candidates are host addresses; when they change, the call cannot know unless
+     * someone compares them. This is that comparison. Only the default network is watched, and
+     * only while a call exists.
+     */
+    private fun watchNetwork() {
+        val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return
+        if (networkCallback != null) return
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onLinkPropertiesChanged(network: Network, properties: LinkProperties) =
+                consider(properties)
+
+            override fun onAvailable(network: Network) {
+                manager.getLinkProperties(network)?.let { consider(it) }
+            }
+
+            override fun onLost(network: Network) {
+                CallLog.add("the default network went away")
+            }
+        }
+        networkCallback = callback
+        runCatching { manager.registerDefaultNetworkCallback(callback) }
+            .onFailure { CallLog.add("could not watch the network: ${it.message}") }
+    }
+
+    private fun stopWatchingNetwork() {
+        val callback = networkCallback ?: return
+        networkCallback = null
+        runCatching {
+            (context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager)
+                ?.unregisterNetworkCallback(callback)
+        }
+        cancelPendingCheck()
+    }
+
+    private fun consider(properties: LinkProperties) {
+        val current = NetworkFingerprint.of(
+            properties.interfaceName,
+            properties.linkAddresses.map { it.address?.hostAddress }
+        )
+        // The callback arrives on a binder thread; the comparison and the engine both live on
+        // the main thread.
+        mainHandler.post {
+            if (closed.get()) return@post
+            val before = fingerprint
+            fingerprint = current
+            if (!current.differsFrom(before)) return@post
+            CallLog.add("the network changed: ${current.describe()} (was ${before?.describe() ?: "unknown"})")
+            act(icePolicy.decide(IceTrigger.NetworkChanged, inviter, signalingStable(), now()), IceTrigger.NetworkChanged)
+        }
+    }
+
+    private fun signalingStable(): Boolean =
+        peer?.signalingState() == PeerConnection.SignalingState.STABLE
+
+    private fun now(): Long = SystemClock.elapsedRealtime()
+
+    private fun act(action: IceAction, trigger: IceTrigger) {
+        cancelPendingCheck()
+        when (action) {
+            is IceAction.Restart -> restartIce(
+                if (trigger == IceTrigger.Disconnected) "ice went quiet" else "the network changed"
+            )
+
+            is IceAction.Defer -> {
+                val check = Runnable {
+                    pendingCheck = null
+                    if (closed.get()) return@Runnable
+                    act(icePolicy.decide(trigger, inviter, signalingStable(), now()), trigger)
+                }
+                pendingCheck = check
+                mainHandler.postDelayed(check, action.afterMs)
+            }
+
+            is IceAction.Hold -> {
+                // Started and Recovered are not problems; only the other two are worth a line.
+                if (trigger == IceTrigger.Disconnected || trigger == IceTrigger.NetworkChanged) {
+                    CallLog.add("no restart ($trigger): ${action.reason}")
+                }
+            }
+        }
+    }
+
+    private fun cancelPendingCheck() {
+        pendingCheck?.let { mainHandler.removeCallbacks(it) }
+        pendingCheck = null
+    }
+
     private val observer = object : PeerConnection.Observer {
         override fun onSignalingChange(state: PeerConnection.SignalingState?) = Unit
 
@@ -457,6 +605,7 @@ class WebRtcCall(
             when (state) {
                 PeerConnection.IceConnectionState.CONNECTED,
                 PeerConnection.IceConnectionState.COMPLETED -> {
+                    act(icePolicy.decide(IceTrigger.Recovered, inviter, signalingStable(), now()), IceTrigger.Recovered)
                     // Apply again once media flows: some stacks only take the send parameters
                     // after the negotiation has settled.
                     applyVideoQuality()
@@ -464,8 +613,17 @@ class WebRtcCall(
                     onState(RtcState.Connected)
                 }
 
-                PeerConnection.IceConnectionState.FAILED -> onState(RtcState.Failed)
-                PeerConnection.IceConnectionState.DISCONNECTED -> onState(RtcState.Disconnected)
+                // ICE gave up entirely. The grace period has already passed by the time this
+                // arrives, so it is treated as the same problem, not a second one.
+                PeerConnection.IceConnectionState.FAILED -> {
+                    onState(RtcState.Failed)
+                    act(icePolicy.decide(IceTrigger.Disconnected, inviter, signalingStable(), now()), IceTrigger.Disconnected)
+                }
+
+                PeerConnection.IceConnectionState.DISCONNECTED -> {
+                    onState(RtcState.Disconnected)
+                    act(icePolicy.decide(IceTrigger.Disconnected, inviter, signalingStable(), now()), IceTrigger.Disconnected)
+                }
                 else -> Unit
             }
         }
@@ -523,6 +681,7 @@ class WebRtcCall(
         private const val VIDEO_MAX_BITRATE = 1_500_000
         private const val VIDEO_MIN_BITRATE = 300_000
         private const val AUDIO_MAX_BITRATE = 48_000
+        private const val RESTART_ANSWER_TIMEOUT_MS = 8_000L
 
         private val OFFER_CONSTRAINTS = MediaConstraints().apply {
             mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveAudio", "true"))
@@ -530,6 +689,20 @@ class WebRtcCall(
         }
 
         private val ANSWER_CONSTRAINTS = MediaConstraints()
+
+        /**
+         * The offer constraints, with or without an ICE restart.
+         *
+         * `IceRestart` is the only key the native offer builder reads: it drops the gathered
+         * candidates, starts a new generation and puts a fresh ufrag in the description, so the
+         * other side re-gathers too instead of keeping the dead address.
+         */
+        fun offerConstraints(iceRestart: Boolean): MediaConstraints =
+            if (!iceRestart) OFFER_CONSTRAINTS
+            else MediaConstraints().apply {
+                OFFER_CONSTRAINTS.mandatory.forEach { mandatory.add(it) }
+                mandatory.add(MediaConstraints.KeyValuePair("IceRestart", "true"))
+            }
 
         /** The m-line kinds of a description, in order: an answer must mirror the offer. */
         fun kinds(sdp: String): String = mLineKinds(sdp)

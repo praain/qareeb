@@ -293,7 +293,7 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
         if (_state.value.call.state != CallState.Idle) return
         CallLog.start(File(lan.receivedFolder), "outgoing call to $peerId video=$video")
         val peer = peers[peerId]
-        val call = newEngine(peerId, video) ?: run {
+        val call = newEngine(peerId, video, inviter = true) ?: run {
             _state.value = _state.value.copy(
                 call = CallUi(peerId = peerId, peerName = peer?.name ?: "", video = video, failed = true)
             )
@@ -323,11 +323,12 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun newEngine(peerId: String, video: Boolean): WebRtcCall? = try {
+    private fun newEngine(peerId: String, video: Boolean, inviter: Boolean): WebRtcCall? = try {
         WebRtcCall(
             context = getApplication<Application>(),
             peerId = peerId,
             video = video,
+            inviter = inviter,
             signal = { type, payload -> lan.sendControl(peerId, type, payload) },
             onState = { state -> onRtcState(peerId, state) },
             onRemoteVideo = { onRemoteVideo(peerId) }
@@ -340,7 +341,7 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
         val current = _state.value.call
         val peerId = current.peerId ?: return
         CallLog.start(File(lan.receivedFolder), "answering $peerId video=${current.video}")
-        val call = newEngine(peerId, current.video)
+        val call = newEngine(peerId, current.video, inviter = false)
         if (call == null || !call.prepare()) {
             call?.release()
             lan.sendControl(peerId, FrameType.CALL_DECLINE)
@@ -407,7 +408,8 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
         _state.value = _state.value.copy(call = current.copy(video = true))
     }
 
-    private fun onRtcState(peerId: String, state: RtcState) {        val current = _state.value.call
+    private fun onRtcState(peerId: String, state: RtcState) {
+        val current = _state.value.call
         CallLog.add("state $state for $peerId")
         if (current.peerId != peerId) return
         when (state) {
@@ -417,6 +419,7 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
                         call = current.copy(
                             state = CallState.Active,
                             connected = true,
+                            failed = false,
                             startedAt = System.currentTimeMillis()
                         )
                     )
