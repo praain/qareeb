@@ -37,6 +37,9 @@ import time
 import uuid
 
 VERSION = "0.2.0"
+# What this build says it is, in HELLO and in the beacon, the same way the phone does.
+APP_NAME = "qareeb-gui " + VERSION
+CAPS = ("resume", "ftp", "files", "calls", "ice-restart", "transfer-queue")
 
 # ---------------------------------------------------------------- wire format
 
@@ -188,7 +191,8 @@ def handshake(conn, my_id, my_name, my_port, expect_id=None, token=None):
     A paired device adds the token the phone gave it once; that token, not the
     device id, is what the phone accepts as permission.
     """
-    hello = {"id": my_id, "name": my_name, "port": my_port}
+    hello = {"id": my_id, "name": my_name, "port": my_port,
+             "app": APP_NAME, "type": "desktop", "caps": list(CAPS)}
     if token:
         hello["token"] = token
     conn.send_json(HELLO, hello)
@@ -495,8 +499,12 @@ class Discovery:
                 continue
             if not device_id or port <= 0 or device_id == self.my_id:
                 continue
+            caps = beacon.get("caps")
             self.seen(device_id, str(beacon.get("name") or device_id), addr[0], port, "beacon",
-                      ftp=int(beacon.get("ftp") or 0), seq=int(beacon.get("seq") or 0))
+                      ftp=int(beacon.get("ftp") or 0), seq=int(beacon.get("seq") or 0),
+                      app=str(beacon.get("app") or ""),
+                      kind=str(beacon.get("type") or ""),
+                      caps=[str(item) for item in caps] if isinstance(caps, list) else None)
 
     def _broadcast_loop(self):
         sock = self.sock
@@ -505,7 +513,8 @@ class Discovery:
         while self.running:
             self.seq += 1
             beacon = {"id": self.my_id, "name": self.my_name, "port": self.my_port,
-                      "seq": self.seq}
+                      "seq": self.seq, "app": APP_NAME, "type": "desktop",
+                      "caps": list(CAPS)}
             if self.ftp_port:
                 beacon["ftp"] = self.ftp_port
             payload = json.dumps(beacon, ensure_ascii=False).encode("utf-8")
@@ -515,13 +524,16 @@ class Discovery:
                 pass
             time.sleep(3.0)
 
-    def seen(self, device_id, name, host, port, source, ftp=0, seq=0):
+    def seen(self, device_id, name, host, port, source, ftp=0, seq=0,
+             app="", kind="", caps=None):
         """One beacon (or one connection) from a device, and what it says about the link.
 
         The phone broadcasts every three seconds and counts its frames. When the
         count arrives, the gap between the numbers is the loss: a beacon that
         never made it leaves a hole. A build that sends no count is measured by
-        time instead, which is an estimate and is marked as one.
+        time instead, which is an estimate and is marked as one. The phone counts
+        from 1 again every time the app restarts, so a number that goes backwards
+        starts a fresh window instead of reading as a huge loss.
         """
         now = time.time()
         with self.lock:
@@ -530,7 +542,12 @@ class Discovery:
             first_at = previous.get("first_beacon") or now
             first_seq = previous.get("first_seq") or 0
             last_seq = previous.get("last_seq") or 0
-            if seq:
+            if seq and last_seq and seq < last_seq:
+                frames = 1
+                first_at = now
+                first_seq = seq
+                last_seq = seq
+            elif seq:
                 first_seq = first_seq or seq
                 last_seq = seq
             self.peers[device_id] = {
@@ -545,6 +562,11 @@ class Discovery:
                 "beacons": frames,
                 "first_seq": first_seq,
                 "last_seq": last_seq,
+                # What the device says it is, from 0.2.13 on. An older build says
+                # nothing and the previous answer is kept rather than blanked.
+                "app": app or previous.get("app", ""),
+                "type": kind or previous.get("type", ""),
+                "caps": list(caps) if caps else previous.get("caps", []),
             }
 
     def snapshot(self, max_age=12.0):

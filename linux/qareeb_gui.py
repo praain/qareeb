@@ -515,6 +515,30 @@ class App:
             return {"job": job}
         return {"error": "unknown action"}
 
+    def _remember_from_peers(self, live):
+        """Write down what the beacons say, so a phone that is only heard is described.
+
+        A phone on the network that has never been connected still has a name, an
+        address and, from 0.2.13 on, what it is. The registry gets that without
+        the last-seen churn: a record is rewritten when something descriptive
+        changed, or every half minute so 'last seen' stays honest.
+        """
+        if self.registry is None:
+            return
+        now = time.time()
+        for peer in live.values():
+            known = self.registry.get(peer["id"]) or {}
+            descriptive = (peer.get("name"), peer.get("host"), peer.get("port"),
+                           peer.get("app"), peer.get("kind"), tuple(peer.get("caps") or ()))
+            stored = (known.get("name"), known.get("ip"), known.get("port"),
+                      known.get("app"), known.get("kind"), tuple(known.get("caps") or ()))
+            stale = (now - float(known.get("last_seen") or 0)) >= 30
+            if descriptive == stored and not stale:
+                continue
+            self.remember_device(peer["id"], name=peer.get("name"), ip=peer.get("host"),
+                                 port=peer.get("port"), app=peer.get("app"),
+                                 kind=peer.get("kind"), caps=peer.get("caps"))
+
     def devices_snapshot(self):
         """Every known device, with the live ones marked by the discovery list."""
         if self.registry is None:
@@ -522,6 +546,7 @@ class App:
         live = {}
         for peer in self.peers():
             live[peer["id"]] = peer
+        self._remember_from_peers(live)
         rows = []
         for row in self.registry.snapshot():
             seen = live.get(row["id"])
