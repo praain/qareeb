@@ -505,12 +505,22 @@ class App:
         if action == "add":
             peer_id = payload.get("peer") or ""
             remote = str(payload.get("remote") or "")
+            local = str(payload.get("local") or "")
+            if local:
+                # The laptop's own file, on its way to the phone.
+                if not os.path.isfile(local):
+                    return {"error": "no file"}
+                name = os.path.basename(local)
+                job = self.queue.add(name, local, size=os.path.getsize(local), direction="out",
+                                     remote_path="/" + name, peer=peer_id)
+                self.log_event("حطيت %s في طابور النقل" % name, "log.transfer.queued", name=name)
+                return {"job": job}
             if not remote:
                 return {"error": "no file"}
             name = os.path.basename(remote.rstrip("/")) or remote
             job = self.queue.add(name, os.path.join(self.recv, name),
-                                     size=int(payload.get("size") or 0), direction="in",
-                                     remote_path=remote, peer=peer_id)
+                                 size=int(payload.get("size") or 0), direction="in",
+                                 remote_path=remote, peer=peer_id)
             self.log_event("حطيت %s في طابور النقل" % name, "log.transfer.queued", name=name)
             return {"job": job}
         return {"error": "unknown action"}
@@ -1297,6 +1307,29 @@ class App:
         subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         return {"ok": True, "path": target}
 
+    def local_list(self, path=""):
+        """One folder on this laptop, files and folders, for the local pane."""
+        target = os.path.abspath(os.path.expanduser(str(path or self.files_dest)))
+        if not os.path.isdir(target):
+            raise LookupError("المجلد مش موجود")
+        entries = []
+        try:
+            for name in sorted(os.listdir(target), key=str.lower):
+                if name.startswith("."):
+                    continue
+                full = os.path.join(target, name)
+                try:
+                    is_dir = os.path.isdir(full)
+                    size = 0 if is_dir else os.path.getsize(full)
+                except OSError:
+                    continue
+                entries.append({"name": name, "path": full, "dir": is_dir, "size": size})
+        except OSError as exc:
+            raise LookupError("مش قادر أقرا المجلد: %s" % exc)
+        parent = os.path.dirname(target)
+        return {"path": target, "parent": parent if parent != target else "",
+                "entries": entries}
+
     def local_dirs(self, path=""):
         """The laptop's own folders, for picking where pulled files land."""
         target = os.path.abspath(os.path.expanduser(str(path or os.path.expanduser("~"))))
@@ -1967,6 +2000,12 @@ PAGE = r"""<!doctype html>
   .queue .job .bar span { display: block; height: 100%; background: var(--primary); }
   .queue .job.failed .bar span { background: var(--error); }
   .queue .job .acts { display: flex; gap: 6px; }
+  /* The two panes: the phone on one side, this laptop on the other. */
+  .panes { display: grid; grid-template-columns: 1fr auto 1fr; gap: 10px; align-items: start; }
+  .panes .pane { min-width: 0; }
+  .panes .filelist { max-height: 260px; overflow: auto; }
+  .panes .arrows { display: flex; flex-direction: column; gap: 8px; padding-top: 34px; }
+  .panes .arrows button { font-size: 18px; padding: 6px 12px; }
   .log .t { color: var(--muted); flex: none; direction: ltr; }
   .badge { font-size: 11px; border-radius: 999px; padding: 2px 8px; background: var(--variant); color: var(--muted); }
   .badge.on { background: var(--primary-soft); color: var(--primary); }
@@ -2100,6 +2139,29 @@ PAGE = r"""<!doctype html>
       </div>
     </div>
     <div class="panel" id="panel-transfer">
+      <div class="card">
+        <h3 data-i18n="panes.title"></h3>
+        <div class="panes">
+          <div class="pane">
+            <div class="row"><button id="phoneUp" data-i18n-title="panes.up">⬆</button>
+              <code class="grow" id="phonePath">/</code>
+              <button id="phoneRefresh" data-i18n-title="panes.refresh">⟳</button></div>
+            <div class="filelist" id="phonePane"><div class="empty" data-i18n="panes.pick"></div></div>
+            <div class="hint" id="phoneSelHint"></div>
+          </div>
+          <div class="arrows">
+            <button id="toLaptop" data-i18n-title="panes.to.laptop">→</button>
+            <button id="toPhone" data-i18n-title="panes.to.phone">←</button>
+          </div>
+          <div class="pane">
+            <div class="row"><button id="localUp" data-i18n-title="panes.up">⬆</button>
+              <code class="grow" id="localPath">~</code>
+              <button id="localRefresh" data-i18n-title="panes.refresh">⟳</button></div>
+            <div class="filelist" id="localPane"><div class="empty" data-i18n="panes.empty"></div></div>
+            <div class="hint" id="localSelHint"></div>
+          </div>
+        </div>
+      </div>
       <div class="card">
         <h3 data-i18n="transfer.title"></h3>
         <div class="row"><span class="grow hint" data-i18n="transfer.hint"></span>
@@ -3403,6 +3465,38 @@ const I18N = {
  "log.transfer.queued": {
   "ar": "حطيت {name} في طابور النقل",
   "en": "Queued {name}"
+ },
+ "panes.title": {
+  "ar": "الملفات: الموبايل واللابتوب",
+  "en": "Files: phone and laptop"
+ },
+ "panes.pick": {
+  "ar": "اختار جهاز من القايمة الأول",
+  "en": "Pick a device from the list first"
+ },
+ "panes.empty": {
+  "ar": "المجلد فاضي",
+  "en": "This folder is empty"
+ },
+ "panes.up": {
+  "ar": "مجلد فوق",
+  "en": "Up one folder"
+ },
+ "panes.refresh": {
+  "ar": "اقرأ المجلد تاني",
+  "en": "Reload this folder"
+ },
+ "panes.selected": {
+  "ar": "مختار {n}",
+  "en": "{n} selected"
+ },
+ "panes.to.laptop": {
+  "ar": "نزّلهم على اللابتوب",
+  "en": "Bring them to the laptop"
+ },
+ "panes.to.phone": {
+  "ar": "ابعتهم للموبايل",
+  "en": "Send them to the phone"
  }
 };
 let lang = "ar";
@@ -3427,6 +3521,14 @@ function applyLang() {
   document.querySelectorAll("#langRow button").forEach(item => {
     item.classList.toggle("primary", item.dataset.lang === lang);
   });
+  // The arrows point at the pane they move files to, and the panes swap sides
+  // when the direction flips, so the arrows flip with them.
+  const toLaptop = document.getElementById("toLaptop");
+  const toPhone = document.getElementById("toPhone");
+  if (toLaptop && toPhone) {
+    toLaptop.textContent = dir === "rtl" ? "←" : "→";
+    toPhone.textContent = dir === "rtl" ? "→" : "←";
+  }
   if (typeof render === "function" && state) render();
 }
 function setLang(next, save) {
@@ -3641,6 +3743,94 @@ function renderAdmin() {
 const STATE_KEYS = {queued: "transfer.state.queued", running: "transfer.state.running",
                     paused: "transfer.state.paused", done: "transfer.state.done",
                     failed: "transfer.state.failed"};
+// The two panes: phone files on one side, this laptop on the other.
+let phonePath = "/", localPath = "", phoneEntries = [], localEntries = [];
+let phoneSel = new Set(), localSel = new Set(), transferLoaded = false;
+
+async function loadPhonePane(path) {
+  if (!selected) { document.getElementById("phonePane").innerHTML =
+    `<div class="empty">${esc(t("panes.pick"))}</div>`; return; }
+  try {
+    const res = await api("/api/files/list", {path: path || ""});
+    phonePath = res.path || "/";
+    phoneEntries = res.entries || [];
+    phoneSel = new Set();
+  } catch (e) {
+    phoneEntries = [];
+    toast(t("toast.list.failed", {error: e.message}));
+  }
+  renderPhonePane();
+}
+
+async function loadLocalPane(path) {
+  try {
+    const res = await api("/api/local/list", {path: path === undefined ? localPath : path});
+    localPath = res.path || "";
+    localEntries = res.entries || [];
+    localSel = new Set();
+  } catch (e) {
+    localEntries = [];
+    toast(t("toast.list.failed", {error: e.message}));
+  }
+  renderLocalPane();
+}
+
+function paneRow(entry, side) {
+  const picked = (side === "phone" ? phoneSel : localSel).has(entry.path);
+  const box = entry.dir ? "" : `<input type="checkbox" class="pick" data-side="${side}" data-path="${esc(entry.path)}" data-size="${entry.size || 0}"${picked ? " checked" : ""}>`;
+  return `<div class="fileitem" data-side="${side}" data-path="${esc(entry.path)}" data-dir="${entry.dir ? "1" : ""}">
+    ${box}<span>${entry.dir ? "📁" : "📄"}</span><span class="grow">${esc(entry.name)}</span>
+    <span class="hint mono" dir="ltr">${entry.dir ? "" : humanSize(entry.size)}</span></div>`;
+}
+
+function wirePane(box, side) {
+  box.querySelectorAll("[data-path]").forEach(row => {
+    const path = row.dataset.path, isDir = row.dataset.dir === "1";
+    row.onclick = ev => {
+      if (ev.target.classList.contains("pick")) {
+        const set = side === "phone" ? phoneSel : localSel;
+        if (ev.target.checked) set.add(path); else set.delete(path);
+        return;
+      }
+      if (isDir) { side === "phone" ? loadPhonePane(path) : loadLocalPane(path); }
+    };
+  });
+}
+
+function renderPhonePane() {
+  const box = document.getElementById("phonePane");
+  document.getElementById("phonePath").textContent = phonePath || "/";
+  if (!selected) { box.innerHTML = `<div class="empty">${esc(t("panes.pick"))}</div>`; return; }
+  if (!phoneEntries.length) { box.innerHTML = `<div class="empty">${esc(t("panes.empty"))}</div>`; return; }
+  box.innerHTML = phoneEntries.map(e => paneRow(e, "phone")).join("");
+  wirePane(box, "phone");
+  document.getElementById("phoneSelHint").textContent = phoneSel.size ? t("panes.selected", {n: phoneSel.size}) : "";
+}
+
+function renderLocalPane() {
+  const box = document.getElementById("localPane");
+  document.getElementById("localPath").textContent = localPath || "~";
+  if (!localEntries.length) { box.innerHTML = `<div class="empty">${esc(t("panes.empty"))}</div>`; return; }
+  box.innerHTML = localEntries.map(e => paneRow(e, "local")).join("");
+  wirePane(box, "local");
+  document.getElementById("localSelHint").textContent = localSel.size ? t("panes.selected", {n: localSel.size}) : "";
+}
+
+function queueFromPane(side) {
+  if (!selected) return toast(t("pick.first"));
+  const picked = [...(side === "phone" ? phoneSel : localSel)];
+  if (!picked.length) return toast(t("toast.pick.file"));
+  picked.forEach(path => {
+    const body = side === "phone"
+      ? {action: "add", peer: selected, remote: path,
+         size: Number((phoneEntries.find(e => e.path === path) || {}).size) || 0}
+      : {action: "add", peer: selected, local: path};
+    api("/api/transfers", body).catch(e => toast(t("toast.failed", {error: e.message})));
+  });
+  toast(t("transfer.queued", {n: picked.length}));
+  setTimeout(pollTransfers, 400);
+}
+
 function renderTransfers() {
   const box = document.getElementById("transferJobs");
   const counts = document.getElementById("transferCounts");
@@ -4432,6 +4622,11 @@ function render() {
     renderPeers(); renderChat(); renderFtp(); renderAdmin(); renderFiles(); renderTransfers();
   }
   applyTheme();
+  if (tab === "transfer" && !transferLoaded) {
+    transferLoaded = true;
+    loadLocalPane(localPath);
+    if (selected) loadPhonePane(phonePath);
+  }
   if (tab === "transfer") pollTransfers();
   if (tab === "admin" && selected && ftpLoadedFor !== selected) {
     ftpLoadedFor = selected;
@@ -4759,6 +4954,18 @@ document.getElementById("deviceForget").onclick = async () => {
   refresh();
 };
 document.getElementById("filesQueue").onclick = queueSelectedFiles;
+document.getElementById("toLaptop").onclick = () => queueFromPane("phone");
+document.getElementById("toPhone").onclick = () => queueFromPane("local");
+document.getElementById("phoneRefresh").onclick = () => loadPhonePane(phonePath);
+document.getElementById("localRefresh").onclick = () => loadLocalPane(localPath);
+document.getElementById("phoneUp").onclick = () => {
+  const parent = (phonePath || "/").replace(/\/?[^/]+\/?$/, "") || "/";
+  loadPhonePane(parent);
+};
+document.getElementById("localUp").onclick = () => {
+  const parent = (localPath || "").replace(/\/?[^/]+\/?$/, "") || "";
+  loadLocalPane(parent);
+};
 document.getElementById("transferClear").onclick = async () => {
   try { await api("/api/transfers", {action: "clear"}); } catch (e) {}
   pollTransfers();
@@ -4979,6 +5186,9 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/files/open":
                 payload = self._payload()
                 self._json(self.app.files_open(payload.get("path") or ""))
+            elif path == "/api/local/list":
+                payload = self._payload()
+                self._json(self.app.local_list(payload.get("path") or ""))
             elif path == "/api/files/dirs":
                 payload = self._payload()
                 self._json(self.app.local_dirs(payload.get("path") or ""))
