@@ -130,12 +130,17 @@ try:
     # with the queue hashing what arrived.
     gui_mod = load_module("qareeb_gui_mod", "qareeb_gui.py")
 
-    class Window:
-        recv = os.path.join(base, "arrived")
+    class Window(gui_mod.App):
+        """Only what the pull needs, borrowed from the real class."""
 
-        @staticmethod
-        def settings_login():
+        def __init__(self):
+            self.recv = os.path.join(base, "arrived")
+
+        def settings_login(self):
             return None, None
+
+        def log_event(self, text, key=None, **args):
+            pass
 
     window = Window()
     os.makedirs(window.recv, exist_ok=True)

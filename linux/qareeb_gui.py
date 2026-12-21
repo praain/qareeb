@@ -418,36 +418,65 @@ class App:
         return self._push_one(job, host, port, user, pin, on_progress, should_stop)
 
     def _pull_one(self, job, host, port, user, pin, on_progress, should_stop):
+        """One file from the phone, continuing a partial one where it stopped.
+
+        The .part file on disk is the truth about how much arrived, not the job's
+        counter: a pause, a crash or a closed window all leave whatever reached
+        the disk, and the next run asks the server to start again from that byte
+        (REST). A server that refuses REST starts the file over instead of
+        failing it.
+        """
         os.makedirs(self.recv, exist_ok=True)
         name = os.path.basename(job.remote_path.rstrip("/")) or job.name
         local = os.path.join(self.recv, name)
         part = local + ".part"
-        written = 0
+        offset = 0
+        if os.path.isfile(part):
+            try:
+                offset = os.path.getsize(part)
+            except OSError:
+                offset = 0
+        if job.size and offset > job.size:
+            offset = 0
+        written = offset
         client = core.ftp_client()
         client.connect(host, port, timeout=20)
         core.ftp_login(client, user, pin)
         try:
             if job.size:
-                on_progress(0, job.size)
-            with open(part, "wb") as handle:
-                def sink(chunk):
-                    nonlocal written
-                    if should_stop():
-                        raise IOError("paused")
-                    handle.write(chunk)
-                    written += len(chunk)
-                    on_progress(written, job.size or None)
-                try:
-                    client.retrbinary("RETR " + job.remote_path, sink)
-                except IOError:
-                    if should_stop():
-                        return {"paused": True, "path": part}
-                    raise
+                on_progress(offset, job.size)
+            try:
+                return self._pull_into(client, job, part, local, offset, on_progress,
+                                       should_stop, written)
+            except core.ftplib.error_perm:
+                # No REST on that server: the file starts again from zero.
+                if offset:
+                    self.log_event("السيرفر ما بيدعمش الاستكمال، هنزّل %s من الأول" % name,
+                                   "log.transfer.restart", name=name)
+                return self._pull_into(client, job, part, local, 0, on_progress,
+                                       should_stop, 0)
         finally:
             try:
                 client.quit()
             except Exception:
                 pass
+
+    def _pull_into(self, client, job, part, local, offset, on_progress, should_stop, written):
+        """The transfer itself, from `offset` to the end."""
+        with open(part, "ab" if offset else "wb") as handle:
+            def sink(chunk):
+                nonlocal written
+                if should_stop():
+                    raise IOError("paused")
+                handle.write(chunk)
+                written += len(chunk)
+                on_progress(written, job.size or None)
+            try:
+                client.retrbinary("RETR " + job.remote_path, sink, rest=offset or None)
+            except IOError:
+                if should_stop():
+                    return {"paused": True, "path": part, "done": written}
+                raise
         os.replace(part, local)
         return {"path": local, "done": written}
 
@@ -3497,6 +3526,14 @@ const I18N = {
  "panes.to.phone": {
   "ar": "ابعتهم للموبايل",
   "en": "Send them to the phone"
+ },
+ "log.transfer.restart": {
+  "ar": "السيرفر ما بيدعمش الاستكمال، هنزّل {name} من الأول",
+  "en": "That server has no resume; {name} starts from the beginning"
+ },
+ "transfer.resumed": {
+  "ar": "كمّل من {done}",
+  "en": "continued from {done}"
  }
 };
 let lang = "ar";
