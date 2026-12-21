@@ -95,6 +95,9 @@ class Lan(
     private val selfId: String,
     private val selfName: () -> String
 ) {
+    /** The version label the handshake sends. A property, so the constructor's context is visible. */
+    private val appLabel: String = Identity.appLabel(context)
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val _events = MutableSharedFlow<LanEvent>(extraBufferCapacity = 128)
     val events: SharedFlow<LanEvent> = _events.asSharedFlow()
@@ -326,7 +329,7 @@ class Lan(
                 .put("name", selfName())
                 .put("port", port)
                 // Read by the desktop's device registry instead of being left blank there.
-                .put("app", Identity.appLabel(context))
+                .put("app", appLabel)
                 .put("type", Identity.TYPE)
                 .put("caps", JSONArray(Identity.CAPABILITIES))
             session.writer.write(FrameType.HELLO, hello.toString().toByteArray(Charsets.UTF_8))
