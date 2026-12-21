@@ -107,6 +107,21 @@ def load_transfer():
 
 transferinfo = load_transfer()
 
+
+def load_secure():
+    """The TLS identity module beside this file, or None when the install is older."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    if here not in sys.path:
+        sys.path.insert(0, here)
+    try:
+        import qareeb_secure
+        return qareeb_secure
+    except Exception:
+        return None
+
+
+secureinfo = load_secure()
+
 SETTINGS_PATH = os.path.join(core.CONFIG_DIR, "qareeb", "desktop.json")
 
 # Call deadlines. A real phone on a home network can miss a frame, sit behind a
@@ -225,6 +240,8 @@ class App:
         # The transfer queue: one file at a time, each one hashed when it lands.
         self.queue = (transferinfo.TransferQueue(runner=self._transfer_runner)
                           if transferinfo else None)
+        # This machine's TLS identity, made on first use and kept after that.
+        self._secure = None
         self.focus_at = 0.0
         self.ftp_wanted_port = int(getattr(args, "ftp_port", 0) or settings.get("ftp_port")
                                    or core.FTP_PORT)
@@ -537,6 +554,17 @@ class App:
             except Exception:
                 pass
         return {"path": job.path, "done": sent}
+
+    def secure_state(self):
+        """This machine's TLS identity: what the phone pins, and whether we can do TLS."""
+        if secureinfo is None:
+            return {"available": False, "error": "qareeb_secure.py is missing",
+                    "fingerprint": None}
+        if self._secure is None:
+            self._secure = secureinfo.ensure_identity(self.name or "qareeb")
+        state = dict(self._secure)
+        state["available"] = bool(state.get("cert"))
+        return state
 
     def transfer_state(self):
         if self.queue is None:
@@ -2332,6 +2360,14 @@ PAGE = r"""<!doctype html>
         <h3>مجلد الملفات</h3>
         <div class="row"><input type="text" id="setFolder"></div>
       </div>
+      <div class="card">
+        <h3 data-i18n="secure.title"></h3>
+        <table class="kv">
+          <tr><td data-i18n="secure.state"></td><td><span class="badge" id="secureBadge">-</span></td></tr>
+          <tr><td data-i18n="secure.fingerprint"></td><td><code id="secureFingerprint" dir="ltr">-</code></td></tr>
+        </table>
+        <div class="hint" data-i18n="secure.hint"></div>
+      </div>
       <div class="row"><button class="primary" id="saveSettings">حفظ الإعدادات</button><span class="hint" id="saveHint"></span></div>
     </div>
   </section>
@@ -3567,6 +3603,30 @@ const I18N = {
  "log.transfer.resumed": {
   "ar": "بكمّل {name} من {done} بايت",
   "en": "Continuing {name} from {done} bytes"
+ },
+ "secure.title": {
+  "ar": "الاتصال الآمن",
+  "en": "Secure connection"
+ },
+ "secure.state": {
+  "ar": "حالة TLS",
+  "en": "TLS"
+ },
+ "secure.ready": {
+  "ar": "جاهز",
+  "en": "ready"
+ },
+ "secure.missing": {
+  "ar": "مش جاهز",
+  "en": "not ready"
+ },
+ "secure.fingerprint": {
+  "ar": "بصمة اللابتوب",
+  "en": "This laptop's fingerprint"
+ },
+ "secure.hint": {
+  "ar": "الموبايل بيوثق في البصمة دي مرة واحدة، وبعدها القناة بتتشفّر.",
+  "en": "The phone trusts this fingerprint once, and the channel is encrypted from then on."
  }
 };
 let lang = "ar";
@@ -3939,6 +3999,18 @@ function core_human(bytes) {
   return (unit === 0 ? Math.round(value) : value.toFixed(1)) + " " + units[unit];
 }
 let transferState = {jobs: [], counts: {}};
+let secureState = null;
+async function pollSecure() {
+  if (secureState) return;
+  try { secureState = await api("/api/secure"); } catch (e) { return; }
+  const badge = document.getElementById("secureBadge");
+  const print = document.getElementById("secureFingerprint");
+  if (badge) {
+    badge.textContent = secureState.available ? t("secure.ready") : t("secure.missing");
+    badge.classList.toggle("on", !!secureState.available);
+  }
+  if (print) print.textContent = secureState.fingerprint || "-";
+}
 async function pollTransfers() {
   try { transferState = await api("/api/transfers"); } catch (e) { return; }
   renderTransfers();
@@ -4697,6 +4769,7 @@ function render() {
     loadLocalPane(localPath);
     if (selected) loadPhonePane(phonePath);
   }
+  if (tab === "settings") pollSecure();
   if (tab === "transfer") pollTransfers();
   if (tab === "admin" && selected && ftpLoadedFor !== selected) {
     ftpLoadedFor = selected;
@@ -5157,6 +5230,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/api/transfers":
             self._json(self.app.transfer_state())
+            return
+        if path == "/api/secure":
+            self._json(self.app.secure_state())
             return
         if path == "/api/state":
             self._json(self.app.state())
