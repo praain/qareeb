@@ -53,6 +53,9 @@ class Discovery(
     private var discListener: NsdManager.DiscoveryListener? = null
     private var multicastLock: WifiManager.MulticastLock? = null
     private var beaconSocket: DatagramSocket? = null
+
+    /** Rises by one per beacon, for the whole life of this process. */
+    private val sequence = BeaconSequence()
     private var beaconJob: Job? = null
     private var rescanJob: Job? = null
     private var running = false
@@ -252,12 +255,17 @@ class Discovery(
             beaconSocket = socket
             launch { receiveLoop(socket) }
             while (isActive) {
-                val payload = JSONObject()
-                    .put("id", selfId())
-                    .put("name", selfName())
-                    .put("port", selfPort())
-                    .toString()
-                    .toByteArray(Charsets.UTF_8)
+                // Every beacon carries the next number, so the other side can tell a lost
+                // broadcast from a quiet phone, and can describe this device before it connects.
+                val payload = JSONObject(
+                    Beacon.payload(
+                        seq = sequence.next(),
+                        id = selfId(),
+                        name = selfName(),
+                        port = selfPort(),
+                        app = Identity.appLabel(context)
+                    )
+                ).toString().toByteArray(Charsets.UTF_8)
                 try {
                     socket.send(
                         DatagramPacket(
