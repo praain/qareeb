@@ -353,6 +353,28 @@ class App:
         except (ValueError, OSError):
             return None
 
+    def rename_device(self, device_id, name):
+        """The name he chose for a device, kept in the registry."""
+        if self.registry is None:
+            return {"error": "no registry"}
+        row = self.registry.rename(device_id, name)
+        if row is None:
+            return {"error": "unknown device"}
+        self.log_event("سميت الجهاز %s" % (row.get("name") or device_id),
+                       "log.device.renamed", name=row.get("name") or device_id)
+        return {"ok": True, "device": row}
+
+    def forget_device(self, device_id):
+        """Drop a device from the registry. The phone itself is untouched."""
+        if self.registry is None:
+            return {"error": "no registry"}
+        gone = self.registry.get(device_id) or {}
+        if not self.registry.remove(device_id):
+            return {"error": "unknown device"}
+        self.log_event("شلت الجهاز %s" % (gone.get("name") or device_id),
+                       "log.device.forgot", name=gone.get("name") or device_id)
+        return {"ok": True}
+
     def devices_snapshot(self):
         """Every known device, with the live ones marked by the discovery list."""
         if self.registry is None:
@@ -364,7 +386,8 @@ class App:
         for row in self.registry.snapshot():
             seen = live.get(row["id"])
             row = dict(row)
-            row["online"] = bool(seen and (seen.get("online") or seen.get("connected")))
+            row["online"] = bool((seen and (seen.get("online") or seen.get("connected")))
+                                 or row.get("online"))
             row["name"] = row.get("name") or (seen or {}).get("name") or row["id"]
             if seen:
                 row["rtt_ms"] = seen.get("rtt_ms") or row.get("rtt_ms")
@@ -1196,6 +1219,7 @@ class App:
             "port": self.port,
             "folder": self.recv,
             "peers": self.peers(),
+            "devices": self.devices_snapshot()["devices"],
             "chats": chats,
             "protocol": "QRB1 v1",
             "call": self.call_snapshot(),
@@ -1871,6 +1895,9 @@ PAGE = r"""<!doctype html>
       <div class="card">
         <h3 data-i18n="admin.title"></h3>
         <table class="kv" id="deviceInfo"><tr><td data-i18n="admin.pick"></td><td></td></tr></table>
+        <div class="row"><input id="deviceName" type="text" maxlength="40" data-i18n-ph="admin.name.ph">
+          <button id="deviceSave" data-i18n="admin.rename"></button>
+          <button class="danger" id="deviceForget" data-i18n="admin.forget"></button></div>
         <div class="row"><button class="danger" id="disconnect" data-i18n="admin.disconnect"></button>
           <button id="reconnect" data-i18n="admin.reconnect"></button>
           <span class="hint" data-i18n="admin.disconnect.hint2"></span></div>
@@ -2915,6 +2942,110 @@ const I18N = {
  "notify.device": {
   "ar": "جهاز",
   "en": "a device"
+ },
+ "ago.now": {
+  "ar": "دلوقتي",
+  "en": "now"
+ },
+ "ago.seconds": {
+  "ar": "من {n} ثانية",
+  "en": "{n} seconds ago"
+ },
+ "ago.minutes": {
+  "ar": "من {n} دقيقة",
+  "en": "{n} minutes ago"
+ },
+ "ago.hours": {
+  "ar": "من {n} ساعة",
+  "en": "{n} hours ago"
+ },
+ "ago.days": {
+  "ar": "من {n} يوم",
+  "en": "{n} days ago"
+ },
+ "devices.lastseen": {
+  "ar": "آخر ظهور {ago}",
+  "en": "last seen {ago}"
+ },
+ "admin.name.ph": {
+  "ar": "اسم الجهاز",
+  "en": "Device name"
+ },
+ "admin.rename": {
+  "ar": "احفظ الاسم",
+  "en": "Save name"
+ },
+ "admin.forget": {
+  "ar": "شيل الجهاز",
+  "en": "Forget device"
+ },
+ "admin.fingerprint": {
+  "ar": "بصمة الجهاز",
+  "en": "Fingerprint"
+ },
+ "admin.trust": {
+  "ar": "الثقة",
+  "en": "Trust"
+ },
+ "admin.trust.yes": {
+  "ar": "موثوق",
+  "en": "trusted"
+ },
+ "admin.trust.no": {
+  "ar": "مش موثق",
+  "en": "not trusted"
+ },
+ "admin.registry": {
+  "ar": "في السجل",
+  "en": "In the registry"
+ },
+ "admin.registry.known": {
+  "ar": "مسجل",
+  "en": "recorded"
+ },
+ "admin.registry.live": {
+  "ar": "لسه مش مسجل",
+  "en": "not recorded yet"
+ },
+ "toast.renamed": {
+  "ar": "اتحفظ الاسم",
+  "en": "Name saved"
+ },
+ "toast.rename.failed": {
+  "ar": "مش قادر أحفظ الاسم: {error}",
+  "en": "Could not save the name: {error}"
+ },
+ "toast.forgot": {
+  "ar": "شلت الجهاز",
+  "en": "Device forgotten"
+ },
+ "toast.forget.failed": {
+  "ar": "مش قادر أشيل الجهاز: {error}",
+  "en": "Could not forget the device: {error}"
+ },
+ "log.device.renamed": {
+  "ar": "سميت الجهاز {name}",
+  "en": "Named the device {name}"
+ },
+ "log.device.forgot": {
+  "ar": "شلت الجهاز {name}",
+  "en": "Forgot the device {name}"
+ },
+ "ago.second.one": {
+  "ar": "من ثانية",
+  "en": "1 second ago"
+ },
+ "ago.minute.one": {
+  "ar": "من دقيقة",
+  "en": "1 minute ago"
+ },
+ "ago.hour.one": {
+  "ar": "من ساعة",
+  "en": "1 hour ago"
+ },
+ "ago.day.one": {
+  "ar": "من يوم",
+  "en": "1 day ago"
  }
 };
 let lang = "ar";
@@ -2933,6 +3064,7 @@ function applyLang() {
   document.querySelectorAll("[data-i18n]").forEach(el => { el.textContent = t(el.dataset.i18n); });
   document.querySelectorAll("[data-i18n-title]").forEach(el => { el.title = t(el.dataset.i18nTitle); });
   document.querySelectorAll("[data-i18n-placeholder]").forEach(el => { el.placeholder = t(el.dataset.i18nPlaceholder); });
+  document.querySelectorAll("[data-i18n-ph]").forEach(el => { el.placeholder = t(el.dataset.i18nPh); });
   const button = document.getElementById("langBtn");
   if (button) button.textContent = lang === "ar" ? "English" : "العربية";
   document.querySelectorAll("#langRow button").forEach(item => {
@@ -2999,6 +3131,33 @@ async function api(path, body, isForm) {
   if (!res.ok) throw new Error(data.error || ("HTTP " + res.status));
   return data;
 }
+/** One device as the window shows it: what the registry knows, with the live
+ *  peer folded in. A phone that is switched off is still a device he can name,
+ *  read about or forget, so the list is not limited to what discovery sees. */
+function knownDevice(id) {
+  const live = (state.peers || []).find(p => p.id === id);
+  const known = (state.devices || []).find(d => d.id === id);
+  if (!live && !known) return null;
+  const row = Object.assign({}, known || {}, live || {});
+  row.id = id;
+  row.name = (known && known.name) || (live && live.name) || id;
+  row.online = !!(live && (live.online || live.connected)) || !!(known && known.online);
+  row.connected = !!(live && live.connected);
+  row.age_s = (known && known.age_s !== undefined && known.age_s !== null) ? known.age_s
+    : (live && live.seen !== undefined ? live.seen : null);
+  row.known = !!known;
+  row.live = !!live;
+  row.trusted = !!(known && known.trusted);
+  row.fingerprint = (known && known.fingerprint) || "";
+  return row;
+}
+function deviceList() {
+  const rows = [];
+  const seen = {};
+  (state.peers || []).forEach(p => { seen[p.id] = true; rows.push(knownDevice(p.id)); });
+  (state.devices || []).forEach(d => { if (!seen[d.id]) rows.push(knownDevice(d.id)); });
+  return rows.filter(Boolean).sort((a, b) => (a.online === b.online ? 0 : a.online ? -1 : 1));
+}
 function renderPeers() {
   const box = document.getElementById("devices");
   const peers = state.peers || [];
@@ -3008,17 +3167,19 @@ function renderPeers() {
     if (p.online && was === false) notify(t("notify.online", {name: p.name}));
     knownOnline[p.id] = p.online;
   });
-  if (!peers.length) {
+  const rows = deviceList();
+  if (!rows.length) {
     box.innerHTML = `<div class="empty">${esc(t("devices.empty"))}</div>`;
     return;
   }
-  if (!selected) selected = peers[0].id;
-  box.innerHTML = peers.map(p => `
+  if (!selected || !rows.some(r => r.id === selected)) selected = rows[0].id;
+  box.innerHTML = rows.map(p => `
     <div class="device ${p.id === selected ? "active" : ""}" data-id="${p.id}">
       <span class="dot ${p.online ? "on" : ""}"></span>
       <div class="meta">
         <div class="n">${esc(p.name)}</div>
-        <div class="a">${esc(p.host || "")}${p.connected ? " · متصل" : ""}</div>
+        <div class="a">${p.connected ? esc(t("admin.connected")) + " · " + esc(p.host || "")
+          : (p.online ? esc(p.host || "") : esc(t("devices.lastseen", {ago: agoText(p.age_s)})))}</div>
       </div>
     </div>`).join("");
   box.querySelectorAll(".device").forEach(el => el.onclick = () => {
@@ -3053,10 +3214,11 @@ function renderChat() {
 }
 function agoText(seconds) {
   if (seconds === null || seconds === undefined) return "-";
-  if (seconds <= 1) return "الآن";
-  if (seconds < 60) return "من " + seconds + " ثانية";
-  if (seconds < 3600) return "من " + Math.round(seconds / 60) + " دقيقة";
-  return "من " + Math.round(seconds / 3600) + " ساعة";
+  if (seconds <= 1) return t("ago.now");
+  if (seconds < 60) return t(Math.round(seconds) === 1 ? "ago.second.one" : "ago.seconds", {n: Math.round(seconds)});
+  if (seconds < 3600) return t(Math.round(seconds / 60) === 1 ? "ago.minute.one" : "ago.minutes", {n: Math.round(seconds / 60)});
+  if (seconds < 86400) return t(Math.round(seconds / 3600) === 1 ? "ago.hour.one" : "ago.hours", {n: Math.round(seconds / 3600)});
+  return t(Math.round(seconds / 86400) === 1 ? "ago.day.one" : "ago.days", {n: Math.round(seconds / 86400)});
 }
 function timeText(ms) {
   // The clock follows the interface language, not the device locale.
@@ -3068,31 +3230,41 @@ function dateTimeText(ms) {
   return ms ? new Date(ms).toLocaleString(locale, {day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit"}) : "-";
 }
 function renderAdmin() {
-  const peer = (state.peers || []).find(p => p.id === selected);
+  const peer = knownDevice(selected);
   const info = document.getElementById("deviceInfo");
+  const nameBox = document.getElementById("deviceName");
+  if (nameBox) nameBox.value = peer ? peer.name : "";
   if (!peer) { info.innerHTML = `<tr><td>${esc(t("admin.pick"))}</td><td></td></tr>`; }
   else {
     const ftp = peer.ftp_known ? (peer.ftp_port + " (" + t("admin.ftp.advertised") + ")")
       : (peer.ftp_port + " (" + t("admin.ftp.default") + ")");
     const live = peer.connected
       ? t("admin.connected") + " · " + agoText(peer.last_activity) + " " + t("admin.lastactivity")
-      : (peer.online ? t("admin.online") : t("admin.offline"));
+      : ((peer.live && peer.online) ? t("admin.online") : t("admin.offline"));
     info.innerHTML = `
       <tr><td>${t("admin.name")}</td><td>${esc(peer.name)}</td></tr>
       <tr><td>${t("admin.id")}</td><td>${esc(peer.id)}</td></tr>
       <tr><td>${t("admin.ip")}</td><td>${esc(peer.host || peer.ip || "-")}</td></tr>
       <tr><td>${t("admin.port")}</td><td>${peer.port || "-"}</td></tr>
-      <tr><td>${t("admin.ftp.port")}</td><td>${esc(ftp)}</td></tr>
+      <tr><td>${t("admin.ftp.port")}</td><td>${peer.ftp_port ? esc(ftp) : "-"}</td></tr>
       <tr><td>${t("admin.protocol")}</td><td>${esc(peer.protocol || "QRB1 v1")}</td></tr>
       <tr><td>${t("admin.state")}</td><td><span class="badge ${peer.connected ? "on" : ""}">${esc(live)}</span></td></tr>
-      <tr><td>${t("admin.seen")}</td><td>${esc(agoText(peer.seen))} · ${timeText(peer.seen_at)}</td></tr>
+      <tr><td>${t("admin.seen")}</td><td>${esc(agoText(peer.seen !== undefined && peer.seen !== null ? peer.seen : peer.age_s))}${peer.seen_at ? " · " + esc(timeText(peer.seen_at)) : ""}</td></tr>
       <tr><td>${t("admin.linked")}</td><td>${peer.connected_at ? dateTimeText(peer.connected_at) : "-"}</td></tr>
       <tr><td>${t("admin.rtt")}</td><td>${peer.rtt_ms ? peer.rtt_ms + " ms" : "-"}</td></tr>
       <tr><td>${t("admin.source")}</td><td>${esc(peer.source === "mdns" ? "mDNS" : peer.source === "beacon" ? t("admin.from.beacon") : peer.source === "connection" ? t("admin.from.link") : "-")}</td></tr>
       <tr><td>${t("admin.first")}</td><td>${dateTimeText(peer.first_seen)}</td></tr>`;
   }
+  if (peer) {
+    info.innerHTML += `
+      <tr><td>${t("admin.fingerprint")}</td><td>${esc(peer.fingerprint || "-")}</td></tr>
+      <tr><td>${t("admin.trust")}</td><td><span class="badge ${peer.trusted ? "on" : ""}">${esc(peer.trusted ? t("admin.trust.yes") : t("admin.trust.no"))}</span></td></tr>
+      <tr><td>${t("admin.registry")}</td><td>${peer.known ? t("admin.registry.known") : t("admin.registry.live")}</td></tr>`;
+  }
   document.getElementById("disconnect").disabled = !(peer && peer.connected);
   document.getElementById("reconnect").disabled = !(peer && peer.host);
+  document.getElementById("deviceSave").disabled = !peer;
+  document.getElementById("deviceForget").disabled = !peer;
   const log = (state.log || []).slice().reverse();
   document.getElementById("log").innerHTML = log.length
     ? log.map(item => `<div><span class="t">${clock(item.ts)}</span><span>${esc(item.key ? t(item.key, item.args || {}) : item.text)}</span></div>`).join("")
@@ -4071,6 +4243,20 @@ document.getElementById("reconnect").onclick = async () => {
   button.disabled = false;
   refresh();
 };
+document.getElementById("deviceSave").onclick = async () => {
+  if (!selected) { toast(t("pick.first")); return; }
+  const name = document.getElementById("deviceName").value.trim();
+  try { await api("/api/device", {action: "rename", id: selected, name: name}); toast(t("toast.renamed")); }
+  catch (e) { toast(t("toast.rename.failed", {error: e.message})); }
+  refresh();
+};
+document.getElementById("deviceForget").onclick = async () => {
+  if (!selected) { toast(t("pick.first")); return; }
+  try { await api("/api/device", {action: "remove", id: selected}); toast(t("toast.forgot")); }
+  catch (e) { toast(t("toast.forget.failed", {error: e.message})); }
+  selected = null;
+  refresh();
+};
 document.getElementById("micSelect").onchange = e => switchDevice("audio", e.target.value);
 document.getElementById("camSelect").onchange = e => switchDevice("video", e.target.value);
 document.getElementById("saveSettings").onclick = saveSettings;
@@ -4250,6 +4436,15 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/disconnect":
                 payload = self._payload()
                 self._json(self.app.disconnect(payload.get("peer")))
+            elif path == "/api/device":
+                payload = self._payload()
+                action = str(payload.get("action") or "")
+                if action == "rename":
+                    self._json(self.app.rename_device(payload.get("id"), payload.get("name")))
+                elif action == "remove":
+                    self._json(self.app.forget_device(payload.get("id")))
+                else:
+                    self._json({"error": "unknown action"}, 400)
             elif path == "/api/reconnect":
                 payload = self._payload()
                 self._json(self.app.reconnect(payload.get("peer")))
