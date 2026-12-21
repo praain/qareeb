@@ -216,14 +216,19 @@ class App:
         self.client = core.Client(self.id, self.name, self.recv, args.max_file_mb, quiet=True)
         self.client.listener = self.on_event
         self.port = self.client.start_server(0)
+        # This machine's TLS identity, made on first use and kept after that.
+        self._secure = None
         # An encrypted channel whenever both ends can: this machine's identity is
         # made on the spot the first time, and offered in HELLO from then on.
         try:
             ident = self.secure_state()
             if secureinfo is not None and ident.get("cert"):
                 self.client.enable_tls(secureinfo, ident)
-        except Exception:
-            pass
+        except Exception as exc:
+            # An identity that cannot be made is not fatal: the channel stays in
+            # the clear and the window says TLS is not ready.
+            self.client.secure = None
+            self.tls_error = str(exc)
         self.ftp_server = None
         self.ftp_port = 0
         # Pure black is the default the user asked for, on a fresh profile and
@@ -250,6 +255,7 @@ class App:
                           if transferinfo else None)
         # This machine's TLS identity, made on first use and kept after that.
         self._secure = None
+        self.tls_error = ""
         self.focus_at = 0.0
         self.ftp_wanted_port = int(getattr(args, "ftp_port", 0) or settings.get("ftp_port")
                                    or core.FTP_PORT)
@@ -911,6 +917,7 @@ class App:
                 "app": conn.peer_app or entry.get("app", ""),
                 "kind": conn.peer_type or entry.get("kind", ""),
                 "caps": conn.peer_caps or entry.get("caps") or [],
+                "tls": bool(getattr(conn, "tls", False)),
             })
         for peer_id, name in self.peer_names.items():
             found.setdefault(peer_id, {"id": peer_id, "name": name, "host": "", "ip": "", "port": 0,
@@ -3635,6 +3642,18 @@ const I18N = {
  "secure.hint": {
   "ar": "الموبايل بيوثق في البصمة دي مرة واحدة، وبعدها القناة بتتشفّر.",
   "en": "The phone trusts this fingerprint once, and the channel is encrypted from then on."
+ },
+ "admin.tls": {
+  "ar": "تشفير القناة",
+  "en": "Channel encryption"
+ },
+ "admin.tls.on": {
+  "ar": "مشفّرة (TLS)",
+  "en": "encrypted (TLS)"
+ },
+ "admin.tls.off": {
+  "ar": "نص عادي",
+  "en": "plain text"
  }
 };
 let lang = "ar";
@@ -3864,6 +3883,7 @@ function renderAdmin() {
       <tr><td>${t("admin.loss")}</td><td>${peer.loss_pct === null || peer.loss_pct === undefined ? "-" : peer.loss_pct + "%" + (peer.loss_exact ? "" : " (~)")}</td></tr>
       <tr><td>${t("admin.app")}</td><td>${esc(peer.app || "-")}</td></tr>
       <tr><td>${t("admin.kind")}</td><td>${esc(peer.kind || "-")}</td></tr>
+      <tr><td>${t("admin.tls")}</td><td><span class="badge ${peer.tls ? "on" : ""}">${esc(peer.tls ? t("admin.tls.on") : t("admin.tls.off"))}</span></td></tr>
       <tr><td>${t("admin.registry")}</td><td>${peer.known ? t("admin.registry.known") : t("admin.registry.live")}</td></tr>`;
   }
   document.getElementById("disconnect").disabled = !(peer && peer.connected);
