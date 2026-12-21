@@ -77,6 +77,20 @@ def main():
                       if re.search(r"[\u0600-\u06FF]", m.group(0))]
     check("every toast goes through the table, none is a bare Arabic string",
           not literal_toasts, literal_toasts[:4])
+    # The settings page is the one screen with no data in it: every word on it is
+    # ours, so not one of them may be a hard-coded Arabic literal. Otherwise the
+    # English window shows Arabic descriptions, which is exactly what he saw.
+    panel = source[source.index('<div class="panel" id="panel-settings">'):]
+    panel = panel[:panel.index("</section>")]
+    arabic = re.findall(r"[\u0600-\u06FF][^<>{}\"]*", panel)
+    check("nothing in the settings page is a hard-coded Arabic string", not arabic, arabic[:6])
+    keyed = re.findall(r'data-i18n(?:-title|-placeholder|-ph)?="([^"]+)"', panel)
+    check("every settings heading and hint asks the table for its words",
+          len(keyed) >= 25, len(keyed))
+    check("the settings switches and fields are labelled from the table",
+          all(token in panel for token in ('id="setRequireSig"', 'data-i18n="notify.switch"',
+                                           'data-i18n="set.save"', 'data-i18n-ph="set.optional"')))
+
     check("the call box translates the server's reasons",
           "call.error ? serverText(call.error)" in source and "function serverText(" in source)
 

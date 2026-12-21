@@ -2526,12 +2526,12 @@ PAGE = r"""<!doctype html>
           <button data-mode="dark" data-i18n="theme.dark"></button>
           <button data-mode="space" data-i18n="theme.space"></button>
         </div>
-        <div class="hint">نفس أوضاع التطبيق: فاتح، داكن بأسود حقيقي، وفضائي بالنجوم.</div>
+        <div class="hint" data-i18n="theme.hint"></div>
       </div>
       <div class="card">
         <h3 data-i18n="accent.title"></h3>
         <div class="row" id="accentRow" style="gap:8px"></div>
-        <div class="hint">نفس الخمس ألوان اللي في التطبيق.</div>
+        <div class="hint" data-i18n="accent.hint"></div>
       </div>
       <div class="card">
         <h3 data-i18n="name.title"></h3>
@@ -2540,8 +2540,8 @@ PAGE = r"""<!doctype html>
       </div>
       <div class="card">
         <h3 data-i18n="notify.title"></h3>
-        <label class="switch"><input type="checkbox" id="setNotify"> إشعار لما الموبايل يتصل أو يبعت ملف والنافذة مش في المقدمة</label>
-        <div class="hint">مفيش إشعار وانت شغال في النافذة؛ الإشعار بيطلع بس لما تكون في حاجة تانية أو النافذة مقفولة.</div>
+        <label class="switch"><input type="checkbox" id="setNotify"> <span data-i18n="notify.switch"></span></label>
+        <div class="hint" data-i18n="notify.hint"></div>
       </div>
       <div class="card">
         <h3 data-i18n="sign.title"></h3>
@@ -2551,19 +2551,19 @@ PAGE = r"""<!doctype html>
       <div class="card">
         <h3 data-i18n="ftp.title"></h3>
         <label class="switch"><input type="checkbox" id="setFtpOn"> <span data-i18n="ftp.on"></span></label>
-        <div class="row"><span>المنفذ</span><input type="number" id="setFtpPort" style="max-width:110px"></div>
-        <div class="row"><span>مستخدم</span><input type="text" id="setFtpUser" placeholder="اختياري"></div>
-        <div class="row"><span>PIN</span><input type="password" id="setFtpPin" placeholder="اختياري"></div>
-        <div class="hint">من غير مستخدم وPIN، السيرفر مفتوح لأي جهاز على نفس الشبكة. FTP مش مشفّر.</div>
+        <div class="row"><span data-i18n="set.port"></span><input type="number" id="setFtpPort" style="max-width:110px"></div>
+        <div class="row"><span data-i18n="set.user"></span><input type="text" id="setFtpUser" data-i18n-ph="set.optional"></div>
+        <div class="row"><span data-i18n="set.pin"></span><input type="password" id="setFtpPin" data-i18n-ph="set.optional"></div>
+        <div class="hint" data-i18n="ftp.hint"></div>
       </div>
       <div class="card">
-        <h3>FTP الموبايل</h3>
-        <div class="row"><span>مستخدم</span><input type="text" id="setPhoneUser" placeholder="qareeb"></div>
-        <div class="row"><span>PIN</span><input type="password" id="setPhonePin" placeholder="الرقم اللي في إعدادات التطبيق"></div>
-        <div class="hint">بيهم تقدر تسحب ملفات من الموبايل من تبويب الإدارة.</div>
+        <h3 data-i18n="phone.ftp.title"></h3>
+        <div class="row"><span data-i18n="set.user"></span><input type="text" id="setPhoneUser" placeholder="qareeb"></div>
+        <div class="row"><span data-i18n="set.pin"></span><input type="password" id="setPhonePin" data-i18n-ph="phone.pin.ph"></div>
+        <div class="hint" data-i18n="phone.ftp.hint"></div>
       </div>
       <div class="card">
-        <h3>مجلد الملفات</h3>
+        <h3 data-i18n="folder.title"></h3>
         <div class="row"><input type="text" id="setFolder"></div>
       </div>
       <div class="card">
@@ -2574,7 +2574,7 @@ PAGE = r"""<!doctype html>
         </table>
         <div class="hint" data-i18n="secure.hint"></div>
       </div>
-      <div class="row"><button class="primary" id="saveSettings">حفظ الإعدادات</button><span class="hint" id="saveHint"></span></div>
+      <div class="row"><button class="primary" id="saveSettings" data-i18n="set.save"></button><span class="hint" id="saveHint"></span></div>
     </div>
   </section>
 </main>
@@ -2763,8 +2763,8 @@ const I18N = {
   "en": "Space"
  },
  "theme.hint": {
-  "ar": "نفس أوضاع التطبيق: فاتح، وداكن بأسود حقيقي، وفضائي بالنجوم.",
-  "en": "The app\"s own modes: light, dark with true black, and space with the stars."
+  "ar": "نفس أوضاع التطبيق: فاتح، داكن بأسود حقيقي، وفضائي بالنجوم.",
+  "en": "The same modes the app has: light, dark on true black, and space with stars."
  },
  "accent.title": {
   "ar": "اللون الأساسي",
@@ -2772,7 +2772,7 @@ const I18N = {
  },
  "accent.hint": {
   "ar": "نفس الخمس ألوان اللي في التطبيق.",
-  "en": "The app\"s five colours."
+  "en": "The same five colours the app uses."
  },
  "name.title": {
   "ar": "اسمي على الشبكة",
@@ -2792,7 +2792,7 @@ const I18N = {
  },
  "notify.hint": {
   "ar": "مفيش إشعار وانت شغال في النافذة؛ الإشعار بيطلع بس لما تكون في حاجة تانية أو النافذة مقفولة.",
-  "en": "No notification while you work in the window; only when it is behind something else or closed."
+  "en": "No notification while you are working in the window; it only shows when you are somewhere else or the window is closed."
  },
  "ftp.title": {
   "ar": "نقل الملفات (FTP)",
@@ -3909,6 +3909,46 @@ const I18N = {
  "live.title": {
   "ar": "التحديث لحظي من السيرفر بدل ما الصفحة تسأل كل ثانية",
   "en": "Updates arrive live from the server instead of the page asking every second"
+ },
+ "notify.switch": {
+  "ar": "إشعار لما الموبايل يتصل أو يبعت ملف والنافذة مش في المقدمة",
+  "en": "Notify when the phone connects or sends a file while the window is behind"
+ },
+ "set.port": {
+  "ar": "المنفذ",
+  "en": "Port"
+ },
+ "set.user": {
+  "ar": "مستخدم",
+  "en": "User"
+ },
+ "set.pin": {
+  "ar": "PIN",
+  "en": "PIN"
+ },
+ "set.optional": {
+  "ar": "اختياري",
+  "en": "optional"
+ },
+ "set.save": {
+  "ar": "حفظ الإعدادات",
+  "en": "Save settings"
+ },
+ "ftp.hint": {
+  "ar": "من غير مستخدم وPIN، السيرفر مفتوح لأي جهاز على نفس الشبكة. FTP مش مشفّر.",
+  "en": "With no user and PIN the server is open to any device on the same network. FTP is not encrypted."
+ },
+ "phone.ftp.title": {
+  "ar": "FTP الموبايل",
+  "en": "Phone FTP"
+ },
+ "phone.pin.ph": {
+  "ar": "الرقم اللي في إعدادات التطبيق",
+  "en": "the number in the app's settings"
+ },
+ "phone.ftp.hint": {
+  "ar": "بيهم تقدر تسحب ملفات من الموبايل من تبويب الإدارة.",
+  "en": "With these you can pull files from the phone in the Admin tab."
  }
 };
 let lang = "ar";
