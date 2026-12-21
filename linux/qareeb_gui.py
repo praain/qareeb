@@ -229,6 +229,10 @@ class App:
             # the clear and the window says TLS is not ready.
             self.client.secure = None
             self.tls_error = str(exc)
+        try:
+            self.load_pins()
+        except Exception:
+            pass
         self.ftp_server = None
         self.ftp_port = 0
         # Pure black is the default the user asked for, on a fresh profile and
@@ -299,6 +303,7 @@ class App:
         self.files = (DemoPhoneFiles(self, args.files_demo) if getattr(args, "files_demo", "")
                       else LivePhoneFiles(self))
         self.tokens = dict(settings.get("tokens") or {})
+        self.pair_keys = dict(settings.get("pair_keys") or {})
         self.client.tokens = self.tokens
         self.client.file_sink = self._pull_sink
         self.pull_records = {}
@@ -722,6 +727,10 @@ class App:
             handler = getattr(self.files, "on_event", None)
             if handler is not None:
                 handler(event)
+            # A pairing reply may carry the key that signs every later
+            # administrative command; it is kept beside the device, never shown.
+            if kind == "trust-reply" and event.get("pair_key"):
+                self.store_pair_key(peer, str(event.get("pair_key")))
             return
         # A call or a file that lands while he is in another window is worth a
         # notification; when the window is in front it would only be noise.
@@ -1460,11 +1469,63 @@ class App:
         return live[0]
 
     def remember_token(self, peer_id, token):
+        """The phone approved this laptop: keep the token, and pin the phone's key.
+
+        The approval is the one moment the user sees the fingerprint, so it is
+        also the moment the certificate is written down: from now on this device
+        may present that certificate and nothing else.
+        """
         self.tokens[peer_id] = token
         self.client.tokens[peer_id] = token
         settings = load_settings()
         settings["tokens"] = self.tokens
         save_settings(settings)
+        self.pin_device(peer_id)
+
+    def store_pair_key(self, peer_id, key):
+        """Keep the key the phone handed over at pairing, beside its device id."""
+        if not peer_id or not key:
+            return ""
+        self.pair_keys[peer_id] = key
+        settings = load_settings()
+        settings["pair_keys"] = self.pair_keys
+        save_settings(settings)
+        self.log_event("خزّنت مفتاح اقتران لـ %s" % self.peer_names.get(peer_id, peer_id),
+                       "log.pair.key", name=self.peer_names.get(peer_id, peer_id))
+        return key
+
+    def signed_command(self, peer_id, action, payload):
+        """One administrative command, signed with the key that device gave us."""
+        key = self.pair_keys.get(peer_id)
+        if not key or secureinfo is None:
+            return dict(payload or {})
+        body = dict(payload or {})
+        body.update(secureinfo.sign(key, action, payload))
+        return body
+
+    def pin_device(self, peer_id):
+        """Remember the certificate this device presented, and refuse any other."""
+        conn = self.client.conns.get(peer_id)
+        seen = getattr(conn, "peer_tls_seen", "") if conn else ""
+        if not seen or self.registry is None:
+            return ""
+        self.registry.record(peer_id, fingerprint=seen, trusted=True)
+        self.client.pinned[peer_id] = seen
+        self.log_event("ثبّتت بصمة %s (%s)" % (self.peer_names.get(peer_id, peer_id), seen),
+                       "log.tls.pinned", name=self.peer_names.get(peer_id, peer_id),
+                       print=seen)
+        return seen
+
+    def load_pins(self):
+        """Every fingerprint approved at pairing, loaded before any connection."""
+        if self.registry is None:
+            return {}
+        pins = {}
+        for row in self.registry.snapshot():
+            if row.get("fingerprint") and row.get("trusted"):
+                pins[row["id"]] = row["fingerprint"]
+        self.client.pinned = dict(pins)
+        return pins
 
     def forget_token(self, peer_id):
         self.tokens.pop(peer_id, None)
@@ -3654,6 +3715,14 @@ const I18N = {
  "admin.tls.off": {
   "ar": "نص عادي",
   "en": "plain text"
+ },
+ "log.tls.pinned": {
+  "ar": "ثبّتت بصمة {name} ({print})",
+  "en": "Pinned {name}'s fingerprint ({print})"
+ },
+ "log.pair.key": {
+  "ar": "خزّنت مفتاح اقتران لـ {name}",
+  "en": "Stored a pairing key for {name}"
  }
 };
 let lang = "ar";

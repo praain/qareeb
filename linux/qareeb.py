@@ -136,6 +136,7 @@ class Conn:
         self.peer_caps = []
         # The fingerprint the other side pinned, and whether this socket is wrapped.
         self.peer_tls_fingerprint = ""
+        self.peer_tls_seen = ""
         self.tls = False
         self.wlock = threading.Lock()
         self.closed = False
@@ -710,6 +711,9 @@ class Client:
         self.secure = None
         self.identity = None
         self.require_tls = False
+        # Fingerprints approved at pairing, by device id: the certificate a
+        # device may present from now on. Anything else is refused.
+        self.pinned = {}
 
     # -- the secure channel -------------------------------------------------
 
@@ -733,11 +737,15 @@ class Client:
         wrapped = context.wrap_socket(conn.sock, server_hostname="qareeb")
         conn.sock = wrapped
         conn.tls = True
-        if peer_fingerprint:
-            seen = peer_cert_fingerprint(wrapped)
-            if seen and seen != peer_fingerprint:
-                conn.close()
-                raise ProtocolError("the certificate is not the one this device pinned")
+        seen = peer_cert_fingerprint(wrapped)
+        conn.peer_tls_seen = seen
+        if peer_fingerprint and seen and seen != peer_fingerprint:
+            conn.close()
+            raise ProtocolError("the certificate is not the one this device announced")
+        pinned = self.pinned.get(conn.peer_id or "")
+        if pinned and seen and seen != pinned:
+            conn.close()
+            raise ProtocolError("this device's certificate is not the one approved at pairing")
         return conn
 
     def _wrap_server_tls(self, conn):
@@ -751,6 +759,12 @@ class Client:
         context = self.secure.server_context(self.identity.get("cert"), self.identity.get("key"))
         conn.sock = context.wrap_socket(conn.sock, server_side=True)
         conn.tls = True
+        seen = peer_cert_fingerprint(conn.sock)
+        conn.peer_tls_seen = seen
+        pinned = self.pinned.get(conn.peer_id or "")
+        if pinned and seen and seen != pinned:
+            conn.close()
+            raise ProtocolError("this device's certificate is not the one approved at pairing")
         return conn
 
     def notify(self, event):

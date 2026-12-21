@@ -158,3 +158,72 @@ def available():
     tool = openssl_path()
     return {"openssl": bool(tool), "cert": os.path.isfile(CERT_PATH),
             "fingerprint": fingerprint(CERT_PATH) if os.path.isfile(CERT_PATH) else None}
+
+# ---------------------------------------------------------------- pairing keys
+# The token says "this laptop was approved once". A pairing key says "and this
+# message came from that device, now, and has not been changed". It is a shared
+# secret made at pairing and kept on both sides; every administrative command
+# carries an HMAC over its own content with a timestamp and a one-time number, so
+# a captured command cannot be replayed or edited. HMAC-SHA256 rather than a
+# public-key signature because both sides already share the secret at pairing and
+# it needs nothing installed on either end.
+
+KEY_BYTES = 32
+CLOCK_WINDOW = 120.0
+
+
+def new_pair_key():
+    """A fresh pairing key, hex, 32 bytes of randomness."""
+    return os.urandom(KEY_BYTES).hex()
+
+
+def _canonical(action, payload, ts, nonce):
+    """The exact bytes that get signed: action, payload, time and one-time number."""
+    import json
+    body = json.dumps(payload or {}, sort_keys=True, separators=(",", ":"),
+                      ensure_ascii=False)
+    return ("%s\n%s\n%s\n%s" % (action, body, int(ts), nonce)).encode("utf-8")
+
+
+def sign(key, action, payload, ts=None, nonce=None):
+    """A signature over one command: {"sig", "ts", "nonce"}."""
+    import hashlib
+    import hmac
+    import time
+    import uuid
+    ts = int(time.time()) if ts is None else int(ts)
+    nonce = nonce or uuid.uuid4().hex
+    mac = hmac.new(str(key).encode("utf-8"), _canonical(action, payload, ts, nonce),
+                   hashlib.sha256).hexdigest()
+    return {"sig": mac, "ts": ts, "nonce": nonce}
+
+
+def verify(key, action, payload, sig, ts, nonce, seen=None, window=CLOCK_WINDOW, now=None):
+    """Whether a signed command is genuine, fresh and not a repeat.
+
+    Returns (ok, reason). `seen` is a set of nonces already accepted; a repeat is
+    refused, so a captured command cannot be sent again.
+    """
+    import hashlib
+    import hmac
+    import time
+    if not key:
+        return False, "no pairing key"
+    if not sig or not nonce:
+        return False, "unsigned"
+    now = time.time() if now is None else float(now)
+    try:
+        ts = int(ts)
+    except (TypeError, ValueError):
+        return False, "bad timestamp"
+    if abs(now - ts) > window:
+        return False, "stale"
+    if seen is not None and nonce in seen:
+        return False, "replay"
+    expected = hmac.new(str(key).encode("utf-8"), _canonical(action, payload, ts, nonce),
+                        hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(expected, str(sig)):
+        return False, "signature"
+    if seen is not None:
+        seen.add(nonce)
+    return True, "ok"
