@@ -24,6 +24,7 @@ nothing to install beyond python3 (which every Debian or Parrot install has).
 
 import argparse
 import ftplib
+import hashlib
 import json
 import mimetypes
 import os
@@ -39,7 +40,7 @@ import uuid
 VERSION = "0.2.0"
 # What this build says it is, in HELLO and in the beacon, the same way the phone does.
 APP_NAME = "qareeb-gui " + VERSION
-CAPS = ("resume", "ftp", "files", "calls", "ice-restart", "transfer-queue")
+CAPS = ("resume", "ftp", "files", "calls", "ice-restart", "transfer-queue", "tls")
 
 # ---------------------------------------------------------------- wire format
 
@@ -74,6 +75,7 @@ TRUST_REPLY = 16
 LIST_DIR = 17
 LIST_RESULT = 18
 PULL = 19
+TLS_START = 20
 
 FRAME_NAMES = {
     HELLO: "HELLO", TEXT: "TEXT", FILE_START: "FILE_START", FILE_CHUNK: "FILE_CHUNK",
@@ -81,12 +83,24 @@ FRAME_NAMES = {
     CALL_ACCEPT: "CALL_ACCEPT", CALL_DECLINE: "CALL_DECLINE", CALL_END: "CALL_END",
     FILE_REJECT: "FILE_REJECT", CALL_SDP: "CALL_SDP", CALL_ICE: "CALL_ICE",
     TRUST_REQUEST: "TRUST_REQUEST", TRUST_REPLY: "TRUST_REPLY", LIST_DIR: "LIST_DIR",
-    LIST_RESULT: "LIST_RESULT", PULL: "PULL",
+    LIST_RESULT: "LIST_RESULT", PULL: "PULL", TLS_START: "TLS_START",
 }
 
 
 def frame_name(code):
     return FRAME_NAMES.get(code, "type %d" % code)
+
+
+def peer_cert_fingerprint(tls_sock):
+    """The fingerprint of the certificate the other side presented, in our shape."""
+    try:
+        der = tls_sock.getpeercert(binary_form=True)
+    except (AttributeError, ValueError):
+        return ""
+    if not der:
+        return ""
+    digest = hashlib.sha256(der).hexdigest().upper()
+    return "-".join(digest[i:i + 4] for i in range(0, 16, 4))
 
 
 class ProtocolError(Exception):
@@ -120,6 +134,9 @@ class Conn:
         self.peer_app = ""
         self.peer_type = ""
         self.peer_caps = []
+        # The fingerprint the other side pinned, and whether this socket is wrapped.
+        self.peer_tls_fingerprint = ""
+        self.tls = False
         self.wlock = threading.Lock()
         self.closed = False
         self.connected_at = time.time()
@@ -185,14 +202,18 @@ class Conn:
             pass
 
 
-def handshake(conn, my_id, my_name, my_port, expect_id=None, token=None):
+def handshake(conn, my_id, my_name, my_port, expect_id=None, token=None, caps=None,
+              tls_fingerprint=""):
     """Same exchange as Lan.handshake(): both sides write HELLO, then read one.
 
     A paired device adds the token the phone gave it once; that token, not the
-    device id, is what the phone accepts as permission.
+    device id, is what the phone accepts as permission. `tls_fingerprint` is what
+    the other side pins when the channel is wrapped afterwards.
     """
     hello = {"id": my_id, "name": my_name, "port": my_port,
-             "app": APP_NAME, "type": "desktop", "caps": list(CAPS)}
+             "app": APP_NAME, "type": "desktop", "caps": list(caps or CAPS)}
+    if tls_fingerprint:
+        hello["tlsfp"] = tls_fingerprint
     if token:
         hello["token"] = token
     conn.send_json(HELLO, hello)
@@ -219,6 +240,7 @@ def handshake(conn, my_id, my_name, my_port, expect_id=None, token=None):
     conn.peer_type = str(hello.get("type") or "")
     caps = hello.get("caps")
     conn.peer_caps = [str(item) for item in caps] if isinstance(caps, list) else []
+    conn.peer_tls_fingerprint = str(hello.get("tlsfp") or "")
     return conn
 
 
@@ -683,6 +705,53 @@ class Client:
         self.tokens = {}
         # Where a pulled file should be written, when the desktop asked for one.
         self.file_sink = None
+        # TLS: set by the window once it has an identity. When it is set, the two
+        # sides wrap the channel after HELLO if both of them advertised "tls".
+        self.secure = None
+        self.identity = None
+        self.require_tls = False
+
+    # -- the secure channel -------------------------------------------------
+
+    def enable_tls(self, secure_module, identity, require=False):
+        """Give this node an identity; from now on it offers TLS in HELLO."""
+        self.secure = secure_module
+        self.identity = identity or {}
+        self.require_tls = bool(require)
+
+    def tls_caps(self):
+        """What we announce. "tls" is only there when this node can actually do it."""
+        caps = list(CAPS)
+        if not (self.secure and (self.identity or {}).get("cert")):
+            caps = [item for item in caps if item != "tls"]
+        return caps
+
+    def _wrap_client_tls(self, conn, peer_fingerprint=""):
+        """Client side of STARTTLS: announce, then wrap, then check the fingerprint."""
+        context = self.secure.client_context(cert_path=self.identity.get("cert"))
+        conn.send(TLS_START, b"")
+        wrapped = context.wrap_socket(conn.sock, server_hostname="qareeb")
+        conn.sock = wrapped
+        conn.tls = True
+        if peer_fingerprint:
+            seen = peer_cert_fingerprint(wrapped)
+            if seen and seen != peer_fingerprint:
+                conn.close()
+                raise ProtocolError("the certificate is not the one this device pinned")
+        return conn
+
+    def _wrap_server_tls(self, conn):
+        """Server side of STARTTLS: wait for the announcement, then wrap."""
+        conn.sock.settimeout(5)
+        frame = conn.recv()
+        if frame is None or frame[0] != TLS_START:
+            raise ProtocolError("expected TLS_START, got %s"
+                                % (frame_name(frame[0]) if frame else "nothing"))
+        conn.sock.settimeout(None)
+        context = self.secure.server_context(self.identity.get("cert"), self.identity.get("key"))
+        conn.sock = context.wrap_socket(conn.sock, server_side=True)
+        conn.tls = True
+        return conn
 
     def notify(self, event):
         """Hand an event to whoever is watching (the desktop window, the console)."""
@@ -718,7 +787,13 @@ class Client:
         conn = Conn(sock, addr[0], addr[1])
         started = time.time()
         try:
-            handshake(conn, self.my_id, self.my_name, self.port)
+            handshake(conn, self.my_id, self.my_name, self.port,
+                      caps=self.tls_caps(),
+                      tls_fingerprint=(self.identity or {}).get("fingerprint") or "")
+            if self.secure and self.identity and "tls" in (conn.peer_caps or []):
+                self._wrap_server_tls(conn)
+            elif self.require_tls:
+                raise ProtocolError("this device requires an encrypted channel")
         except ProtocolError as exc:
             if not self.quiet:
                 warn("%s tried to connect but %s" % (addr[0], exc))
@@ -748,7 +823,14 @@ class Client:
         started = time.time()
         handshake(conn, self.my_id, self.my_name, self.port,
                   expect_id=peer.get("id") or None,
-                  token=self.tokens.get(peer.get("id") or ""))
+                  token=self.tokens.get(peer.get("id") or ""),
+                  caps=self.tls_caps(),
+                  tls_fingerprint=(self.identity or {}).get("fingerprint") or "")
+        if self.secure and self.identity and "tls" in (conn.peer_caps or []):
+            self._wrap_client_tls(conn, conn.peer_tls_fingerprint)
+        elif self.require_tls:
+            conn.close()
+            raise ProtocolError("this device requires an encrypted channel")
         conn.rtt_ms = max(1, int((time.time() - started) * 1000))
         self.register(conn)
         self.notify({"kind": "connected", "peer": conn.peer_id, "name": conn.peer_name})

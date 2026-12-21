@@ -216,6 +216,14 @@ class App:
         self.client = core.Client(self.id, self.name, self.recv, args.max_file_mb, quiet=True)
         self.client.listener = self.on_event
         self.port = self.client.start_server(0)
+        # An encrypted channel whenever both ends can: this machine's identity is
+        # made on the spot the first time, and offered in HELLO from then on.
+        try:
+            ident = self.secure_state()
+            if secureinfo is not None and ident.get("cert"):
+                self.client.enable_tls(secureinfo, ident)
+        except Exception:
+            pass
         self.ftp_server = None
         self.ftp_port = 0
         # Pure black is the default the user asked for, on a fresh profile and
