@@ -77,6 +77,14 @@ LIST_RESULT = 18
 PULL = 19
 TLS_START = 20
 
+# The frames that carry authority over the other device, or over its files.
+# These are the ones a pairing key signs: a message and a call say something,
+# these ones do something. Kept here, next to the numbers, so a new frame that
+# changes state is added in one place instead of being remembered everywhere.
+ADMIN_FRAMES = frozenset((TRUST_REQUEST, TRUST_REPLY, LIST_DIR, PULL, FILE_START))
+# The fields a signature adds to an administrative payload.
+SIGN_FIELDS = ("sig", "ts", "nonce")
+
 FRAME_NAMES = {
     HELLO: "HELLO", TEXT: "TEXT", FILE_START: "FILE_START", FILE_CHUNK: "FILE_CHUNK",
     FILE_END: "FILE_END", RECEIPT: "RECEIPT", BYE: "BYE", CALL_INVITE: "CALL_INVITE",
@@ -143,6 +151,11 @@ class Conn:
         self.connected_at = time.time()
         self.last_rx = None
         self.rtt_ms = 0
+        # Whether the last administrative frame from this device carried a
+        # signature that checked out (None: none arrived yet).
+        self.admin_signed = None
+        # Set by the client: signs the frames that carry authority.
+        self.signer = None
         # The receiver's answer to a resume offer: {transfer id: bytes on disk}.
         self.receipts = {}
         self.receipt_cond = threading.Condition()
@@ -172,6 +185,8 @@ class Conn:
             self.sock.sendall(header + payload)
 
     def send_json(self, ftype, obj):
+        if self.signer is not None and ftype in ADMIN_FRAMES:
+            obj = self.signer(ftype, obj)
         self.send(ftype, json.dumps(obj, separators=(",", ":"), ensure_ascii=False).encode("utf-8"))
 
     def recv(self):
@@ -714,6 +729,17 @@ class Client:
         # Fingerprints approved at pairing, by device id: the certificate a
         # device may present from now on. Anything else is refused.
         self.pinned = {}
+        # Pairing keys, by device id: what that device's administrative commands
+        # are signed with, and what ours are signed with.
+        self.pair_keys = {}
+        # Nonces already accepted, by device id, so a captured command cannot be
+        # sent a second time.
+        self.seen_nonces = {}
+        # Off during the transition: an unsigned administrative command is acted
+        # on and recorded. Turned on, it is refused.
+        self.require_sig = False
+        self.sign_stats = {"signed": 0, "unsigned": 0, "refused": 0, "unchecked": 0}
+        self.admin_peers = {}
 
     # -- the secure channel -------------------------------------------------
 
@@ -766,6 +792,96 @@ class Client:
             conn.close()
             raise ProtocolError("this device's certificate is not the one approved at pairing")
         return conn
+
+    # -- signed administrative commands ------------------------------------
+
+    def set_pair_key(self, peer_id, key):
+        """Remember the key a device handed over when it was paired."""
+        if peer_id and key:
+            self.pair_keys[str(peer_id)] = str(key)
+        return self.pair_keys.get(str(peer_id), "")
+
+    def _signer(self, conn):
+        """The function this connection uses to sign what it sends.
+
+        Only the frames that carry authority are signed. A message or a call
+        changes nothing on the other device, and signing every frame would put a
+        hash in the middle of call signalling for no gain.
+        """
+        def sign(ftype, obj):
+            if ftype not in ADMIN_FRAMES or self.secure is None:
+                return obj
+            key = self.pair_keys.get(conn.peer_id or "")
+            if not key:
+                return obj
+            body = dict(obj or {})
+            body.update(self.secure.sign(key, frame_name(ftype), obj or {}))
+            return body
+        return sign
+
+    def check_admin(self, conn, ftype, body):
+        """Whether one administrative frame may be acted on: (allowed, why).
+
+        Three answers, not two. A correctly signed frame is acted on. A frame
+        whose signature does not check out is refused even during the
+        transition, because an unsigned command is merely older software while a
+        wrongly signed one is a bug or an attempt. An unsigned frame is acted on
+        only while this node is not requiring signatures, and either way it is
+        counted and named on the device, so the window can say which device is
+        still talking without one.
+        """
+        action = frame_name(ftype)
+        peer = conn.peer_id or ""
+        body = body or {}
+        sig = str(body.get("sig") or "")
+        nonce = str(body.get("nonce") or "")
+        key = self.pair_keys.get(peer, "")
+        record = self.admin_peers.setdefault(peer, {"signed": False, "why": "", "at": 0})
+        now = int(time.time())
+
+        was = (record.get("signed"), record.get("why"))
+
+        def answer(ok, why, signed):
+            record.update({"signed": signed, "why": why, "at": now})
+            conn.admin_signed = signed
+            # Only the changes are worth telling the window about: a device that
+            # sends forty unsigned listings is one fact, not forty.
+            if (signed, why) != was:
+                self.notify({"kind": "admin-sign", "peer": peer, "name": conn.peer_name,
+                             "frame": action, "signed": signed, "why": why,
+                             "required": bool(self.require_sig)})
+            return ok, why
+
+        if self.secure is None:
+            self.sign_stats["unchecked"] += 1
+            return answer(True, "no signature support", False)
+        if not sig:
+            if self.require_sig:
+                self.sign_stats["refused"] += 1
+                return answer(False, "unsigned, and this node requires a signature", False)
+            self.sign_stats["unsigned"] += 1
+            return answer(True, "unsigned", False)
+        if not key:
+            # Nothing to check it against: this device was never paired with a key.
+            if self.require_sig:
+                self.sign_stats["refused"] += 1
+                return answer(False, "signed, but there is no pairing key for it", False)
+            self.sign_stats["unchecked"] += 1
+            return answer(True, "no pairing key to check the signature with", False)
+        clean = {name: value for name, value in body.items() if name not in SIGN_FIELDS}
+        seen = self.seen_nonces.setdefault(peer, set())
+        ok, why = self.secure.verify(key, action, clean, sig, body.get("ts"), nonce, seen)
+        if ok:
+            self.sign_stats["signed"] += 1
+            return answer(True, "ok", True)
+        self.sign_stats["refused"] += 1
+        return answer(False, why, False)
+
+    def sign_state(self):
+        """What the window's device tab says about signatures."""
+        return {"require_sig": bool(self.require_sig), "stats": dict(self.sign_stats),
+                "peers": {peer: dict(record) for peer, record in self.admin_peers.items()},
+                "keys": sorted(self.pair_keys)}
 
     def notify(self, event):
         """Hand an event to whoever is watching (the desktop window, the console)."""
@@ -823,6 +939,7 @@ class Client:
     # -- sessions ----------------------------------------------------------
 
     def register(self, conn):
+        conn.signer = self._signer(conn)
         with self.lock:
             previous = self.conns.get(conn.peer_id)
             self.conns[conn.peer_id] = conn
@@ -910,6 +1027,26 @@ class Client:
                     break
                 ftype, payload = frame
                 conn.last_rx = time.time()
+                if ftype in ADMIN_FRAMES:
+                    try:
+                        admin_body = json.loads(payload.decode("utf-8", "replace") or "{}")
+                    except ValueError:
+                        admin_body = {}
+                    allowed, why = self.check_admin(conn, ftype, admin_body)
+                    if not allowed:
+                        if ftype == FILE_START:
+                            # Chunks that follow a refused FILE_START land on
+                            # nothing, which is what dropping them means.
+                            rejecting = True
+                        if not self.quiet:
+                            warn("%s: %s refused (%s)"
+                                 % (conn.peer_name, frame_name(ftype), why))
+                        self.notify({"kind": "admin-refused", "peer": conn.peer_id,
+                                     "name": conn.peer_name, "frame": frame_name(ftype),
+                                     "why": why})
+                        continue
+                    if not self.quiet and why != "ok":
+                        say("%s: %s %s" % (conn.peer_name, frame_name(ftype), why))
                 if ftype == TEXT:
                     try:
                         body = json.loads(payload.decode("utf-8", "replace") or "{}")

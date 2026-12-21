@@ -108,6 +108,21 @@ def load_transfer():
 transferinfo = load_transfer()
 
 
+def load_events():
+    """The live-event bus beside this file, or None when the install is older."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    if here not in sys.path:
+        sys.path.insert(0, here)
+    try:
+        import qareeb_events
+        return qareeb_events
+    except Exception:
+        return None
+
+
+eventinfo = load_events()
+
+
 def load_secure():
     """The TLS identity module beside this file, or None when the install is older."""
     here = os.path.dirname(os.path.abspath(__file__))
@@ -233,6 +248,10 @@ class App:
             self.load_pins()
         except Exception:
             pass
+        # Whether an administrative command with no signature is refused. Off
+        # while the phone does not sign yet; the setting makes it mandatory.
+        self.client.require_sig = bool(settings.get("require_sig", False)) or bool(
+            getattr(args, "require_signature", False))
         self.ftp_server = None
         self.ftp_port = 0
         # Pure black is the default the user asked for, on a fresh profile and
@@ -314,6 +333,79 @@ class App:
         self.files_dest = os.path.abspath(os.path.expanduser(
             getattr(args, "files_dest", "") or settings.get("files_dest")
             or os.path.join(os.path.expanduser("~"), "Downloads", "qareeb")))
+        # Live monitoring: one bus carries what changed to every open window, so
+        # the page stops asking for the whole state to find out that nothing did.
+        self.bus = eventinfo.Bus() if eventinfo is not None else None
+        self.stream_ping = float(getattr(args, "stream_ping", 0) or 15.0)
+        self.events_stop = threading.Event()
+        self._live_digest = {}
+        if self.bus is not None:
+            threading.Thread(target=self._events_ticker, daemon=True).start()
+
+    # -- live monitoring ---------------------------------------------------
+
+    def publish_changes(self):
+        """Publish what changed since the last look. Returns the kinds it sent.
+
+        One digest per kind, so a quiet second costs three comparisons and no
+        event, and a device that appears at 0.3 s of the second is out to the
+        window at 1.0 s instead of at the next poll of the page.
+        """
+        if self.bus is None:
+            return []
+        sent = []
+        try:
+            snap = self.state()
+        except Exception:
+            snap = {}
+        for kind, value in (("device", {"devices": snap.get("devices") or [],
+                                        "peers": snap.get("peers") or []}),
+                            ("call", snap.get("call") or {})):
+            digest = json.dumps(value, sort_keys=True, default=str)
+            if digest != self._live_digest.get(kind):
+                self._live_digest[kind] = digest
+                self.bus.publish(kind, value)
+                sent.append(kind)
+        try:
+            transfers = self.transfer_state()
+        except Exception:
+            transfers = {}
+        digest = json.dumps(transfers, sort_keys=True, default=str)
+        if digest != self._live_digest.get("transfer"):
+            self._live_digest["transfer"] = digest
+            self.bus.publish("transfer", transfers)
+            sent.append("transfer")
+        return sent
+
+    def _events_ticker(self):
+        """Once a second, publish what moved. The only thing that runs on its own."""
+        while not self.events_stop.wait(1.0):
+            try:
+                self.publish_changes()
+            except Exception:
+                pass
+
+    def live_snapshot(self):
+        """What a window that just connected needs before any event arrives."""
+        try:
+            snap = self.state()
+        except Exception:
+            snap = {}
+        return {
+            "devices": snap.get("devices") or [],
+            "peers": snap.get("peers") or [],
+            "call": snap.get("call") or {},
+            "transfers": self.transfer_state(),
+            "secure": {"available": bool((self._secure or {}).get("cert")),
+                       "fingerprint": (self._secure or {}).get("fingerprint"),
+                       "sign": self.client.sign_state()},
+            "log": list(self.log[-40:]),
+            "server_time": int(time.time() * 1000),
+            "last_event": self.bus.last_id() if self.bus is not None else 0,
+        }
+
+    def stop_events(self):
+        self.events_stop.set()
 
     def net_state(self, max_age=3.0):
         """The machine's network picture, cached briefly: reading it shells out."""
@@ -347,6 +439,8 @@ class App:
             self.log.append(entry)
             if len(self.log) > 300:
                 del self.log[:100]
+        if getattr(self, "bus", None) is not None:
+            self.bus.publish("log", entry)
 
     # -- desktop notifications ---------------------------------------------
 
@@ -583,6 +677,8 @@ class App:
             self._secure = secureinfo.ensure_identity(self.name or "qareeb")
         state = dict(self._secure)
         state["available"] = bool(state.get("cert"))
+        state["sign"] = self.client.sign_state()
+        state["require_sig"] = bool(self.client.require_sig)
         return state
 
     def transfer_state(self):
@@ -731,6 +827,23 @@ class App:
             # administrative command; it is kept beside the device, never shown.
             if kind == "trust-reply" and event.get("pair_key"):
                 self.store_pair_key(peer, str(event.get("pair_key")))
+            return
+        if kind in ("admin-sign", "admin-refused"):
+            name = event.get("name") or self.peer_names.get(peer) or self.tr("notify.device")
+            if kind == "admin-refused":
+                self.log_event("%s: أمر إداري %s اترفض (%s)"
+                               % (name, event.get("frame") or "", event.get("why") or ""),
+                               "log.admin.refused", name=name, frame=event.get("frame") or "",
+                               why=event.get("why") or "")
+            elif event.get("signed"):
+                self.log_event("%s: أمر إداري %s موقّع وصحيح"
+                               % (name, event.get("frame") or ""),
+                               "log.admin.signed", name=name, frame=event.get("frame") or "")
+            else:
+                self.log_event("%s: أمر إداري %s غير موقّع (%s)"
+                               % (name, event.get("frame") or "", event.get("why") or ""),
+                               "log.admin.unsigned", name=name, frame=event.get("frame") or "",
+                               why=event.get("why") or "")
             return
         # A call or a file that lands while he is in another window is worth a
         # notification; when the window is in front it would only be noise.
@@ -1487,6 +1600,9 @@ class App:
         if not peer_id or not key:
             return ""
         self.pair_keys[peer_id] = key
+        # From now on this device's administrative frames are signed with it, and
+        # the ones it sends us are checked against it.
+        self.client.set_pair_key(peer_id, key)
         settings = load_settings()
         settings["pair_keys"] = self.pair_keys
         save_settings(settings)
@@ -1525,6 +1641,8 @@ class App:
             if row.get("fingerprint") and row.get("trusted"):
                 pins[row["id"]] = row["fingerprint"]
         self.client.pinned = dict(pins)
+        for peer_id, key in (self.pair_keys or {}).items():
+            self.client.set_pair_key(peer_id, key)
         return pins
 
     def forget_token(self, peer_id):
@@ -1631,6 +1749,8 @@ class App:
                 "ftp_user": self.ftp_user,
                 "ftp_pin": self.ftp_pin,
                 "notify": self.notify_on,
+                "require_sig": bool(self.client.require_sig),
+                "sign": self.client.sign_state(),
                 "lang": self.lang,
                 "folder": self.recv,
                 "phone_user": settings.get("phone_user") or "qareeb",
@@ -1659,6 +1779,10 @@ class App:
                     self.start_ftp()
             except OSError:
                 pass
+        if payload.get("require_sig") is not None:
+            self.client.require_sig = bool(payload["require_sig"])
+            settings["require_sig"] = self.client.require_sig
+            save_settings(settings)
         if payload.get("mode") is not None:
             mode = str(payload.get("mode") or "dark").lower()
             if mode in ("system", "light", "dark", "space"):
@@ -2217,6 +2341,7 @@ PAGE = r"""<!doctype html>
   <div class="me" id="me"></div>
   <div class="spacer"></div>
   <button id="langBtn" class="pill" style="cursor:pointer">English</button>
+  <div class="pill" id="livePill" data-i18n-title="live.title"></div>
   <div class="pill" id="ftpPill"></div>
 </header>
 <main>
@@ -2417,6 +2542,11 @@ PAGE = r"""<!doctype html>
         <h3 data-i18n="notify.title"></h3>
         <label class="switch"><input type="checkbox" id="setNotify"> إشعار لما الموبايل يتصل أو يبعت ملف والنافذة مش في المقدمة</label>
         <div class="hint">مفيش إشعار وانت شغال في النافذة؛ الإشعار بيطلع بس لما تكون في حاجة تانية أو النافذة مقفولة.</div>
+      </div>
+      <div class="card">
+        <h3 data-i18n="sign.title"></h3>
+        <label class="switch"><input type="checkbox" id="setRequireSig"> <span data-i18n="sign.require"></span></label>
+        <div class="hint" data-i18n="sign.hint"></div>
       </div>
       <div class="card">
         <h3 data-i18n="ftp.title"></h3>
@@ -3723,6 +3853,62 @@ const I18N = {
  "log.pair.key": {
   "ar": "خزّنت مفتاح اقتران لـ {name}",
   "en": "Stored a pairing key for {name}"
+ },
+ "sign.title": {
+  "ar": "التوقيع على الأوامر الإدارية",
+  "en": "Signing administrative commands"
+ },
+ "sign.require": {
+  "ar": "ارفض أي أمر إداري من غير توقيع",
+  "en": "Refuse any administrative command that is not signed"
+ },
+ "sign.hint": {
+  "ar": "الأوامر الإدارية هي اللي بتغيّر حالة الجهاز أو بتقرا ملفاته: الاقتران، التسمية، الإزالة، سحب الثقة، عرض الملفات، السحب، وكتابة ملف على الموبايل. الرسايل والمكالمات مش إدارية. طول ما المفتاح مش موجود عند الطرفين، الأمر من غير توقيع بيتقبل وبيتسجل «غير موقّع».",
+  "en": "Administrative commands are the ones that change the device or read its files: pairing, rename, remove, revoke, listing, pulling, and writing a file to the phone. Messages and calls are not administrative. Until both sides hold a key, an unsigned command is accepted and recorded as unsigned."
+ },
+ "admin.sign": {
+  "ar": "توقيع الأوامر",
+  "en": "Command signing"
+ },
+ "admin.sign.signed": {
+  "ar": "موقّع",
+  "en": "signed"
+ },
+ "admin.sign.unsigned": {
+  "ar": "غير موقّع",
+  "en": "unsigned"
+ },
+ "admin.sign.none": {
+  "ar": "لسه مفيش أمر",
+  "en": "no command yet"
+ },
+ "admin.sign.required": {
+  "ar": "التوقيع إجباري",
+  "en": "signature required"
+ },
+ "log.admin.signed": {
+  "ar": "{name}: أمر إداري {frame} موقّع وصحيح",
+  "en": "{name}: {frame} is signed and checks out"
+ },
+ "log.admin.unsigned": {
+  "ar": "{name}: أمر إداري {frame} غير موقّع ({why})",
+  "en": "{name}: {frame} is unsigned ({why})"
+ },
+ "log.admin.refused": {
+  "ar": "{name}: أمر إداري {frame} اترفض ({why})",
+  "en": "{name}: {frame} was refused ({why})"
+ },
+ "live.on": {
+  "ar": "مباشر",
+  "en": "Live"
+ },
+ "live.off": {
+  "ar": "الستريم مقفول",
+  "en": "Stream off"
+ },
+ "live.title": {
+  "ar": "التحديث لحظي من السيرفر بدل ما الصفحة تسأل كل ثانية",
+  "en": "Updates arrive live from the server instead of the page asking every second"
  }
 };
 let lang = "ar";
@@ -3760,6 +3946,8 @@ function applyLang() {
 function setLang(next, save) {
   lang = next === "en" ? "en" : "ar";
   applyLang();
+  // The live pill carries a word, so it changes with the language like the rest.
+  if (typeof liveBadge === "function") liveBadge();
   if (save) api("/api/settings", {lang: lang}).catch(() => {});
 }
 let state = null, selected = null, tab = "chat", ftpLoadedFor = null, knownOnline = {};
@@ -3921,6 +4109,9 @@ function dateTimeText(ms) {
 }
 function renderAdmin() {
   const peer = knownDevice(selected);
+  const sigState = (state.settings && state.settings.sign) || {peers: {}};
+  const sigMine = peer ? ((sigState.peers || {})[peer.id] || null) : null;
+  const sigOn = !!sigState.require_sig;
   const info = document.getElementById("deviceInfo");
   const nameBox = document.getElementById("deviceName");
   if (nameBox) nameBox.value = peer ? peer.name : "";
@@ -3953,6 +4144,7 @@ function renderAdmin() {
       <tr><td>${t("admin.app")}</td><td>${esc(peer.app || "-")}</td></tr>
       <tr><td>${t("admin.kind")}</td><td>${esc(peer.kind || "-")}</td></tr>
       <tr><td>${t("admin.tls")}</td><td><span class="badge ${peer.tls ? "on" : ""}">${esc(peer.tls ? t("admin.tls.on") : t("admin.tls.off"))}</span></td></tr>
+      <tr><td>${t("admin.sign")}</td><td><span class="badge ${sigMine && sigMine.signed ? "on" : ""}">${esc(sigMine && sigMine.signed ? t("admin.sign.signed") : (sigMine ? t("admin.sign.unsigned") : t("admin.sign.none")))}</span>${sigOn ? " · " + esc(t("admin.sign.required")) : ""}${sigMine && sigMine.why && !sigMine.signed ? " · " + esc(sigMine.why) : ""}</td></tr>
       <tr><td>${t("admin.registry")}</td><td>${peer.known ? t("admin.registry.known") : t("admin.registry.live")}</td></tr>`;
   }
   document.getElementById("disconnect").disabled = !(peer && peer.connected);
@@ -4132,6 +4324,7 @@ function renderFtp() {
   document.getElementById("setName").value = s.name;
   document.getElementById("setFtpOn").checked = s.ftp_on;
   document.getElementById("setNotify").checked = s.notify !== false;
+  document.getElementById("setRequireSig").checked = !!s.require_sig;
   document.getElementById("setFtpPort").value = s.ftp_port;
   document.getElementById("setFtpUser").value = s.ftp_user || "";
   document.getElementById("setFtpPin").value = s.ftp_pin || "";
@@ -4886,16 +5079,22 @@ async function refresh() {
       setLang((state.settings && state.settings.lang) || "ar", false);
     }
     render();
-    const server = state.call || {};
-    if (server.state === "incoming" && call.state === "idle") {
-      call = {state: "incoming", peer: server.peer, name: server.name, video: !!server.video,
-              muted: false, camera: !!server.video, error: ""};
-      callVisible(true); renderCall(); startRing();
-      notify(t(server.video ? "notify.call.in.video" : "notify.call.in.voice", {name: server.name || t("notify.device")}));
-    } else if (server.state === "idle" && call.state !== "idle" && !pc) {
-      teardown(false);
-    }
+    onCallSnapshot(state.call);
   } catch (e) {}
+}
+// One place decides what a call snapshot means, whichever way it arrived: the
+// slow poll or a live event. Two copies would drift, and the one that drifts is
+// the one that forgets to ring.
+function onCallSnapshot(server) {
+  server = server || {};
+  if (server.state === "incoming" && call.state === "idle") {
+    call = {state: "incoming", peer: server.peer, name: server.name, video: !!server.video,
+            muted: false, camera: !!server.video, error: ""};
+    callVisible(true); renderCall(); startRing();
+    notify(t(server.video ? "notify.call.in.video" : "notify.call.in.voice", {name: server.name || t("notify.device")}));
+  } else if (server.state === "idle" && call.state !== "idle" && !pc) {
+    teardown(false);
+  }
 }
 async function sendText() {
   const input = document.getElementById("text");
@@ -4955,6 +5154,7 @@ async function saveSettings() {
     name: document.getElementById("setName").value,
     ftp_on: document.getElementById("setFtpOn").checked,
     notify: document.getElementById("setNotify").checked,
+    require_sig: document.getElementById("setRequireSig").checked,
     ftp_port: parseInt(document.getElementById("setFtpPort").value || "2221", 10),
     ftp_user: document.getElementById("setFtpUser").value,
     ftp_pin: document.getElementById("setFtpPin").value,
@@ -5241,7 +5441,52 @@ window.addEventListener("blur", reportFocus);
 document.addEventListener("visibilitychange", reportFocus);
 setInterval(reportFocus, 15000);
 reportFocus();
-setInterval(refresh, 1200);
+// Live monitoring: the window keeps one stream open and the server says what
+// changed. The timer is the fallback for when that stream is not there, plus a
+// slow refresh so the "3 s ago" text still moves on its own.
+let liveStream = null, liveUp = false;
+function liveBadge() {
+  const el = document.getElementById("livePill");
+  if (!el) return;
+  el.textContent = liveUp ? t("live.on") : t("live.off");
+  el.classList.toggle("on", liveUp);
+}
+function applyLive(payload) {
+  if (!payload) return;
+  if (!state) { refresh(); return; }
+  if (payload.devices) state.devices = payload.devices;
+  if (payload.peers) state.peers = payload.peers;
+  if (payload.log && payload.log.length) state.log = payload.log;
+  if (payload.transfers) transferState = payload.transfers;
+  if (payload.call) { state.call = payload.call; onCallSnapshot(payload.call); }
+  if (call.state === "idle") { renderPeers(); renderAdmin(); renderTransfers(); }
+}
+function startLive() {
+  if (typeof EventSource === "undefined") return;
+  try { liveStream = new EventSource("/api/events"); } catch (e) { return; }
+  liveStream.addEventListener("open", () => { liveUp = true; liveBadge(); });
+  liveStream.addEventListener("error", () => { liveUp = false; liveBadge(); });
+  liveStream.addEventListener("snapshot", e => { try { applyLive(JSON.parse(e.data)); } catch (err) {} });
+  liveStream.addEventListener("device", e => { try { applyLive(JSON.parse(e.data)); } catch (err) {} });
+  liveStream.addEventListener("call", e => { try { applyLive(JSON.parse(e.data)); } catch (err) {} });
+  liveStream.addEventListener("transfer", e => {
+    let next = null;
+    try { next = JSON.parse(e.data); } catch (err) { return; }
+    if (!next) return;
+    transferState = next;
+    if (call.state === "idle") renderTransfers();
+  });
+  liveStream.addEventListener("log", e => {
+    let entry = null;
+    try { entry = JSON.parse(e.data); } catch (err) { return; }
+    if (!state || !entry) return;
+    state.log = (state.log || []).concat([entry]).slice(-120);
+    if (tab === "admin" && call.state === "idle") renderAdmin();
+  });
+}
+setInterval(() => { if (!liveUp) refresh(); }, 1200);
+setInterval(() => { if (liveUp) refresh(); }, 8000);
+startLive();
 startPolling();
 const startTab = (location.hash || "").replace("#", "");
 if (["files", "admin", "settings"].includes(startTab)) {
@@ -5307,6 +5552,62 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             return {}
 
+    def _stream(self, parsed):
+        """text/event-stream: what changed, as it changes.
+
+        The page used to ask for the whole state every 1.2 s. This holds the
+        connection open instead, sends the current picture once, then one event
+        per change. ``?since=`` (or the ``Last-Event-ID`` header the browser
+        sends by itself after a reconnect) fills in what was missed, so a dropped
+        connection costs nothing but the time it was down.
+        """
+        app = self.app
+        if app is None or app.bus is None:
+            self._json({"error": "no event bus"}, 503)
+            return
+        query = urllib.parse.parse_qs(parsed.query)
+        kinds = [kind.strip() for kind in (query.get("kinds") or [""])[0].split(",") if kind.strip()]
+        since = (query.get("since") or [""])[0] or self.headers.get("Last-Event-ID") or ""
+        try:
+            since = int(since)
+        except (TypeError, ValueError):
+            since = 0
+        sub = app.bus.subscribe(kinds or None)
+        try:
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Connection", "keep-alive")
+            self.send_header("X-Accel-Buffering", "no")
+            self.end_headers()
+            self.wfile.write(b"retry: 2000\n\n")
+            missed, gap = app.bus.replay(since, kinds or None)
+            snapshot = app.live_snapshot()
+            snapshot["gap"] = gap
+            self.wfile.write(eventinfo.sse({"kind": "snapshot", "data": snapshot}).encode("utf-8"))
+            for event in missed:
+                self.wfile.write(eventinfo.sse(event).encode("utf-8"))
+            self.wfile.flush()
+            while not app.events_stop.is_set():
+                batch, alive = sub.wait(app.stream_ping)
+                if not alive:
+                    break
+                if not batch:
+                    # A quiet quarter of an hour: one comment keeps the socket
+                    # and anything in between from deciding it is dead.
+                    self.wfile.write(b": ping\n\n")
+                    self.wfile.flush()
+                    continue
+                for event in batch:
+                    self.wfile.write(eventinfo.sse(event).encode("utf-8"))
+                self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError, OSError):
+            # The window closed. That is not an error, it is the end of a reader.
+            pass
+        finally:
+            app.bus.unsubscribe(sub)
+            self.close_connection = True
+
     def do_GET(self):
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
@@ -5330,6 +5631,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/api/secure":
             self._json(self.app.secure_state())
+            return
+        if path == "/api/events":
+            self._stream(parsed)
             return
         if path == "/api/state":
             self._json(self.app.state())
@@ -5529,6 +5833,10 @@ def main(argv=None):
                         help="how long the window rings before it gives up")
     parser.add_argument("--call-connect-seconds", type=float, default=0,
                         help="how long media may take to connect before giving up")
+    parser.add_argument("--stream-ping", type=float, default=15.0,
+                        help="seconds of quiet before the live stream sends a keep-alive")
+    parser.add_argument("--require-signature", action="store_true",
+                        help="refuse an administrative command that is not signed")
     parser.add_argument("--no-notifications", action="store_true",
                         help="never show a desktop notification")
     parser.add_argument("--version", action="version", version="qareeb-gui " + core.VERSION)
@@ -5551,6 +5859,7 @@ def main(argv=None):
     except KeyboardInterrupt:
         pass
     finally:
+        app.stop_events()
         server.server_close()
         app.stop_ftp()
         app.discovery.stop()
