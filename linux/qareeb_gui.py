@@ -3046,6 +3046,50 @@ const I18N = {
  "ago.day.one": {
   "ar": "من يوم",
   "en": "1 day ago"
+ },
+ "call.answer.sent": {
+  "ar": "بعت الرد (answer)",
+  "en": "Sent the answer"
+ },
+ "call.ice.restart": {
+  "ar": "عملت ICE restart ({n}/{max}) - {why}",
+  "en": "ICE restart ({n}/{max}) - {why}"
+ },
+ "call.ice.skip.gap": {
+  "ar": "الإشارة بتقطع بس لسه بدري على restart ({ms} ms)",
+  "en": "The link went quiet; too soon for another restart ({ms} ms)"
+ },
+ "call.ice.skip.max": {
+  "ar": "المكالمة دي استهلكت الـ4 restart بتوعها",
+  "en": "This call has used its 4 restarts"
+ },
+ "call.ice.skip.answerer": {
+  "ar": "الإشارة بتقطع عند اللي رد، والـrestart من اللي بدأ",
+  "en": "The link went quiet on the answering side; the caller restarts"
+ },
+ "call.ice.answer": {
+  "ar": "وصل offer جديد (ufrag {ufrag}) - بعت answer من غير ما أقطع المكالمة",
+  "en": "New offer (ufrag {ufrag}) - answered without dropping the call"
+ },
+ "call.ice.newgen": {
+  "ar": "جيل candidates جديد ({ufrag}) - رميت اللي فات",
+  "en": "New candidate generation ({ufrag}) - dropped the old one"
+ },
+ "call.ice.failed": {
+  "ar": "ICE restart فشل: {error}",
+  "en": "ICE restart failed: {error}"
+ },
+ "call.why.failed": {
+  "ar": "الرابط فشل",
+  "en": "the link failed"
+ },
+ "call.why.quiet": {
+  "ar": "الإشارة بتقطع",
+  "en": "the link went quiet"
+ },
+ "call.why.network": {
+  "ar": "شبكة اللاب اتغيرت",
+  "en": "the laptop's network changed"
  }
 };
 let lang = "ar";
@@ -3293,6 +3337,11 @@ let call = {state: "idle", peer: "", name: "", video: false, muted: false, camer
 let pc = null, localStream = null, signalSeq = 0, pollerOn = false;
 let pendingIce = [], pendingSdp = null, micId = "", camId = "";
 let callTicker = null, ringTimer = null, audioCtx = null, connectedAt = 0;
+// ICE restart bookkeeping, mirroring the phone's 0.2.12 rules: at most one every
+// 4 seconds, at most 4 in a call, and only the side that made the offer restarts
+// a link that merely went quiet.
+const ICE_RESTART_GAP_MS = 4000, ICE_RESTART_MAX = 4;
+let iceRestarts = 0, lastIceRestartAt = 0, remoteUfrag = "";
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 function peerName(id) { const p = (state.peers || []).find(x => x.id === id); return p ? p.name : ""; }
@@ -3381,6 +3430,11 @@ function buildPeer() {
                           candidate: e.candidate.candidate}).catch(() => {});
   };
   conn.ontrack = e => attachRemoteTrack(e);
+  conn.oniceconnectionstatechange = () => {
+    const st = conn.iceConnectionState;
+    if (st === "failed") maybeRestartIce("failed");
+    else if (st === "disconnected" && call.state === "active") maybeRestartIce("quiet");
+  };
   conn.onconnectionstatechange = () => {
     const now = conn.connectionState;
     if (now === "connected") {
@@ -3550,6 +3604,7 @@ function teardown(tellServer) {
   if (remote) remote.srcObject = null;
   if (local) local.srcObject = null;
   pendingIce = []; pendingSdp = null; connectedAt = 0;
+  iceRestarts = 0; lastIceRestartAt = 0; remoteUfrag = "";
   call = {state: "idle", peer: "", name: "", video: false, muted: false, camera: false, error: ""};
   callVisible(false);
   if (tellServer) api("/api/call/end", {}).catch(() => {});
@@ -3605,9 +3660,75 @@ function toggleCamera() {
   renderCall();
 }
 
+function ufragOf(sdp) {
+  const match = /a=ice-ufrag:(\S+)/.exec(sdp || "");
+  return match ? match[1] : "";
+}
+
+/**
+ * ICE restart, from this side.
+ *
+ * A laptop that changes network (Wi-Fi to cable, a new address) has the same
+ * problem the phone has, so it follows the same rules: at most one restart
+ * every four seconds, at most four in a call, and a link that merely went
+ * quiet is only restarted by whoever made the offer, so both sides never
+ * restart at once and talk past each other.
+ */
+async function maybeRestartIce(why) {
+  if (!pc || call.state === "idle") return false;
+  const reason = why === "network" ? t("call.why.network")
+    : why === "quiet" ? t("call.why.quiet") : t("call.why.failed");
+  const now = Date.now();
+  if (now - lastIceRestartAt < ICE_RESTART_GAP_MS) {
+    logCall(t("call.ice.skip.gap", {ms: now - lastIceRestartAt}));
+    return false;
+  }
+  if (iceRestarts >= ICE_RESTART_MAX) {
+    logCall(t("call.ice.skip.max"));
+    return false;
+  }
+  const local = pc.localDescription;
+  const offerer = !!(local && local.type === "offer");
+  if (why !== "failed" && !offerer) {
+    logCall(t("call.ice.skip.answerer"));
+    return false;
+  }
+  iceRestarts += 1;
+  lastIceRestartAt = now;
+  try {
+    const offer = await pc.createOffer({iceRestart: true});
+    await pc.setLocalDescription(offer);
+    await api("/api/call/sdp", {type: "offer", sdp: pc.localDescription.sdp});
+    logCall(t("call.ice.restart", {n: iceRestarts, max: ICE_RESTART_MAX, why: reason}));
+    return true;
+  } catch (e) {
+    logCall(t("call.ice.failed", {error: (e && e.message) || ""}));
+    return false;
+  }
+}
+
+// A laptop that moves networks tells us through the browser, not through ICE.
+// The ICE state change is the backstop for the times it says nothing.
+window.addEventListener("online", () => maybeRestartIce("network"));
+if (navigator.connection && navigator.connection.addEventListener) {
+  navigator.connection.addEventListener("change", () => maybeRestartIce("network"));
+}
+
 async function applyRemote(sig) {
   if (!pc) { pendingSdp = sig; return; }
   const description = {type: sig.kind === "answer" ? "answer" : "offer", sdp: sig.sdp};
+  const wasActive = call.state === "active";
+  // A new offer in the middle of a call is an ICE restart from the phone: a
+  // fresh ufrag and a fresh generation of candidates. It is answered like any
+  // other offer, and the call is not dropped over it.
+  if (description.type === "offer") {
+    const ufrag = ufragOf(sig.sdp);
+    if (ufrag && remoteUfrag && ufrag !== remoteUfrag) {
+      pendingIce.splice(0);
+      logCall(t("call.ice.newgen", {ufrag: ufrag}));
+    }
+    if (ufrag) remoteUfrag = ufrag;
+  }
   try { await pc.setRemoteDescription(description); }
   catch (e) { toast(t("toast.sdp.failed", {error: e.message})); return; }
   for (const candidate of pendingIce.splice(0)) {
@@ -3617,10 +3738,11 @@ async function applyRemote(sig) {
     const answer = await pc.createAnswer();
     await pc.setLocalDescription(answer);
     await api("/api/call/sdp", {type: "answer", sdp: pc.localDescription.sdp});
-    logCall("بعت الرد (answer)");
+    logCall(wasActive ? t("call.ice.answer", {ufrag: remoteUfrag || "-"}) : t("call.answer.sent"));
   }
   await tuneSenders();
-  setCallState("connecting", "");
+  // Answering a restart does not turn a working call back into "connecting".
+  if (!wasActive) setCallState("connecting", "");
 }
 
 async function handleSignal(sig) {
