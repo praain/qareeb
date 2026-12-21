@@ -481,26 +481,55 @@ class App:
         return {"path": local, "done": written}
 
     def _push_one(self, job, host, port, user, pin, on_progress, should_stop):
+        """One file to the phone, continuing a half-sent one when the server says how much it has.
+
+        An upload has no .part to consult, so the server is asked (SIZE) how many
+        bytes of that name it already holds; those bytes are skipped locally and
+        the rest is appended (APPE). A server that answers neither starts the
+        file over rather than failing it.
+        """
+        remote = job.remote_path or job.name
         size = job.size or (os.path.getsize(job.path) if os.path.isfile(job.path) else 0)
         client = core.ftp_client()
         client.connect(host, port, timeout=20)
         core.ftp_login(client, user, pin)
         sent = 0
         try:
-            with open(job.path, "rb") as handle:
-                def reader():
-                    nonlocal sent
-                    if should_stop():
-                        raise IOError("paused")
-                    chunk = handle.read(64 * 1024)
-                    sent += len(chunk)
-                    on_progress(sent, size or None)
-                    return chunk
+            offset = 0
+            if job.done:
                 try:
-                    client.storbinary("STOR " + (job.remote_path or job.name), reader())
+                    have = client.size(remote)
+                except Exception:
+                    have = None
+                if have and 0 < have < size:
+                    offset = int(have)
+                    self.log_event("بكمّل %s من %d بايت" % (job.name, offset),
+                                   "log.transfer.resumed", name=job.name, done=offset)
+            sent = offset
+            if size:
+                on_progress(offset, size)
+            with open(job.path, "rb") as handle:
+                handle.seek(offset)
+
+                class Source:
+                    """What ftplib reads from: the file, with a stop check on every chunk."""
+
+                    def read(self, amount=-1):
+                        nonlocal sent
+                        if should_stop():
+                            raise IOError("paused")
+                        chunk = handle.read(amount if amount and amount > 0 else 65536)
+                        if chunk:
+                            sent += len(chunk)
+                            on_progress(sent, size or None)
+                        return chunk
+
+                command = ("APPE " if offset else "STOR ") + remote
+                try:
+                    client.storbinary(command, Source())
                 except IOError:
                     if should_stop():
-                        return {"paused": True, "path": job.path}
+                        return {"paused": True, "path": job.path, "done": sent}
                     raise
         finally:
             try:
@@ -3534,6 +3563,10 @@ const I18N = {
  "transfer.resumed": {
   "ar": "كمّل من {done}",
   "en": "continued from {done}"
+ },
+ "log.transfer.resumed": {
+  "ar": "بكمّل {name} من {done} بايت",
+  "en": "Continuing {name} from {done} bytes"
  }
 };
 let lang = "ar";
