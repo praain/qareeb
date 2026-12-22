@@ -1855,11 +1855,86 @@ def ftp_download(host, remote_path, target_dir, port=FTP_PORT, timeout=30, user=
     return local
 
 
-def ftp_list(host, port=FTP_PORT, timeout=10, user=None, password=None):
+def parse_list_line(line):
+    """One unix-style LIST line as {name, dir, size}, or None if it is not one.
+
+    The first character is the type: `d` for a folder, `-` for a file. That
+    character is the whole reason this function exists - without it a folder and
+    a file with the same name look identical, and everything inside the folder is
+    unreachable from here.
+    """
+    parts = (line or "").split(None, 8)
+    if len(parts) < 9:
+        return None
+    perms = parts[0]
+    if not perms or perms[0] not in "-dlbcps":
+        return None
+    name = parts[8]
+    if " -> " in name:          # a link says where it points; the name is before it
+        name = name.split(" -> ")[0]
+    if name in (".", ".."):
+        return None
+    try:
+        size = int(parts[4])
+    except ValueError:
+        size = 0
+    return {"name": name, "dir": perms[0] == "d", "size": size}
+
+
+def ftp_join(path, name):
+    """A path on the phone built from a folder and one name, with no way out.
+
+    An empty answer means the name cannot be used at all: a name of ".." would
+    build a path that walks up, and the client must not build what it would then
+    have to refuse.
+    """
+    if str(name).strip() in (".", "..", ""):
+        return ""
+    name = safe_name(name)
+    folder = str(path or "").strip("/")
+    if not folder:
+        return name
+    parts = [part for part in folder.split("/") if part and part not in (".", "..")]
+    return "/".join(parts + [name])
+
+
+def ftp_entries(host, path="", port=FTP_PORT, timeout=10, user=None, password=None):
+    """What is in one folder on the phone: name, size, and whether it is a folder.
+
+    The phone's FTP used to serve one flat folder, so a list of names was the
+    whole truth. Since the Android side started serving the folders the owner
+    picked, the top level holds folders - and a listing that cannot tell a folder
+    from a file makes everything inside them unreachable. LIST carries the type;
+    when a server answers LIST with nothing parseable, the names still come back
+    (as files) rather than the list coming back empty.
+    """
+    lines = []
+    try:
+        with ftp_client() as client:
+            client.connect(host, port, timeout=timeout)
+            ftp_login(client, user, password)
+            client.retrlines(("LIST " + path).strip(), lines.append)
+    except ftplib.error_perm:
+        lines = []
+    entries = []
+    for line in lines:
+        parsed = parse_list_line(line)
+        if parsed:
+            entries.append(parsed)
+    if entries:
+        return entries
     with ftp_client() as client:
         client.connect(host, port, timeout=timeout)
         ftp_login(client, user, password)
-        return client.nlst()
+        names = client.nlst(path or "")
+    return [{"name": os.path.basename(name.rstrip("/")), "dir": False, "size": 0}
+            for name in names if os.path.basename(name.rstrip("/")) not in ("", ".", "..")]
+
+
+def ftp_list(host, port=FTP_PORT, timeout=10, user=None, password=None, path=""):
+    """The names in one folder, for the command line."""
+    return [entry["name"] for entry in
+            ftp_entries(host, path, port=port, timeout=timeout, user=user, password=password)]
 
 
 def ftp_hint(exc):

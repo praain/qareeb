@@ -1173,21 +1173,44 @@ class App:
         pin = settings.get("phone_pin") or ""
         return (user, pin) if pin else (None, None)
 
-    def ftp_list(self, peer_id):
+    def phone_ftp_port(self, peer):
+        """The port the phone says its FTP is on, or the one this app has always used.
+
+        The phone advertises its FTP port in HELLO and in its beacon. Using the
+        fixed default while the phone says something else is a silent failure:
+        the list comes back empty and the app looks broken.
+        """
+        try:
+            port = int(peer.get("ftp_port") or 0)
+        except (TypeError, ValueError):
+            port = 0
+        return port or core.FTP_PORT
+
+    def ftp_list(self, peer_id, path=""):
+        """What is in one folder on the phone, folders included.
+
+        The phone's FTP now serves the folders its owner shared, so the top level
+        is folders. A listing that cannot say which entry is a folder leaves
+        everything inside them out of reach.
+        """
         peer = self.find_peer(peer_id)
         user, pin = self.settings_login()
-        return core.ftp_list(peer["host"], port=core.FTP_PORT, user=user, password=pin)
+        entries = core.ftp_entries(peer["host"], path or "", port=self.phone_ftp_port(peer),
+                                   user=user, password=pin)
+        for entry in entries:
+            entry["path"] = core.ftp_join(path or "", entry["name"])
+        return entries
 
     def ftp_get(self, peer_id, remote):
         peer = self.find_peer(peer_id)
         user, pin = self.settings_login()
-        return core.ftp_download(peer["host"], remote, self.recv, port=core.FTP_PORT,
+        return core.ftp_download(peer["host"], remote, self.recv, port=self.phone_ftp_port(peer),
                                  user=user, password=pin)
 
     def ftp_put(self, peer_id, path, name=None):
         peer = self.find_peer(peer_id)
         user, pin = self.settings_login()
-        return core.ftp_upload(peer["host"], path, name, port=core.FTP_PORT,
+        return core.ftp_upload(peer["host"], path, name, port=self.phone_ftp_port(peer),
                                user=user, password=pin)
 
     def disconnect(self, peer_id):
@@ -1459,20 +1482,46 @@ class App:
             self.call_cond.notify_all()
         return self.call_snapshot()
 
-    def ftp_pullall(self, peer_id):
+    def ftp_pullall(self, peer_id, path="", depth=3):
+        """Every file under this folder on the phone, under the same names here.
+
+        The phone's root holds the folders its owner shared, so pulling the root
+        has to walk into them: taking only the root's own files would report zero
+        and look broken while the files sit one level down. The walk stops at
+        `depth` so a deep tree cannot turn one click into an hour of copying, and
+        every folder it could not read is reported instead of being swallowed.
+        """
         user, pin = self.settings_login()
         peer = self.find_peer(peer_id)
-        names = core.ftp_list(peer["host"], port=core.FTP_PORT, user=user, password=pin)
-        pulled = []
-        for name in names:
+        pulled, failed = [], []
+
+        def walk(folder, left):
             try:
-                pulled.append(os.path.basename(core.ftp_download(
-                    peer["host"], name, self.recv, port=core.FTP_PORT, user=user, password=pin)))
-            except core.ftplib.all_errors:
-                continue
+                entries = core.ftp_entries(peer["host"], folder, port=self.phone_ftp_port(peer),
+                                           user=user, password=pin)
+            except core.ftplib.all_errors as exc:
+                failed.append("%s: %s" % (folder or "/", exc))
+                return
+            for entry in entries:
+                remote = core.ftp_join(folder, entry["name"])
+                if entry["dir"]:
+                    if left > 0:
+                        walk(remote, left - 1)
+                    continue
+                parts = [core.safe_name(part) for part in remote.split("/")[:-1]]
+                target = os.path.join(self.recv, *parts) if parts else self.recv
+                try:
+                    os.makedirs(target, exist_ok=True)
+                    local = core.ftp_download(peer["host"], remote, target,
+                                              port=self.phone_ftp_port(peer), user=user, password=pin)
+                    pulled.append(os.path.relpath(local, self.recv))
+                except core.ftplib.all_errors as exc:
+                    failed.append("%s: %s" % (remote, exc))
+
+        walk(path or "", max(0, int(depth)))
         self.log_event("سحبت %d ملف من %s" % (len(pulled), peer["name"]),
                        "log.pulled", count=len(pulled), name=peer["name"])
-        return {"ok": True, "count": len(pulled), "files": pulled}
+        return {"ok": True, "count": len(pulled), "files": pulled, "failed": failed[:5]}
 
     def open_file(self, path):
         import shutil
@@ -4086,6 +4135,30 @@ const I18N = {
  "topo.hint": {
   "ar": "الحالة بتتقرا من مصدر واحد: «متصل» معناها فيه رابط TCP مفتوح دلوقتي، و«على الشبكة» معناها إن الاكتشاف لسه سامعه، وغير كده «غير متصل» حتى لو الجهاز متسجل عندنا.",
   "en": "One rule decides the state: connected means a TCP link is open right now, on the network means discovery still hears it, and anything else is offline even if the device is in our registry."
+ },
+ "admin.files.loading": {
+  "ar": "بجيب القائمة...",
+  "en": "Reading the list..."
+ },
+ "admin.files.empty": {
+  "ar": "مفيش ملفات هنا",
+  "en": "No files here"
+ },
+ "admin.files.download": {
+  "ar": "نزّل",
+  "en": "Download"
+ },
+ "admin.files.enter": {
+  "ar": "افتح",
+  "en": "Open"
+ },
+ "admin.files.up": {
+  "ar": "ارجع",
+  "en": "Back"
+ },
+ "admin.files.failed": {
+  "ar": "اتأكد إن سيرفر الـFTP في التطبيق شغال، والـPIN مكتوب في الإعدادات.",
+  "en": "Check that the FTP server in the app is running and its PIN is in the settings."
  }
 };
 let lang = "ar";
@@ -5295,25 +5368,60 @@ async function uploadFiles(files, endpoint) {
   }
   refresh();
 }
-async function loadFtpFiles() {
+// The phone's FTP now serves the folders its owner shared, so the top level is
+// folders. A list of names with a download button beside each one would offer to
+// download a folder and leave everything inside it unreachable, so a folder is a
+// way in and a file is a download, and ".." goes back up.
+let ftpPath = "";
+async function loadFtpFiles(path) {
   const box = document.getElementById("ftpFiles");
   if (!selected) { box.innerHTML = `<div class="empty">${esc(t("pick.first"))}</div>`; return; }
   ftpLoadedFor = selected;
-  box.innerHTML = '<div class="empty">بجيب القائمة...</div>';
-  try {
-    const res = await api("/api/ftp/list", {peer: selected});
-    if (!res.files.length) { box.innerHTML = '<div class="empty">مفيش ملفات في مجلد الموبايل</div>'; return; }
-    box.innerHTML = res.files.map(f => `<div class="fileitem"><span class="grow">${esc(f)}</span>
-      <button data-file="${esc(f)}" class="dl">نزّل</button></div>`).join("");
-    box.querySelectorAll(".dl").forEach(b => b.onclick = async () => {
-      b.disabled = true;
-      try { const r = await api("/api/ftp/get", {peer: selected, path: b.dataset.file}); toast(t("toast.downloaded.one", {file: r.name})); }
-      catch (e) { toast(t("toast.download.failed", {error: e.message})); }
-      b.disabled = false;
-    });
-  } catch (e) {
-    box.innerHTML = '<div class="empty">' + esc(e.message) + '<br>اتأكد إن سيرفر الـFTP في التطبيق شغال، والـPIN مكتوب في الإعدادات.</div>';
+  if (path !== undefined) ftpPath = path || "";
+  box.innerHTML = `<div class="empty">${esc(t("admin.files.loading"))}</div>`;
+  let res;
+  try { res = await api("/api/ftp/list", {peer: selected, path: ftpPath}); }
+  catch (e) {
+    box.innerHTML = '<div class="empty">' + esc(e.message) + '<br>' + esc(t("admin.files.failed")) + '</div>';
+    return;
   }
+  const files = res.files || [];
+  const rows = [];
+  if (ftpPath) {
+    const up = ftpPath.split("/").slice(0, -1).join("/");
+    rows.push(`<div class="fileitem" data-up="${esc(up)}"><span class="grow">..</span>
+      <button class="up">${esc(t("admin.files.up"))}</button></div>`);
+  }
+  files.forEach(f => {
+    // A folder is marked with a triangle, not an emoji: the emoji font is not on
+    // every Linux install and a missing one draws an empty box instead.
+    const label = f.dir ? "▸ " + f.name : f.name;
+    const size = f.dir ? "" : `<span class="hint">${core_human(f.size || 0)}</span>`;
+    const action = f.dir
+      ? `<button class="open">${esc(t("admin.files.enter"))}</button>`
+      : `<button class="dl">${esc(t("admin.files.download"))}</button>`;
+    rows.push(`<div class="fileitem" data-path="${esc(f.path || f.name)}" data-dir="${f.dir ? "1" : ""}">
+      <span class="grow">${esc(label)} ${size}</span>${action}</div>`);
+  });
+  box.innerHTML = rows.length ? rows.join("")
+    : `<div class="empty">${esc(t("admin.files.empty"))}</div>`;
+  box.querySelectorAll(".fileitem").forEach(row => {
+    if (row.dataset.up !== undefined) {
+      const up = row.querySelector(".up");
+      if (up) up.onclick = () => loadFtpFiles(row.dataset.up);
+      return;
+    }
+    const open = row.querySelector(".open"), dl = row.querySelector(".dl");
+    if (open) open.onclick = () => loadFtpFiles(row.dataset.path);
+    if (dl) dl.onclick = async () => {
+      dl.disabled = true;
+      try {
+        const r = await api("/api/ftp/get", {peer: selected, path: row.dataset.path});
+        toast(t("toast.downloaded.one", {file: r.name}));
+      } catch (e) { toast(t("toast.download.failed", {error: e.message})); }
+      dl.disabled = false;
+    };
+  });
 }
 async function pullAll() {
   if (!selected) { toast(t("pick.first")); return; }
@@ -5321,7 +5429,7 @@ async function pullAll() {
   button.disabled = true;
   toast(t("toast.pulling.all"));
   try {
-    const res = await api("/api/ftp/pullall", {peer: selected});
+    const res = await api("/api/ftp/pullall", {peer: selected, path: ftpPath});
     toast(t("toast.pulled.count", {count: res.count}));
   } catch (e) { toast(t("toast.pull.failed", {error: e.message})); }
   button.disabled = false;
@@ -5352,7 +5460,7 @@ document.querySelectorAll(".tab").forEach(el => el.onclick = () => {
   el.classList.add("active");
   tab = el.dataset.tab;
   document.getElementById("panel-" + tab).classList.add("active");
-  if (tab === "admin") loadFtpFiles();
+  if (tab === "admin") loadFtpFiles("");
   if (tab === "net") { loadNet(); loadWifi(); startWifiTicker(); }
   if (tab === "topology") loadTopology();
   if (tab === "files" && state && state.files && state.files.wired) { filesLoadedFor = "auto"; loadFiles(filesPath); }
@@ -5608,7 +5716,7 @@ document.getElementById("attach").onclick = () => document.getElementById("fileI
 document.getElementById("fileInput").onchange = () => uploadFiles(document.getElementById("fileInput").files, "/api/file");
 document.getElementById("ftpPut").onclick = () => document.getElementById("ftpInput").click();
 document.getElementById("ftpInput").onchange = () => uploadFiles(document.getElementById("ftpInput").files, "/api/ftp/put");
-document.getElementById("ftpRefresh").onclick = loadFtpFiles;
+document.getElementById("ftpRefresh").onclick = () => loadFtpFiles(ftpPath);
 document.getElementById("pullAll").onclick = pullAll;
 document.getElementById("disconnect").onclick = async () => {
   try { await api("/api/disconnect", {peer: selected}); toast(t("toast.disconnected")); refresh(); }
@@ -5977,7 +6085,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(result)
             elif path == "/api/ftp/list":
                 payload = self._payload()
-                self._json({"files": self.app.ftp_list(payload.get("peer"))})
+                self._json({"files": self.app.ftp_list(payload.get("peer"),
+                                                       payload.get("path") or "")})
             elif path == "/api/disconnect":
                 payload = self._payload()
                 self._json(self.app.disconnect(payload.get("peer")))
@@ -6051,7 +6160,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(self.app.open_file(payload.get("path")))
             elif path == "/api/ftp/pullall":
                 payload = self._payload()
-                self._json(self.app.ftp_pullall(payload.get("peer")))
+                self._json(self.app.ftp_pullall(payload.get("peer"),
+                                                payload.get("path") or ""))
             elif path == "/api/ftp/get":
                 payload = self._payload()
                 local = self.app.ftp_get(payload.get("peer"), payload.get("path") or "")

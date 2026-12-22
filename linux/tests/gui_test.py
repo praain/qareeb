@@ -148,7 +148,11 @@ def main():
           bool(landed) and open(landed, "rb").read() == open(local, "rb").read(), result)
 
     files = post_json(base_url + "/api/ftp/list", {"peer": peer_id})
-    check("the files tab lists the phone's FTP folder", "من-الموبايل.txt" in files.get("files", []), files)
+    names = [entry.get("name") for entry in files.get("files", [])]
+    check("the files tab lists the phone's FTP folder", "من-الموبايل.txt" in names, files)
+    check("every entry says whether it is a folder, so a folder can be opened",
+          bool(files.get("files")) and all("dir" in entry and "path" in entry
+                                           for entry in files["files"]), files)
     pulled = post_json(base_url + "/api/ftp/get", {"peer": peer_id, "path": "من-الموبايل.txt"})
     check("downloading from the phone's FTP works",
           os.path.isfile(os.path.join(laptop_dir, "من-الموبايل.txt")), pulled)
