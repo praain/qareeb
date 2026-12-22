@@ -12,8 +12,8 @@ android {
         applicationId = "com.qareeb.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 24
-        versionName = "0.2.13"
+        versionCode = 25
+        versionName = "0.2.14"
 
         ndk {
             // WebRTC ships native code for four ABIs; phones only need these two.
@@ -52,6 +52,8 @@ android {
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2024.10.00"))
     implementation("androidx.core:core-ktx:1.13.1")
+    // Reading the folders the owner picked in the system picker, without a filesystem path.
+    implementation("androidx.documentfile:documentfile:1.0.1")
     implementation("androidx.activity:activity-compose:1.9.2")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.6")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.6")

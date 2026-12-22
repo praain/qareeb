@@ -16,7 +16,9 @@ data class AppSettings(
     val maxFileSizeMb: Int = 200,
     val showNameToDevices: Boolean = true,
     val ftpEnabled: Boolean = true,
-    val adminMode: Boolean = true
+    val adminMode: Boolean = true,
+    /** Off by default: a delete over FTP has no undo, so the owner turns it on deliberately. */
+    val ftpAllowDelete: Boolean = false
 ) {
     val maxFileSizeBytes: Long get() = maxFileSizeMb.toLong() * 1024L * 1024L
 }
@@ -47,7 +49,8 @@ class SettingsStore(context: Context) {
             maxFileSizeMb = prefs.getInt(KEY_MAX_SIZE, defaults.maxFileSizeMb),
             showNameToDevices = prefs.getBoolean(KEY_SHOW_NAME, defaults.showNameToDevices),
             ftpEnabled = prefs.getBoolean(KEY_FTP, defaults.ftpEnabled),
-            adminMode = prefs.getBoolean(KEY_ADMIN, defaults.adminMode)
+            adminMode = prefs.getBoolean(KEY_ADMIN, defaults.adminMode),
+            ftpAllowDelete = prefs.getBoolean(KEY_FTP_DELETE, defaults.ftpAllowDelete)
         )
     }
 
@@ -63,6 +66,7 @@ class SettingsStore(context: Context) {
             .putBoolean(KEY_SHOW_NAME, settings.showNameToDevices)
             .putBoolean(KEY_FTP, settings.ftpEnabled)
             .putBoolean(KEY_ADMIN, settings.adminMode)
+            .putBoolean(KEY_FTP_DELETE, settings.ftpAllowDelete)
             .apply()
     }
 
@@ -94,5 +98,6 @@ class SettingsStore(context: Context) {
         const val KEY_FTP_PIN = "ftp_pin"
         const val KEY_FTP_ON_BY_DEFAULT = "ftp_on_by_default"
         const val KEY_ADMIN = "admin_mode"
+        const val KEY_FTP_DELETE = "ftp_allow_delete"
     }
 }

@@ -69,9 +69,11 @@ fun SettingsScreen(
     ftpAddress: String,
     ftpUser: String,
     ftpPin: String,
+    sharedFolderCount: Int,
     trustedDevices: List<TrustedDevice>,
     onChange: (AppSettings) -> Unit,
     onToggleFtp: (Boolean) -> Unit,
+    onOpenSharedFolders: () -> Unit,
     onRevokeTrust: (String) -> Unit,
     onClearHistory: () -> Unit,
     onBack: () -> Unit
@@ -246,6 +248,20 @@ fun SettingsScreen(
                     InfoRow(stringResource(R.string.settings_ftp_user), ftpUser)
                     Spacer(modifier = Modifier.height(8.dp))
                     InfoRow(stringResource(R.string.settings_ftp_pin), ftpPin)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    TextButton(onClick = onOpenSharedFolders) {
+                        Text(
+                            text = stringResource(R.string.settings_ftp_folders) +
+                                " (" + sharedFolderCount + ")",
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(4.dp))
+                    SwitchRow(
+                        title = stringResource(R.string.settings_ftp_delete),
+                        description = stringResource(R.string.settings_ftp_delete_desc),
+                        checked = settings.ftpAllowDelete
+                    ) { onChange(settings.copy(ftpAllowDelete = it)) }
                 }
                 Spacer(modifier = Modifier.height(12.dp))
                 SwitchRow(

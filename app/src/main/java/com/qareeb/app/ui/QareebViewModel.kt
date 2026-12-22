@@ -16,6 +16,11 @@ import com.qareeb.app.core.FileDecision
 import com.qareeb.app.core.FrameType
 import com.qareeb.app.core.FtpServer
 import com.qareeb.app.core.Peer
+import com.qareeb.app.core.SharedFolder
+import com.qareeb.app.core.SharedFolders
+import com.qareeb.app.core.SharedStorage
+import com.qareeb.app.core.FileStorage
+import com.qareeb.app.core.TreeStorage
 import com.qareeb.app.core.RtcState
 import com.qareeb.app.core.TrustStore
 import com.qareeb.app.core.TrustedDevice
@@ -82,7 +87,11 @@ data class UiState(
     val tab: Tab = Tab.Home,
     val wifiInfoOpen: Boolean = false,
     val trustedDevices: List<TrustedDevice> = emptyList(),
-    val trustRequest: TrustRequest? = null
+    val trustRequest: TrustRequest? = null,
+    val sharedFolders: List<SharedFolder> = emptyList(),
+    val sharedFoldersOpen: Boolean = false,
+    /** The last thing the computer moved, shown while it happens. */
+    val transferLine: String = ""
 )
 
 /** A device asking to be paired, waiting for one answer from the owner. */
@@ -98,6 +107,7 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
     private val settingsStore = SettingsStore(app)
     private val trustStore = TrustStore(app)
     private val chatStore = ChatStore(app)
+    private val sharedFolders = SharedFolders(app)
     private var settings: AppSettings = settingsStore.load()
     private var appVisible = false
     private var ftpServer: FtpServer? = null
@@ -136,7 +146,8 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
             profile = profile,
             settings = settings,
             chats = chatStore.loadAll(),
-            trustedDevices = trustStore.all()
+            trustedDevices = trustStore.all(),
+            sharedFolders = sharedFolders.load()
         )
     )
     val state: StateFlow<UiState> = _state.asStateFlow()
@@ -516,12 +527,16 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         val server = FtpServer(
-            rootDir = File(lan.receivedFolder),
+            storage = buildStorage(),
             user = ftpUser,
             pass = settingsStore.ftpPin,
             localIp = ip,
             port = FtpServer.DEFAULT_PORT,
-            requirePin = !settings.adminMode
+            requirePin = !settings.adminMode,
+            allowDelete = settings.ftpAllowDelete,
+            onTransfer = { line ->
+                mainHandler.post { _state.value = _state.value.copy(transferLine = line) }
+            }
         )
         val started = server.start()
         ftpServer = if (started) server else null
@@ -530,6 +545,68 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
             ftpRunning = started,
             ftpAddress = if (started) "ftp://$ip:${FtpServer.DEFAULT_PORT}" else ""
         )
+    }
+
+    /**
+     * What the FTP server can see: the folders the owner shared, and the folder the app receives
+     * into. Nothing else, because nothing else was granted.
+     */
+    private fun buildStorage(): SharedStorage {
+        val roots = ArrayList<Pair<String, com.qareeb.app.core.Storage>>()
+        val received = File(lan.receivedFolder)
+        received.mkdirs()
+        roots.add("qareeb" to FileStorage(received))
+        sharedFolders.load().forEach { folder ->
+            if (!sharedFolders.isUsable(folder)) return@forEach
+            val uri = runCatching { Uri.parse(folder.uri) }.getOrNull() ?: return@forEach
+            roots.add(folder.name to TreeStorage(getApplication(), uri))
+        }
+        return SharedStorage(roots)
+    }
+
+    fun openSharedFolders() {
+        _state.value = _state.value.copy(sharedFoldersOpen = true)
+    }
+
+    fun closeSharedFolders() {
+        _state.value = _state.value.copy(sharedFoldersOpen = false)
+    }
+
+    /** The owner picked a folder in the system picker: keep it, then serve it. */
+    fun addSharedFolder(treeUri: Uri) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val added = sharedFolders.add(treeUri)
+            val folders = sharedFolders.load()
+            withContext(Dispatchers.Main) {
+                _state.value = _state.value.copy(
+                    sharedFolders = folders,
+                    notice = if (added == null) null else "تمت مشاركة ${added.name}"
+                )
+            }
+            if (added != null) restartFtpServer()
+        }
+    }
+
+    fun removeSharedFolder(name: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            sharedFolders.remove(name)
+            val folders = sharedFolders.load()
+            withContext(Dispatchers.Main) {
+                _state.value = _state.value.copy(sharedFolders = folders)
+            }
+            restartFtpServer()
+        }
+    }
+
+    fun setFtpAllowDelete(allowed: Boolean) {
+        updateSettings(settings.copy(ftpAllowDelete = allowed))
+        viewModelScope.launch(Dispatchers.IO) { restartFtpServer() }
+    }
+
+    private fun restartFtpServer() {
+        if (!settings.ftpEnabled) return
+        stopFtpServer()
+        startFtpServer()
     }
 
     private fun stopFtpServer() {

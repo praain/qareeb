@@ -68,6 +68,7 @@ import com.qareeb.app.ui.WifiInfoScreen
 import com.qareeb.app.ui.QareebTheme
 import com.qareeb.app.ui.QareebViewModel
 import com.qareeb.app.ui.SettingsScreen
+import com.qareeb.app.ui.SharedFoldersScreen
 import com.qareeb.app.ui.StarfieldBackground
 import com.qareeb.app.ui.Tab
 import com.qareeb.app.ui.UiState
@@ -152,6 +153,7 @@ private fun QareebRoot(viewModel: QareebViewModel, state: UiState) {
         state.profile == null -> "onboarding"
         state.activePeerId != null -> "chat"
         state.wifiInfoOpen -> "wifi"
+        state.sharedFoldersOpen -> "shared"
         else -> "tab:${state.tab.name}"
     }
 
@@ -181,6 +183,15 @@ private fun QareebRoot(viewModel: QareebViewModel, state: UiState) {
             )
 
             key == "onboarding" -> OnboardingScreen(onDone = viewModel::saveProfile)
+
+            key == "shared" -> SharedFoldersScreen(
+                folders = state.sharedFolders,
+                receivedFolder = viewModel.downloadFolder,
+                transferLine = state.transferLine,
+                onAdd = viewModel::addSharedFolder,
+                onRemove = viewModel::removeSharedFolder,
+                onBack = viewModel::closeSharedFolders
+            )
 
             key == "wifi" -> WifiInfoScreen(
                 peers = state.devices,
@@ -241,6 +252,7 @@ private fun QareebRoot(viewModel: QareebViewModel, state: UiState) {
                     ftpAddress = state.ftpAddress,
                     ftpUser = viewModel.ftpUser,
                     ftpPin = viewModel.ftpPin,
+                    sharedFolderCount = state.sharedFolders.size,
                     trustedDevices = state.trustedDevices,
                     notificationsAllowed = PERM_NOTIFICATIONS == null ||
                         isGranted(context, PERM_NOTIFICATIONS),
@@ -256,6 +268,7 @@ private fun QareebRoot(viewModel: QareebViewModel, state: UiState) {
                     },
                     onChange = viewModel::updateSettings,
                     onToggleFtp = viewModel::setFtpEnabled,
+                    onOpenSharedFolders = viewModel::openSharedFolders,
                     onRevokeTrust = viewModel::revokeTrust,
                     onClearHistory = viewModel::clearHistory,
                     onBack = { viewModel.selectTab(Tab.Home) }

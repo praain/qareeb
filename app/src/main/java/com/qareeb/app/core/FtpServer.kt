@@ -8,9 +8,6 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.BufferedReader
-import java.io.File
-import java.io.FileInputStream
-import java.io.FileOutputStream
 import java.io.InputStreamReader
 import java.io.OutputStream
 import java.net.InetAddress
@@ -26,19 +23,26 @@ import java.util.Locale
  *
  * It exists because plain FTP is the fastest and most universally supported way to push files
  * between a phone and a desktop: every file manager, curl and lftp speak it. It only listens on
- * the local network, requires the PIN shown in settings, and serves the folder the app receives
- * files into. Passive mode only, which is what every modern client asks for.
+ * the local network, requires the PIN shown in settings, and serves the folders the owner shared
+ * plus the folder the app receives files into. Passive mode only, which is what every modern client
+ * asks for.
+ *
+ * What it can reach is [storage] and nothing else: on Android 11 and later an app cannot read the
+ * phone's storage on its own, and this server does not try. Deleting is off unless the owner turned
+ * it on, because a delete over FTP has no undo.
  *
  * FTP is not encrypted. Anyone who can capture traffic on the same Wi-Fi can read the PIN and the
  * files, so this is for a home or trusted network.
  */
 class FtpServer(
-    private val rootDir: File,
+    private val storage: Storage,
     private val user: String,
     private val pass: String,
     private val localIp: String,
     private val port: Int = DEFAULT_PORT,
-    private val requirePin: Boolean = true
+    private val requirePin: Boolean = true,
+    private val allowDelete: Boolean = false,
+    private val onTransfer: (String) -> Unit = {}
 ) {
     companion object {
         const val DEFAULT_PORT = 2221
@@ -55,7 +59,6 @@ class FtpServer(
 
     fun start(): Boolean {
         if (running) return true
-        rootDir.mkdirs()
         val socket = try {
             ServerSocket().apply {
                 reuseAddress = true
@@ -169,9 +172,10 @@ class FtpServer(
                 "MODE", "STRU" -> reply(out, "200 OK")
                 "PWD", "XPWD" -> reply(out, "257 \"$cwd\"")
                 "CWD", "XCWD" -> {
-                    val target = resolve(argument)
-                    if (target != null && target.isDirectory) {
-                        cwd = normalize(argument)
+                    val target = SafPath.normalize(argument, cwd)
+                    val entry = storage.stat(SafPath.segments(target))
+                    if (entry != null && entry.directory) {
+                        cwd = target
                         reply(out, "250 Directory changed")
                     } else {
                         reply(out, "550 No such directory")
@@ -179,8 +183,14 @@ class FtpServer(
                 }
 
                 "CDUP", "XCUP" -> {
-                    cwd = "/"
-                    reply(out, "250 Directory changed")
+                    val parent = SafPath.normalize("..", cwd)
+                    val entry = storage.stat(SafPath.segments(parent))
+                    if (entry != null && entry.directory) {
+                        cwd = parent
+                        reply(out, "250 Directory changed")
+                    } else {
+                        reply(out, "550 No such directory")
+                    }
                 }
 
                 "PASV" -> {
@@ -201,7 +211,8 @@ class FtpServer(
 
                 "LIST", "NLST" -> {
                     if (!loggedIn) return notLoggedIn(out)
-                    val dir = resolve(argument.ifBlank { cwd }) ?: return reply(out, "550 No such directory").let { false }
+                    val segments = SafPath.segments(argument.ifBlank { cwd }, cwd)
+                    val entries = storage.list(segments) ?: return reply(out, "550 No such directory").let { false }
                     val namesOnly = command == "NLST"
                     reply(out, "150 Here comes the listing")
                     val data = acceptData()
@@ -212,14 +223,13 @@ class FtpServer(
                     }
                     try {
                         data.getOutputStream().use { stream ->
-                            val entries = dir.listFiles()?.sortedBy { it.name } ?: emptyList()
                             for (entry in entries) {
                                 val line = if (namesOnly) {
                                     entry.name
                                 } else {
-                                    val kind = if (entry.isDirectory) "d" else "-"
-                                    val size = if (entry.isDirectory) 0L else entry.length()
-                                    val stamp = SimpleDateFormat("MMM dd HH:mm", Locale.US).format(Date(entry.lastModified()))
+                                    val kind = if (entry.directory) "d" else "-"
+                                    val size = if (entry.directory) 0L else entry.size
+                                    val stamp = SimpleDateFormat("MMM dd HH:mm", Locale.US).format(Date(entry.modified))
                                     "$kind rw-r--r-- 1 qareeb qareeb $size $stamp ${entry.name}"
                                 }
                                 stream.write((line + "\r\n").toByteArray(Charsets.UTF_8))
@@ -235,19 +245,23 @@ class FtpServer(
 
                 "RETR" -> {
                     if (!loggedIn) return notLoggedIn(out)
-                    val file = resolve(argument)
-                    if (file == null || !file.isFile) return reply(out, "550 No such file").let { false }
-                    reply(out, "150 Sending ${file.length()} bytes")
+                    val segments = SafPath.segments(argument, cwd)
+                    val entry = storage.stat(segments)
+                    if (entry == null || entry.directory) return reply(out, "550 No such file").let { false }
+                    val input = storage.openRead(segments) ?: return reply(out, "550 No such file").let { false }
+                    reply(out, "150 Sending ${entry.size} bytes")
                     val data = acceptData()
                     if (data == null) {
+                        runCatching { input.close() }
                         closeData()
                         reply(out, "425 No data connection")
                         return true
                     }
                     try {
-                        FileInputStream(file).use { input ->
-                            data.getOutputStream().use { output -> input.copyTo(output, 64 * 1024) }
+                        input.use { source ->
+                            data.getOutputStream().use { output -> source.copyTo(output, 64 * 1024) }
                         }
+                        onTransfer("إلى الحاسوب: ${entry.name}")
                     } catch (e: Exception) {
                         return reply(out, "426 Transfer failed").let { false }
                     } finally {
@@ -258,9 +272,8 @@ class FtpServer(
 
                 "STOR" -> {
                     if (!loggedIn) return notLoggedIn(out)
-                    val file = resolve(argument)
-                    if (file == null) return reply(out, "550 Bad path").let { false }
-                    file.parentFile?.mkdirs()
+                    val segments = SafPath.segments(argument, cwd)
+                    if (segments.isEmpty()) return reply(out, "550 Bad path").let { false }
                     reply(out, "150 Ready for data")
                     val data = acceptData()
                     if (data == null) {
@@ -268,10 +281,22 @@ class FtpServer(
                         reply(out, "425 No data connection")
                         return true
                     }
+                    var written = 0L
                     try {
-                        FileOutputStream(file).use { output ->
-                            data.getInputStream().use { input -> input.copyTo(output, 64 * 1024) }
+                        val output = storage.openWrite(segments, append = false)
+                            ?: return reply(out, "550 Cannot write there").let { false }
+                        output.use { sink ->
+                            data.getInputStream().use { source ->
+                                val buffer = ByteArray(64 * 1024)
+                                while (true) {
+                                    val read = source.read(buffer)
+                                    if (read <= 0) break
+                                    sink.write(buffer, 0, read)
+                                    written += read
+                                }
+                            }
                         }
+                        onTransfer("من الحاسوب: ${segments.last()} ($written بايت)")
                     } catch (e: Exception) {
                         return reply(out, "426 Transfer failed").let { false }
                     } finally {
@@ -281,14 +306,15 @@ class FtpServer(
                 }
 
                 "SIZE" -> {
-                    val file = resolve(argument)
-                    if (file != null && file.isFile) reply(out, "213 ${file.length()}") else reply(out, "550 No such file")
+                    val entry = storage.stat(SafPath.segments(argument, cwd))
+                    if (entry != null && !entry.directory) reply(out, "213 ${entry.size}")
+                    else reply(out, "550 No such file")
                 }
 
                 "MDTM" -> {
-                    val file = resolve(argument)
-                    if (file != null && file.exists()) {
-                        val stamp = SimpleDateFormat("yyyyMMddHHmmss", Locale.US).format(Date(file.lastModified()))
+                    val entry = storage.stat(SafPath.segments(argument, cwd))
+                    if (entry != null) {
+                        val stamp = SimpleDateFormat("yyyyMMddHHmmss", Locale.US).format(Date(entry.modified))
                         reply(out, "213 $stamp")
                     } else {
                         reply(out, "550 No such file")
@@ -296,18 +322,26 @@ class FtpServer(
                 }
 
                 "DELE" -> {
-                    val file = resolve(argument)
-                    if (file != null && file.isFile && file.delete()) reply(out, "250 Deleted") else reply(out, "550 Cannot delete")
+                    if (!loggedIn) return notLoggedIn(out)
+                    if (!allowDelete) return reply(out, "550 Deleting is off on this phone").let { true }
+                    val segments = SafPath.segments(argument, cwd)
+                    if (segments.isNotEmpty() && storage.delete(segments)) reply(out, "250 Deleted")
+                    else reply(out, "550 Cannot delete")
                 }
 
                 "MKD", "XMKD" -> {
-                    val dir = resolve(argument)
-                    if (dir != null && dir.mkdirs()) reply(out, "257 \"${normalize(argument)}\"") else reply(out, "550 Cannot create")
+                    if (!loggedIn) return notLoggedIn(out)
+                    val segments = SafPath.segments(argument, cwd)
+                    if (storage.mkdir(segments)) reply(out, "257 \"${SafPath.normalize(argument, cwd)}\"")
+                    else reply(out, "550 Cannot create")
                 }
 
                 "RMD", "XRMD" -> {
-                    val dir = resolve(argument)
-                    if (dir != null && dir.delete()) reply(out, "250 Removed") else reply(out, "550 Cannot remove")
+                    if (!loggedIn) return notLoggedIn(out)
+                    if (!allowDelete) return reply(out, "550 Deleting is off on this phone").let { true }
+                    val segments = SafPath.segments(argument, cwd)
+                    if (segments.isNotEmpty() && storage.delete(segments)) reply(out, "250 Removed")
+                    else reply(out, "550 Cannot remove")
                 }
 
                 "QUIT" -> {
@@ -354,32 +388,6 @@ class FtpServer(
                 // Already closed.
             }
             dataServer = null
-        }
-
-        private fun normalize(path: String): String {
-            if (path.isEmpty()) return cwd
-            val base = if (path.startsWith("/")) path else "$cwd/$path"
-            val parts = ArrayDeque<String>()
-            for (segment in base.split('/')) {
-                when (segment) {
-                    "", "." -> Unit
-                    ".." -> if (parts.isNotEmpty()) parts.removeLast()
-                    else -> parts.addLast(segment)
-                }
-            }
-            return "/" + parts.joinToString("/")
-        }
-
-        private fun resolve(path: String): File? {
-            val normalized = normalize(path)
-            val file = File(rootDir, normalized.trimStart('/'))
-            val rootPath = rootDir.canonicalPath
-            val targetPath = try {
-                file.canonicalPath
-            } catch (e: Exception) {
-                return null
-            }
-            return if (targetPath == rootPath || targetPath.startsWith(rootPath + File.separator)) file else null
         }
     }
 }
