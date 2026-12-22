@@ -342,6 +342,68 @@ class App:
         if self.bus is not None:
             threading.Thread(target=self._events_ticker, daemon=True).start()
 
+    # -- topology ----------------------------------------------------------
+
+    def topology_state(self):
+        """Where each device stands, and how sure this machine is about it.
+
+        The three states come from one rule, and the page draws what this says
+        instead of working it out again:
+
+        * connected - a TCP link to that device is open right now;
+        * online    - no link, but discovery still hears it (mDNS or beacon
+                      inside the freshness window);
+        * offline   - neither. A device seen an hour ago is offline, and it is
+                      drawn as offline even though it is still in the registry.
+
+        The router is the default gateway the network module reads. When that
+        module cannot read it, the gateway is absent rather than invented, and
+        the drawing says so.
+        """
+        net = self.net_state(max_age=10.0) or {}
+        gateway = net.get("gateway") or ""
+        self_ip = net.get("ipv4") or core.local_ip()
+        me = {"id": self.id, "name": self.name, "ip": self_ip,
+              "kind": "laptop", "app": core.VERSION}
+        try:
+            devices = self.devices_snapshot().get("devices") or []
+        except Exception:
+            devices = []
+        nodes = []
+        for row in devices:
+            if row.get("id") == self.id:
+                continue
+            if row.get("connected"):
+                state = "connected"
+            elif row.get("online"):
+                state = "online"
+            else:
+                state = "offline"
+            nodes.append({
+                "id": row.get("id"),
+                "name": row.get("name") or row.get("id"),
+                "kind": row.get("kind") or "",
+                "ip": row.get("ip") or "",
+                "rtt_ms": row.get("rtt_ms"),
+                "state": state,
+                "trusted": bool(row.get("trusted")),
+                "fingerprint": row.get("fingerprint") or "",
+                "last_seen": row.get("last_seen"),
+                "age_s": row.get("age_s"),
+            })
+        order = {"connected": 0, "online": 1, "offline": 2}
+        nodes.sort(key=lambda node: (order.get(node["state"], 3), node["name"].lower()))
+        return {
+            "self": me,
+            "gateway": {"ip": gateway, "known": bool(gateway), "ssid": net.get("ssid") or "",
+                        "interface": net.get("interface") or "",
+                        "error": net.get("error") or ""},
+            "nodes": nodes,
+            "counts": {state: len([node for node in nodes if node["state"] == state])
+                       for state in ("connected", "online", "offline")},
+            "generated": int(time.time()),
+        }
+
     # -- live monitoring ---------------------------------------------------
 
     def publish_changes(self):
@@ -2261,6 +2323,16 @@ PAGE = r"""<!doctype html>
   .card h3 { margin: 0; font-size: 14px; color: var(--primary); font-weight: 700; }
   .hint { font-size: 12px; color: var(--muted); line-height: 1.6; }
   .filelist { display: flex; flex-direction: column; gap: 6px; max-height: 34vh; overflow-y: auto; }
+  .topo { background: rgba(255,255,255,.02); border: 1px solid var(--line); border-radius: 14px;
+          padding: 8px; overflow: auto; }
+  .topo svg { display: block; width: 100%; height: auto; }
+  .topo-legend { display: flex; gap: 18px; flex-wrap: wrap; margin: 10px 2px 4px; font-size: 12.5px;
+                 color: var(--muted); }
+  .topo-legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .topo-legend .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+  .topo-legend .dot.connected { background: #35d6a4; }
+  .topo-legend .dot.online { background: #f0b429; }
+  .topo-legend .dot.offline { background: #6b7280; }
   .fileitem { display: flex; align-items: center; gap: 8px; padding: 8px 10px;
     border: 1px solid var(--card-line); border-radius: var(--radius-item); }
   .fileitem .grow { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -2358,6 +2430,7 @@ PAGE = r"""<!doctype html>
       <div class="tab" data-tab="files" data-i18n="tab.files"></div>
       <div class="tab" data-tab="transfer" data-i18n="tab.transfer"></div>
       <div class="tab" data-tab="admin" data-i18n="tab.admin"></div>
+      <div class="tab" data-tab="topology" data-i18n="tab.topology"></div>
       <div class="tab" data-tab="net" data-i18n="tab.net"></div>
       <div class="tab" data-tab="settings" data-i18n="tab.settings"></div>
     </div>
@@ -2478,6 +2551,22 @@ PAGE = r"""<!doctype html>
       <div class="card">
         <h3 data-i18n="admin.log"></h3>
         <div class="log" id="log"></div>
+      </div>
+    </div>
+    <div class="panel" id="panel-topology">
+      <div class="card">
+        <h3 data-i18n="topo.title"></h3>
+        <div class="row">
+          <span class="hint grow" id="topoSummary">-</span>
+          <button id="topoRefresh" data-i18n="refresh"></button>
+        </div>
+        <div class="topo" id="topoBox" dir="ltr"><div class="empty" data-i18n="topo.loading"></div></div>
+        <div class="topo-legend">
+          <span><i class="dot connected"></i><span data-i18n="topo.connected"></span></span>
+          <span><i class="dot online"></i><span data-i18n="topo.online"></span></span>
+          <span><i class="dot offline"></i><span data-i18n="topo.offline"></span></span>
+        </div>
+        <div class="hint" data-i18n="topo.hint"></div>
       </div>
     </div>
     <div class="panel" id="panel-net">
@@ -3949,6 +4038,54 @@ const I18N = {
  "phone.ftp.hint": {
   "ar": "بيهم تقدر تسحب ملفات من الموبايل من تبويب الإدارة.",
   "en": "With these you can pull files from the phone in the Admin tab."
+ },
+ "tab.topology": {
+  "ar": "الطوبولوجيا",
+  "en": "Topology"
+ },
+ "topo.title": {
+  "ar": "شبكة البيت دلوقتي",
+  "en": "The network right now"
+ },
+ "topo.loading": {
+  "ar": "بجيب الشكل...",
+  "en": "Drawing..."
+ },
+ "topo.failed": {
+  "ar": "مش قادر أقرا الشكل دلوقتي",
+  "en": "Could not read the picture right now"
+ },
+ "topo.router": {
+  "ar": "الراوتر",
+  "en": "Router"
+ },
+ "topo.router.unknown": {
+  "ar": "مش معروف",
+  "en": "unknown"
+ },
+ "topo.this": {
+  "ar": "اللابتوب ده",
+  "en": "this laptop"
+ },
+ "topo.connected": {
+  "ar": "متصل دلوقتي",
+  "en": "connected now"
+ },
+ "topo.online": {
+  "ar": "على الشبكة",
+  "en": "on the network"
+ },
+ "topo.offline": {
+  "ar": "غير متصل",
+  "en": "offline"
+ },
+ "topo.summary": {
+  "ar": "{connected} متصل · {online} على الشبكة · {offline} غير متصل",
+  "en": "{connected} connected · {online} on the network · {offline} offline"
+ },
+ "topo.hint": {
+  "ar": "الحالة بتتقرا من مصدر واحد: «متصل» معناها فيه رابط TCP مفتوح دلوقتي، و«على الشبكة» معناها إن الاكتشاف لسه سامعه، وغير كده «غير متصل» حتى لو الجهاز متسجل عندنا.",
+  "en": "One rule decides the state: connected means a TCP link is open right now, on the network means discovery still hears it, and anything else is offline even if the device is in our registry."
  }
 };
 let lang = "ar";
@@ -5100,6 +5237,7 @@ function render() {
     if (selected) loadPhonePane(phonePath);
   }
   if (tab === "settings") pollSecure();
+  if (tab === "topology" && !topoLoaded) { topoLoaded = true; loadTopology(); }
   if (tab === "transfer") pollTransfers();
   if (tab === "admin" && selected && ftpLoadedFor !== selected) {
     ftpLoadedFor = selected;
@@ -5216,8 +5354,108 @@ document.querySelectorAll(".tab").forEach(el => el.onclick = () => {
   document.getElementById("panel-" + tab).classList.add("active");
   if (tab === "admin") loadFtpFiles();
   if (tab === "net") { loadNet(); loadWifi(); startWifiTicker(); }
+  if (tab === "topology") loadTopology();
   if (tab === "files" && state && state.files && state.files.wired) { filesLoadedFor = "auto"; loadFiles(filesPath); }
 });
+/* --------------------------------------------------------------- topology */
+/* The laptop in the middle, the router above it, the devices below on a grid,
+   and one line each coloured by the state the server worked out. Nothing here
+   decides a state: it draws `state` exactly as /api/topology reports it, so a
+   device that was seen an hour ago is drawn grey, never green. */
+let topoState = null, topoLoaded = false;
+const TOPO_COLORS = {connected: "#35d6a4", online: "#f0b429", offline: "#6b7280"};
+// The key for each state written out, so the translation check can see every
+// one of them instead of meeting a string built at run time.
+const TOPO_KEYS = {connected: "topo.connected", online: "topo.online", offline: "topo.offline"};
+
+async function loadTopology() {
+  try { topoState = await api("/api/topology"); } catch (e) { topoState = null; }
+  renderTopology();
+}
+function topoShort(text, limit) {
+  const value = String(text || "");
+  return value.length > limit ? value.slice(0, limit - 1) + "…" : value;
+}
+function renderTopology() {
+  const box = document.getElementById("topoBox");
+  if (!box) return;
+  if (!topoState) {
+    box.innerHTML = `<div class="empty">${esc(t("topo.failed"))}</div>`;
+    const summary = document.getElementById("topoSummary");
+    if (summary) summary.textContent = "-";
+    return;
+  }
+  const nodes = topoState.nodes || [];
+  const me = topoState.self || {};
+  const gw = topoState.gateway || {};
+  const counts = topoState.counts || {};
+  const cols = Math.min(4, Math.max(1, nodes.length));
+  const cellW = 176, cellH = 96, boxW = 180, boxH = 58;
+  const width = Math.max(560, cols * cellW + 40);
+  const rows = Math.ceil(nodes.length / cols);
+  const top = 24, routerY = top, laptopY = routerY + 120;
+  const gridTop = laptopY + 110;
+  const height = gridTop + rows * cellH + 30;
+  const midX = width / 2;
+  const parts = [];
+
+  // the router: the default gateway, or a dashed box that says we do not know
+  const routerLabel = gw.known ? (gw.ip || "") : t("topo.router.unknown");
+  const routerNote = gw.known
+    ? [gw.ssid, gw.interface].filter(Boolean).join(" · ")
+    : (gw.error || "");
+  parts.push(`<line x1="${midX}" y1="${routerY + 62}" x2="${midX}" y2="${laptopY - 4}"
+      stroke="${gw.known ? "#4b5563" : "#374151"}" stroke-width="2"
+      ${gw.known ? "" : 'stroke-dasharray="6 6"'} />`);
+  parts.push(`<g>
+    <rect x="${midX - 100}" y="${routerY}" width="200" height="62" rx="12"
+      fill="rgba(255,255,255,.03)" stroke="${gw.known ? "#4b5563" : "#374151"}"
+      ${gw.known ? "" : 'stroke-dasharray="6 6"'} />
+    <text x="${midX}" y="${routerY + 26}" text-anchor="middle" fill="#e6edf3" font-size="13">${esc(t("topo.router"))}</text>
+    <text x="${midX}" y="${routerY + 46}" text-anchor="middle" fill="#9aa4b2" font-size="11.5">${esc(topoShort(routerLabel, 30))}</text>
+    ${routerNote ? `<text x="${midX}" y="${routerY + 58}" text-anchor="middle" fill="#6b7280" font-size="10.5">${esc(topoShort(routerNote, 34))}</text>` : ""}
+  </g>`);
+
+  // this laptop
+  parts.push(`<g>
+    <rect x="${midX - 110}" y="${laptopY - 4}" width="220" height="62" rx="12"
+      fill="rgba(53,214,164,.10)" stroke="#35d6a4" stroke-width="1.5" />
+    <text x="${midX}" y="${laptopY + 22}" text-anchor="middle" fill="#e6edf3" font-size="13.5">${esc(topoShort(me.name || t("topo.this"), 24))}</text>
+    <text x="${midX}" y="${laptopY + 42}" text-anchor="middle" fill="#9aa4b2" font-size="11.5">${esc(t("topo.this"))}${me.ip ? " · " + esc(me.ip) : ""}</text>
+  </g>`);
+
+  // the devices
+  nodes.forEach((node, index) => {
+    const col = index % cols, row = Math.floor(index / cols);
+    const x = 20 + col * cellW + (cellW - boxW) / 2;
+    const y = gridTop + row * cellH;
+    const colour = TOPO_COLORS[node.state] || TOPO_COLORS.offline;
+    const dash = node.state === "offline" ? 'stroke-dasharray="5 5"' : "";
+    parts.push(`<line x1="${midX}" y1="${laptopY + 60}" x2="${x + boxW / 2}" y2="${y}"
+      stroke="${colour}" stroke-width="${node.state === "connected" ? 2 : 1.4}"
+      opacity="${node.state === "offline" ? 0.5 : 0.9}" ${dash} />`);
+    parts.push(`<g>
+      <rect x="${x}" y="${y}" width="${boxW}" height="${boxH}" rx="10"
+        fill="rgba(255,255,255,.03)" stroke="${colour}" stroke-width="1.2"
+        opacity="${node.state === "offline" ? 0.7 : 1}" />
+      <circle cx="${x + 13}" cy="${y + 18}" r="4.5" fill="${colour}" />
+      <text x="${x + 24}" y="${y + 22}" fill="#e6edf3" font-size="12">${esc(topoShort(node.name, 16))}</text>
+      <text x="${x + 12}" y="${y + 40}" fill="#9aa4b2" font-size="10.5">${esc(node.ip || "-")}</text>
+      <text x="${x + 12}" y="${y + 53}" fill="${colour}" font-size="10.5">${esc(t(TOPO_KEYS[node.state] || TOPO_KEYS.offline))}</text>
+      ${node.state === "connected" && node.rtt_ms ? `<text x="${x + boxW - 12}" y="${y + 53}" fill="${colour}" font-size="10.5" text-anchor="end" direction="ltr">${node.rtt_ms} ms</text>` : ""}
+    </g>`);
+  });
+
+  box.innerHTML = `<svg viewBox="0 0 ${width} ${height}" preserveAspectRatio="xMidYMin meet"
+      xmlns="http://www.w3.org/2000/svg">${parts.join("")}</svg>`;
+  const summary = document.getElementById("topoSummary");
+  if (summary) {
+    summary.textContent = t("topo.summary", {connected: counts.connected || 0,
+                                             online: counts.online || 0,
+                                             offline: counts.offline || 0});
+  }
+}
+
 /* ---------------------------------------------------------------- network */
 let netData = null;
 const NET_ROWS = [
@@ -5500,6 +5738,7 @@ function applyLive(payload) {
   if (payload.transfers) transferState = payload.transfers;
   if (payload.call) { state.call = payload.call; onCallSnapshot(payload.call); }
   if (call.state === "idle") { renderPeers(); renderAdmin(); renderTransfers(); }
+  if (payload.devices && tab === "topology" && call.state === "idle") loadTopology();
 }
 function startLive() {
   if (typeof EventSource === "undefined") return;
@@ -5671,6 +5910,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/api/secure":
             self._json(self.app.secure_state())
+            return
+        if path == "/api/topology":
+            self._json(self.app.topology_state())
             return
         if path == "/api/events":
             self._stream(parsed)
