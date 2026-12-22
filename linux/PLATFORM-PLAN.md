@@ -269,9 +269,7 @@ Video Calls، Network Topology، Event Logs، Security، Settings. مع تقسي
 `linux/ui/page.html` + `app.css` + `app.js` + `i18n.js` (عربي/إنجليزي)، والحفاظ على الهوية
 (الثيم، الألوان، الكروت الزجاجية بشكل معتدل).
 
-### المرحلة 9 — **موقوفة بطلب المستخدم (2026-12-22)**
-
- Integration and testing
+### المرحلة 9 — Integration and testing — **موقوفة بطلب المستخدم (2026-12-22)**
 
 تشغيل كل الاختبارات + اختبارات المراحل الجديدة + قائمة «ما لم يُختبر» بصراحة، وتحديث
 `linux/PLAN.md` و`linux/README.md`.
