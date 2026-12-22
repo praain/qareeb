@@ -90,12 +90,23 @@ import java.io.File
 import kotlin.math.max
 import kotlin.math.min
 
+/**
+ * The ready-made faces: twenty young ones, men and women, each on its own flat colour so a face is
+ * recognisable at a glance in a list. Drawn by the generator in the repository and shipped as
+ * images, which keeps them identical on every phone and adds no drawing cost at runtime.
+ */
 private val BUILT_IN_AVATARS = listOf(
     R.drawable.avatar_1, R.drawable.avatar_2, R.drawable.avatar_3,
     R.drawable.avatar_4, R.drawable.avatar_5, R.drawable.avatar_6,
     R.drawable.avatar_7, R.drawable.avatar_8, R.drawable.avatar_9,
-    R.drawable.avatar_10, R.drawable.avatar_11, R.drawable.avatar_12
+    R.drawable.avatar_10, R.drawable.avatar_11, R.drawable.avatar_12,
+    R.drawable.avatar_13, R.drawable.avatar_14, R.drawable.avatar_15,
+    R.drawable.avatar_16, R.drawable.avatar_17, R.drawable.avatar_18,
+    R.drawable.avatar_19, R.drawable.avatar_20
 )
+
+/** Five to a row: twenty faces fit in four short rows inside the sheet. */
+private const val AVATAR_COLUMNS = 5
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
@@ -315,7 +326,7 @@ fun OnboardingScreen(onDone: (String, Uri?, Bitmap?) -> Unit) {
                     fontWeight = FontWeight.SemiBold
                 )
                 Spacer(modifier = Modifier.height(14.dp))
-                BUILT_IN_AVATARS.chunked(4).forEach { row ->
+                BUILT_IN_AVATARS.chunked(AVATAR_COLUMNS).forEach { row ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -349,7 +360,7 @@ fun OnboardingScreen(onDone: (String, Uri?, Bitmap?) -> Unit) {
                                 )
                             }
                         }
-                        repeat(4 - row.size) { Spacer(modifier = Modifier.weight(1f)) }
+                        repeat(AVATAR_COLUMNS - row.size) { Spacer(modifier = Modifier.weight(1f)) }
                     }
                     Spacer(modifier = Modifier.height(12.dp))
                 }
