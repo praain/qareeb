@@ -81,6 +81,30 @@ class CropMathTest {
     }
 
     @Test
+    fun `the square that is cut is exactly the square that sat under the frame`() {
+        // The screen draws the photo at one place, and the cut reads the frame back through that
+        // same place. If those two ever disagree, he would see one picture and get another.
+        val photoWidth = 1000
+        val photoHeight = 2000
+        val screenWidth = 1000f
+        val screenHeight = 2000f
+        val frame = 860f
+        val transform = CropTransform(zoom = 1.7f, offset = Offset(35f, -220f))
+
+        val scale = CropMath.displayScale(photoWidth, photoHeight, screenWidth, screenHeight, transform.zoom)
+        val drawLeft = (screenWidth - photoWidth * scale) / 2f + transform.offset.x
+        val drawTop = (screenHeight - photoHeight * scale) / 2f + transform.offset.y
+        val frameLeft = (screenWidth - frame) / 2f
+        val frameTop = (screenHeight - frame) / 2f
+
+        val square = CropMath.sourceSquare(photoWidth, photoHeight, screenWidth, screenHeight, frame, transform)
+
+        assertEquals((frameLeft - drawLeft) / scale, square.left, 0.01f)
+        assertEquals((frameTop - drawTop) / scale, square.top, 0.01f)
+        assertEquals(frame / scale, square.width, 0.01f)
+    }
+
+    @Test
     fun `a photo smaller than the frame is still cut inside itself`() {
         // Scaled up five times to cover the screen, so the frame holds a fifth of it.
         val square = CropMath.sourceSquare(200, 200, 1000f, 1000f, 860f, CropTransform())
