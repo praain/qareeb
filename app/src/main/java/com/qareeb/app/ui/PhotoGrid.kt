@@ -29,6 +29,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Face
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -70,6 +71,7 @@ import kotlinx.coroutines.withContext
 fun PhotoGridScreen(
     onPick: (Uri) -> Unit,
     onCamera: () -> Unit,
+    onFaces: () -> Unit,
     onClose: () -> Unit
 ) {
     val context = LocalContext.current
@@ -114,6 +116,13 @@ fun PhotoGridScreen(
                 color = Color.White,
                 modifier = Modifier.weight(1f)
             )
+            IconButton(onClick = onFaces) {
+                Icon(
+                    imageVector = Icons.Rounded.Face,
+                    contentDescription = stringResource(R.string.photo_ready_made),
+                    tint = Color.White.copy(alpha = 0.85f)
+                )
+            }
             IconButton(onClick = onCamera) {
                 Icon(
                     imageVector = Icons.Rounded.PhotoCamera,

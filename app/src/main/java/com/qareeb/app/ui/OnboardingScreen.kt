@@ -120,7 +120,6 @@ fun OnboardingScreen(onDone: (String, Uri?, Bitmap?) -> Unit) {
     // appears instead of showing a loading line and waiting for a tap.
     var editing by remember { mutableStateOf<Bitmap?>(null) }
     var editingUri by remember { mutableStateOf<Uri?>(null) }
-    var showSheet by remember { mutableStateOf(false) }
     var showGrid by remember { mutableStateOf(false) }
     var showAvatars by remember { mutableStateOf(false) }
     var cameraTarget by remember { mutableStateOf<Uri?>(null) }
@@ -173,6 +172,10 @@ fun OnboardingScreen(onDone: (String, Uri?, Bitmap?) -> Unit) {
                 onCamera = {
                     showGrid = false
                     takePhoto()
+                },
+                onFaces = {
+                    showGrid = false
+                    showAvatars = true
                 },
                 onClose = { showGrid = false }
             )
@@ -227,9 +230,9 @@ fun OnboardingScreen(onDone: (String, Uri?, Bitmap?) -> Unit) {
                     photo = photo,
                     cropped = cropped,
                     avatarRes = chosenAvatar,
-                    onClick = { showSheet = true }
+                    onClick = { showGrid = true }
                 )
-                TextButton(onClick = { showSheet = true }) {
+                TextButton(onClick = { showGrid = true }) {
                     Text(
                         if (photo == null && cropped == null) {
                             stringResource(R.string.onboarding_photo_add)
@@ -266,48 +269,6 @@ fun OnboardingScreen(onDone: (String, Uri?, Bitmap?) -> Unit) {
                     .height(52.dp)
             ) {
                 Text(stringResource(R.string.onboarding_continue), fontSize = 16.sp)
-            }
-        }
-    }
-
-    if (showSheet) {
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(
-            onDismissRequest = { showSheet = false },
-            sheetState = sheetState,
-            containerColor = MaterialTheme.colorScheme.surface
-        ) {
-            Column(modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 28.dp)) {
-                Text(
-                    text = stringResource(R.string.photo_sheet_title),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-                SheetOption(
-                    icon = Icons.Rounded.PhotoLibrary,
-                    label = stringResource(R.string.photo_from_gallery),
-                    onClick = {
-                        showSheet = false
-                        showGrid = true
-                    }
-                )
-                SheetOption(
-                    icon = Icons.Rounded.PhotoCamera,
-                    label = stringResource(R.string.photo_take),
-                    onClick = {
-                        showSheet = false
-                        takePhoto()
-                    }
-                )
-                SheetOption(
-                    icon = Icons.Rounded.Face,
-                    label = stringResource(R.string.photo_ready_made),
-                    onClick = {
-                        showSheet = false
-                        showAvatars = true
-                    }
-                )
             }
         }
     }
