@@ -157,6 +157,9 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
             viewModelScope.launch(Dispatchers.IO) { startFtpServer() }
         }
         lan.trustValidator = { deviceId, token -> trustStore.isTrusted(deviceId, token) }
+        // A trusted device browses the same tree the FTP server serves: the folders the owner
+        // shared, plus the folder this app receives into.
+        lan.storageProvider = { buildStorage() }
         lan.trustRequester = { peerId, name ->
             // One pairing prompt, ever. After it is answered this device pulls with nothing shown.
             _state.value = _state.value.copy(

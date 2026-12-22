@@ -562,6 +562,17 @@ class Lan(
         if (granted) sessions[peerId]?.trusted = true
     }
 
+    /**
+     * What a trusted device may browse and pull.
+     *
+     * The app sets this once it knows the owner's folders: the shared folders plus the folder the
+     * app receives into, in one tree. Without it the link still works and serves only the received
+     * folder, which is what an older build did.
+     */
+    var storageProvider: (() -> Storage)? = null
+
+    private fun storage(): Storage = storageProvider?.invoke() ?: FileStorage(incomingDir)
+
     /** True when the device on this link presented a token the owner granted. */
     fun isTrustedDevice(peerId: String): Boolean = sessions[peerId]?.trusted == true
 
@@ -571,21 +582,22 @@ class Lan(
         reply.put("entries", entries)
         if (!session.trusted) {
             reply.put("error", "untrusted")
+        } else if (climbs(path)) {
+            reply.put("error", "outside")
         } else {
-            val dir = resolve(path)
-            when {
-                dir == null -> reply.put("error", "outside")
-                !dir.exists() -> reply.put("error", "not_found")
-                !dir.isDirectory -> reply.put("error", "not_dir")
-                else -> dir.listFiles()
-                    ?.sortedWith(compareBy({ !it.isDirectory }, { it.name.lowercase() }))
-                    ?.forEach { item ->
+            val listing = runCatching { storage().list(SafPath.segments(path)) }.getOrNull()
+            if (listing == null) {
+                reply.put("error", "not_found")
+            } else {
+                listing
+                    .sortedWith(compareBy({ !it.directory }, { it.name.lowercase() }))
+                    .forEach { item ->
                         entries.put(
                             JSONObject()
                                 .put("name", item.name)
-                                .put("dir", item.isDirectory)
-                                .put("size", if (item.isDirectory) 0L else item.length())
-                                .put("mtime", item.lastModified())
+                                .put("dir", item.directory)
+                                .put("size", if (item.directory) 0L else item.size)
+                                .put("mtime", item.modified)
                         )
                     }
             }
@@ -611,21 +623,27 @@ class Lan(
             }
         }
         if (!session.trusted) return refuse("untrusted")
-        val file = resolve(path) ?: return refuse("outside")
-        if (!file.exists() || !file.isFile) return refuse("not_found")
+        if (climbs(path)) return refuse("outside")
+        val segments = SafPath.segments(path)
+        val store = storage()
+        val entry = runCatching { store.stat(segments) }.getOrNull() ?: return refuse("not_found")
+        if (entry.directory) return refuse("not_found")
         val id = "p${counter.incrementAndGet()}"
-        val name = file.name
+        val name = entry.name
+        val size = entry.size
         val mime = guessMime(name)
         val peerId = session.peerId
+        val shownPath = "/" + segments.joinToString("/")
         scope.launch {
             try {
                 val start = JSONObject()
                     .put("id", id)
                     .put("name", name)
-                    .put("size", file.length())
+                    .put("size", size)
                     .put("mime", mime)
                 session.writer.write(FrameType.FILE_START, start.toString().toByteArray(Charsets.UTF_8))
-                FileInputStream(file).use { input ->
+                val opened = store.openRead(segments) ?: return@launch refuse("not_found")
+                opened.use { input ->
                     val buffer = ByteArray(Wire.CHUNK_SIZE)
                     while (isActive) {
                         val read = input.read(buffer)
@@ -634,21 +652,21 @@ class Lan(
                     }
                 }
                 session.writer.write(FrameType.FILE_END, id.toByteArray(Charsets.UTF_8))
-                _events.tryEmit(LanEvent.FileSent(peerId, id, name, file.absolutePath, file.length(), mime))
+                _events.tryEmit(LanEvent.FileSent(peerId, id, name, shownPath, size, mime))
             } catch (e: Exception) {
                 refuse("failed")
             }
         }
     }
 
-    /** Resolves a path inside the shared folder, refusing anything that escapes it. */
-    private fun resolve(relative: String): File? = try {
-        val root = incomingDir.canonicalFile
-        val target = File(root, relative).canonicalFile
-        if (target == root || target.path.startsWith(root.path + File.separator)) target else null
-    } catch (e: Exception) {
-        null
-    }
+    /**
+     * Whether a client's path tries to climb out of the shared tree.
+     *
+     * Climbing is clamped to the root everywhere else, which is safe; here it is refused outright
+     * instead, so the other side is told the path was wrong rather than silently handed the root.
+     */
+    private fun climbs(path: String): Boolean =
+        path.split('/').any { it == ".." } || path.split('\\').any { it == ".." }
 
     private fun guessMime(name: String): String {
         return when (name.substringAfterLast('.', "").lowercase()) {
