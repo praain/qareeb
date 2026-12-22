@@ -144,6 +144,10 @@
     <string name="settings_ftp_pin">Password</string>
     <string name="settings_ftp_stopped">Server stopped</string>
     <string name="settings_ftp_no_network">No local network connection</string>
+    <string name="photo_grid_title">صورك</string>
+    <string name="photo_grid_empty">مفيش صور على الجهاز، أو لسه مش مسموح للتطبيق يشوفها.</string>
+    <string name="photo_grid_permission">عشان تختار صورة من صورك، التطبيق محتاج يشوف صور الجهاز. الصور مش بتطلع منه.</string>
+    <string name="photo_grid_allow">السماح</string>
     <string name="shared_title">المجلدات المشتركة</string>
     <string name="shared_desc">التطبيق يقرأ بس المجلدات اللي تختارها هنا، ومفيش وصول لباقي ملفات التليفون. اللي في القايمة دي هو اللي الحاسوب هيشوفه.</string>
     <string name="shared_add">إضافة مجلد</string>

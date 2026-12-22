@@ -48,6 +48,19 @@ val PERM_WIFI_NEARBY: String? =
         null
     }
 
+/**
+ * The phone's pictures: needed the moment the photo grid opens, and only then.
+ *
+ * Android 13 replaced the storage permission with one for images; below it, the old storage
+ * permission still applies, so the list is what this phone actually understands.
+ */
+val PERM_IMAGES: List<String> =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        listOf(Manifest.permission.READ_MEDIA_IMAGES)
+    } else {
+        listOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+    }
+
 /** One request: what to ask for, the line that explains it, and what to run once it is granted. */
 class Ask(val permissions: List<String>, val reason: String, val onGranted: () -> Unit)
 
