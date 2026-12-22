@@ -343,9 +343,30 @@ fun SettingsScreen(
             }
 
             SettingsSection(stringResource(R.string.settings_about)) {
-                // The developer and the installed version on one line, the version read from
-                // the package so it cannot drift from the build.
-                InfoRow(stringResource(R.string.settings_developer), "Mr_PraAin · $version")
+                // What the app is, in the same three plain lines the first screen used to carry.
+                // They belong here: read once, when someone goes looking, not on every launch.
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = stringResource(R.string.intro_1),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Color.White.copy(alpha = 0.9f)
+                    )
+                    Text(
+                        text = stringResource(R.string.intro_2),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Color.White.copy(alpha = 0.9f)
+                    )
+                    Text(
+                        text = stringResource(R.string.intro_3),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Color.White.copy(alpha = 0.9f)
+                    )
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+                InfoRow(stringResource(R.string.settings_developer), "Mr_PraAin")
+                Spacer(modifier = Modifier.height(8.dp))
+                // The version is read from the package so it cannot drift from the build.
+                InfoRow(stringResource(R.string.settings_version), version)
                 Spacer(modifier = Modifier.height(10.dp))
                 TextButton(onClick = {
                     runCatching {
