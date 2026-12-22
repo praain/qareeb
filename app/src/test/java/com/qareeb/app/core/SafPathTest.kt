@@ -25,7 +25,9 @@ class SafPathTest {
     @Test
     fun `going up stops at the root instead of climbing out`() {
         assertEquals("/", SafPath.normalize("../../..", "/"))
-        assertEquals("/a", SafPath.normalize("../..", "/a/b"))
+        // From /a/b, two levels up is the root: the second ".." has nothing left to climb.
+        assertEquals("/", SafPath.normalize("../..", "/a/b"))
+        assertEquals("/a", SafPath.normalize("..", "/a/b"))
         assertEquals("/a", SafPath.normalize("/a/../a", "/"))
     }
 
