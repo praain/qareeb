@@ -19,7 +19,7 @@ import com.qareeb.app.data.ThemeMode
  *
  * Which layer shows is decided by the theme and nothing else:
  * - [ThemeMode.Space] the drifting night sky
- * - [ThemeMode.Snow] the slow snowfall
+ * - [ThemeMode.Snow] the winter sunset scene with the slow snowfall over it
  * - [ThemeMode.Light], and [ThemeMode.System] on a light phone: a quiet gradient
  * - [ThemeMode.Dark] true black, so unlit pixels on an OLED stay off
  */
@@ -27,7 +27,7 @@ import com.qareeb.app.data.ThemeMode
 fun AppBackground(modifier: Modifier = Modifier, animate: Boolean = true) {
     when (LocalResolvedMode.current) {
         ThemeMode.Space -> StarfieldBackground(modifier = modifier, animate = animate)
-        ThemeMode.Snow -> SnowfallBackground(modifier = modifier, animate = animate)
+        ThemeMode.Snow -> WinterSceneBackground(modifier = modifier, animate = animate)
         ThemeMode.Dark -> Box(modifier = modifier.fillMaxSize().background(Color.Black))
         else -> Box(
             modifier = modifier
@@ -52,7 +52,7 @@ fun AppBackground(modifier: Modifier = Modifier, animate: Boolean = true) {
 /** The colour the status and navigation bars take for the theme that is showing. */
 @Composable
 fun themeBarColor(): Color = when (LocalResolvedMode.current) {
-    ThemeMode.Snow -> SNOW_SKY_TOP
+    ThemeMode.Snow -> Color(WINTER_SKY_TOP)
     ThemeMode.Space -> Color(0xFF03050A)
     ThemeMode.Dark -> Color.Black
     else -> MaterialTheme.colorScheme.background

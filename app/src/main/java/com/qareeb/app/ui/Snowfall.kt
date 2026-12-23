@@ -2,7 +2,6 @@ package com.qareeb.app.ui
 
 import android.graphics.Paint
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -16,7 +15,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalLifecycleOwner
@@ -52,15 +50,6 @@ private const val SWAY_MAX_SECONDS = 17f
 /** A flake turns on its own axis slowly: one full turn takes this long, at most. */
 private const val SPIN_MIN_SECONDS = 26f
 private const val SPIN_MAX_SECONDS = 70f
-
-private val SNOW_SKY = Brush.verticalGradient(
-    0f to Color(0xFF123A72),
-    0.45f to Color(0xFF0C2A57),
-    1f to Color(0xFF061426)
-)
-
-/** The colour the status bar takes behind the snow. */
-val SNOW_SKY_TOP = Color(0xFF123A72)
 
 private const val SNOW_INK = 0x00F4F8FF
 
@@ -132,7 +121,7 @@ private fun buildSnow(): Snow {
  * loop while the app is behind another one.
  */
 @Composable
-fun SnowfallBackground(modifier: Modifier = Modifier, animate: Boolean = true) {
+fun SnowfallOverlay(modifier: Modifier = Modifier, animate: Boolean = true) {
     val snow = remember { buildSnow() }
     val dotPaint = remember { Paint(Paint.ANTI_ALIAS_FLAG) }
     val flakePaint = remember {
@@ -173,12 +162,7 @@ fun SnowfallBackground(modifier: Modifier = Modifier, animate: Boolean = true) {
         }
     }
 
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .clipToBounds()
-            .background(SNOW_SKY)
-    ) {
+    Box(modifier = modifier.fillMaxSize().clipToBounds()) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val seconds = clock.floatValue
             val width = size.width
