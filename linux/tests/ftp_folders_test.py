@@ -151,6 +151,25 @@ check("and keeps the folder names so two files with one name do not collide",
       and any(os.sep + "Camera" + os.sep in path for path in pulled), pulled)
 check("the nested folder came too", any(path.endswith("IMG_3.jpg") for path in pulled), pulled)
 
+# -- the advice fits where it is read ------------------------------------
+window_hint = core.ftp_hint(Exception("530 Login incorrect"), window=True)
+cli_hint = core.ftp_hint(Exception("530 Login incorrect"))
+check("a wrong PIN in the window is answered with the settings field, not a command-line flag",
+      "الإعدادات" in window_hint and "--login" not in window_hint, window_hint)
+check("the command line still gets the flag it actually has", "--login" in cli_hint, cli_hint)
+check("any other FTP error is passed through unchanged",
+      core.ftp_hint(Exception("421 too many connections"), window=True) == "421 too many connections")
+
+# -- no FTP call goes to a fixed port ------------------------------------
+gui_source = open(os.path.join(LINUX, "qareeb_gui.py"), encoding="utf-8").read()
+# The fixed default is allowed where it is a default (the app's own server, and
+# the fallback inside phone_ftp_port). What is not allowed is a call that dials it.
+hard = [line.strip() for line in gui_source.splitlines() if "port=core.FTP_PORT" in line]
+check("every FTP call uses the port the phone advertises, not a fixed one", not hard, hard)
+check("sending a file to the phone uses the advertised port too",
+      'core.ftp_open(peer["host"], ftp_port)' in gui_source
+      and 'core.ftp_upload(peer["host"], path, name, port=ftp_port' in gui_source)
+
 server.stop()
 time.sleep(0.2)
 

@@ -1148,9 +1148,10 @@ class App:
         peer = self.find_peer(peer_id)
         route = "الرابط"
         user, pin = self.settings_login()
-        if peer.get("host") and core.ftp_open(peer["host"], core.FTP_PORT):
+        ftp_port = self.phone_ftp_port(peer)
+        if peer.get("host") and core.ftp_open(peer["host"], ftp_port):
             try:
-                core.ftp_upload(peer["host"], path, name, port=core.FTP_PORT,
+                core.ftp_upload(peer["host"], path, name, port=ftp_port,
                                 user=user, password=pin)
                 route = "FTP"
             except core.ftplib.all_errors:
@@ -4203,6 +4204,8 @@ function setLang(next, save) {
 let state = null, selected = null, tab = "chat", ftpLoadedFor = null, knownOnline = {};
 
 const SERVER_EN = {
+ "سيرفر الـFTP على الموبايل عايز تسجيل دخول: اكتب الـPIN من إعدادات التطبيق في الإعدادات ← FTP الموبايل ← PIN":
+   "The phone's FTP needs a login: put its PIN in Settings → Phone FTP → PIN",
  "انقطع الاتصال": "The connection dropped",
  "الجهاز مش موجود على الشبكة": "The phone is not on the network",
  "الجهاز مش موجود على الشبكة دلوقتي": "The phone is not on the network right now",
@@ -6171,7 +6174,7 @@ class Handler(BaseHTTPRequestHandler):
         except LookupError as exc:
             self._json({"error": str(exc)}, 400)
         except core.ftplib.all_errors as exc:
-            self._json({"error": core.ftp_hint(exc)}, 400)
+            self._json({"error": core.ftp_hint(exc, window=True)}, 400)
         except (ValueError, OSError, core.ProtocolError) as exc:
             self._json({"error": str(exc)}, 400)
 

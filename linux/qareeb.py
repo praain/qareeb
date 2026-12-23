@@ -1937,10 +1937,18 @@ def ftp_list(host, port=FTP_PORT, timeout=10, user=None, password=None, path="")
             ftp_entries(host, path, port=port, timeout=timeout, user=user, password=password)]
 
 
-def ftp_hint(exc):
-    """Say what to do when the phone wants its PIN."""
+def ftp_hint(exc, window=False):
+    """Say what to do when the phone wants its PIN.
+
+    The advice has to match where it is read. The command line has `--login`; the
+    window has a field in its settings, and telling a window user to add a flag
+    is advice they cannot follow.
+    """
     text = str(exc)
     if text.startswith("530") or "530" in text:
+        if window:
+            return ("سيرفر الـFTP على الموبايل عايز تسجيل دخول: اكتب الـPIN من إعدادات "
+                    "التطبيق في الإعدادات ← FTP الموبايل ← PIN")
         return "%s  -- the phone's FTP wants its login: add --login qareeb:<PIN from the phone's settings>" % text
     return text
 
