@@ -13,7 +13,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTransformGestures
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -39,13 +38,11 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -73,7 +70,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -90,24 +86,6 @@ import java.io.File
 import kotlin.math.max
 import kotlin.math.min
 
-/**
- * The ready-made faces: twenty young ones, men and women, each on its own flat colour so a face is
- * recognisable at a glance in a list. Drawn by the generator in the repository and shipped as
- * images, which keeps them identical on every phone and adds no drawing cost at runtime.
- */
-private val BUILT_IN_AVATARS = listOf(
-    R.drawable.avatar_1, R.drawable.avatar_2, R.drawable.avatar_3,
-    R.drawable.avatar_4, R.drawable.avatar_5, R.drawable.avatar_6,
-    R.drawable.avatar_7, R.drawable.avatar_8, R.drawable.avatar_9,
-    R.drawable.avatar_10, R.drawable.avatar_11, R.drawable.avatar_12,
-    R.drawable.avatar_13, R.drawable.avatar_14, R.drawable.avatar_15,
-    R.drawable.avatar_16, R.drawable.avatar_17, R.drawable.avatar_18,
-    R.drawable.avatar_19, R.drawable.avatar_20
-)
-
-/** Five to a row: twenty faces fit in four short rows inside the sheet. */
-private const val AVATAR_COLUMNS = 5
-
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun OnboardingScreen(onDone: (String, Uri?, Bitmap?) -> Unit) {
@@ -115,13 +93,11 @@ fun OnboardingScreen(onDone: (String, Uri?, Bitmap?) -> Unit) {
     var name by remember { mutableStateOf("") }
     var photo by remember { mutableStateOf<Uri?>(null) }
     var cropped by remember { mutableStateOf<Bitmap?>(null) }
-    var chosenAvatar by remember { mutableStateOf<Int?>(null) }
     // The photo is decoded before the crop screen opens, so it is already there when the screen
     // appears instead of showing a loading line and waiting for a tap.
     var editing by remember { mutableStateOf<Bitmap?>(null) }
     var editingUri by remember { mutableStateOf<Uri?>(null) }
     var showGrid by remember { mutableStateOf(false) }
-    var showAvatars by remember { mutableStateOf(false) }
     var cameraTarget by remember { mutableStateOf<Uri?>(null) }
     val scroll = rememberScrollState()
     val scope = rememberCoroutineScope()
@@ -173,10 +149,6 @@ fun OnboardingScreen(onDone: (String, Uri?, Bitmap?) -> Unit) {
                     showGrid = false
                     takePhoto()
                 },
-                onFaces = {
-                    showGrid = false
-                    showAvatars = true
-                },
                 onClose = { showGrid = false }
             )
         }
@@ -193,7 +165,6 @@ fun OnboardingScreen(onDone: (String, Uri?, Bitmap?) -> Unit) {
             },
             onDone = { result ->
                 cropped = result
-                chosenAvatar = null
                 photo = editingUri
                 editing = null
                 editingUri = null
@@ -229,7 +200,6 @@ fun OnboardingScreen(onDone: (String, Uri?, Bitmap?) -> Unit) {
                 PhotoPickerCircle(
                     photo = photo,
                     cropped = cropped,
-                    avatarRes = chosenAvatar,
                     onClick = { showGrid = true }
                 )
                 TextButton(onClick = { showGrid = true }) {
@@ -272,68 +242,6 @@ fun OnboardingScreen(onDone: (String, Uri?, Bitmap?) -> Unit) {
             }
         }
     }
-
-    if (showAvatars) {
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(
-            onDismissRequest = { showAvatars = false },
-            sheetState = sheetState,
-            containerColor = MaterialTheme.colorScheme.surface
-        ) {
-            Column(modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 28.dp)) {
-                Text(
-                    text = stringResource(R.string.photo_ready_made),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Spacer(modifier = Modifier.height(14.dp))
-                BUILT_IN_AVATARS.chunked(AVATAR_COLUMNS).forEach { row ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        row.forEach { res ->
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .size(76.dp)
-                                    .clip(CircleShape)
-                                    .border(
-                                        if (chosenAvatar == res) 2.dp else 1.dp,
-                                        if (chosenAvatar == res) {
-                                            MaterialTheme.colorScheme.primary
-                                        } else {
-                                            Color.White.copy(alpha = 0.12f)
-                                        },
-                                        CircleShape
-                                    )
-                                    .clickable {
-                                        chosenAvatar = res
-                                        cropped = decodeAvatar(context, res)
-                                        photo = null
-                                        showAvatars = false
-                                    }
-                            ) {
-                                Image(
-                                    painter = painterResource(res),
-                                    contentDescription = null,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            }
-                        }
-                        repeat(AVATAR_COLUMNS - row.size) { Spacer(modifier = Modifier.weight(1f)) }
-                    }
-                    Spacer(modifier = Modifier.height(12.dp))
-                }
-            }
-        }
-    }
-}
-
-private fun decodeAvatar(context: Context, res: Int): Bitmap? = try {
-    BitmapFactory.decodeResource(context.resources, res)
-} catch (e: Exception) {
-    null
 }
 
 /** The app name, set in a cool night-sky gradient rather than the accent green. */
@@ -385,7 +293,7 @@ private fun SheetOption(icon: ImageVector, label: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun PhotoPickerCircle(photo: Uri?, cropped: Bitmap?, avatarRes: Int?, onClick: () -> Unit) {
+private fun PhotoPickerCircle(photo: Uri?, cropped: Bitmap?, onClick: () -> Unit) {
     Box(
         modifier = Modifier
             .size(96.dp)
@@ -404,12 +312,6 @@ private fun PhotoPickerCircle(photo: Uri?, cropped: Bitmap?, avatarRes: Int?, on
             )
 
             photo != null -> Avatar(path = null, uri = photo, size = 96, modifier = Modifier.fillMaxSize()) {}
-
-            avatarRes != null -> Image(
-                painter = painterResource(avatarRes),
-                contentDescription = null,
-                modifier = Modifier.fillMaxSize()
-            )
 
             else -> Icon(
                 imageVector = Icons.Rounded.Person,
