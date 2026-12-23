@@ -101,14 +101,14 @@ fun HomeScreen(
                         text = state.profile?.name ?: "",
                         fontSize = 24.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color.White
+                        color = Ink
                     )
                 }
                 Box(
                     modifier = Modifier
                         .size(38.dp)
                         .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.08f)),
+                        .background(Ink.copy(alpha = 0.08f)),
                     contentAlignment = Alignment.Center
                 ) {
                     WifiSignalIcon(
@@ -129,14 +129,14 @@ fun HomeScreen(
                         Text(
                             text = stringResource(R.string.home_network),
                             style = MaterialTheme.typography.labelMedium,
-                            color = Color.White.copy(alpha = 0.6f)
+                            color = Ink.copy(alpha = 0.6f)
                         )
                         Spacer(modifier = Modifier.height(3.dp))
                         Text(
                             text = wifi.ssid ?: stringResource(R.string.home_network_unknown),
                             fontSize = 19.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = Color.White,
+                            color = Ink,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -151,13 +151,13 @@ fun HomeScreen(
                                 stringResource(R.string.home_disconnected)
                             },
                             style = MaterialTheme.typography.labelMedium,
-                            color = Color.White.copy(alpha = 0.75f)
+                            color = Ink.copy(alpha = 0.75f)
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Icon(
                             imageVector = Icons.Rounded.ChevronLeft,
                             contentDescription = stringResource(R.string.home_network_info),
-                            tint = Color.White.copy(alpha = 0.4f),
+                            tint = Ink.copy(alpha = 0.4f),
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -183,14 +183,14 @@ fun HomeScreen(
                 Text(
                     text = stringResource(R.string.home_recent),
                     style = MaterialTheme.typography.labelMedium,
-                    color = Color.White.copy(alpha = 0.6f)
+                    color = Ink.copy(alpha = 0.6f)
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 if (recent.isEmpty()) {
                     Text(
                         text = stringResource(R.string.home_no_recent),
                         style = MaterialTheme.typography.bodySmall,
-                        color = Color.White.copy(alpha = 0.6f)
+                        color = Ink.copy(alpha = 0.6f)
                     )
                 } else {
                     recent.forEach { entry ->
@@ -207,12 +207,12 @@ fun HomeScreen(
                                 Text(
                                     text = peer?.peer?.name ?: entry.key,
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = Color.White
+                                    color = Ink
                                 )
                                 Text(
                                     text = last?.text ?: last?.fileName ?: "",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = Color.White.copy(alpha = 0.6f),
+                                    color = Ink.copy(alpha = 0.6f),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -220,7 +220,7 @@ fun HomeScreen(
                             Text(
                                 text = formatClock(last?.ts ?: 0L),
                                 style = MaterialTheme.typography.labelSmall,
-                                color = Color.White.copy(alpha = 0.5f)
+                                color = Ink.copy(alpha = 0.5f)
                             )
                         }
                     }
@@ -267,13 +267,13 @@ private fun DeviceCard(name: String, deviceId: String, localIp: String) {
                 Text(
                     text = stringResource(R.string.home_your_device),
                     style = MaterialTheme.typography.labelMedium,
-                    color = Color.White.copy(alpha = 0.6f)
+                    color = Ink.copy(alpha = 0.6f)
                 )
                 Text(
                     text = name,
                     style = MaterialTheme.typography.bodyLarge,
                     fontWeight = FontWeight.Medium,
-                    color = Color.White,
+                    color = Ink,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -282,13 +282,13 @@ private fun DeviceCard(name: String, deviceId: String, localIp: String) {
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(50))
-                        .background(Color.White.copy(alpha = 0.08f))
+                        .background(Ink.copy(alpha = 0.08f))
                         .padding(horizontal = 9.dp, vertical = 3.dp)
                 ) {
                     Text(
                         text = deviceId,
                         fontSize = 10.sp,
-                        color = Color.White.copy(alpha = 0.6f)
+                        color = Ink.copy(alpha = 0.6f)
                     )
                 }
             }
@@ -298,14 +298,14 @@ private fun DeviceCard(name: String, deviceId: String, localIp: String) {
             modifier = Modifier
                 .fillMaxWidth()
                 .height(1.dp)
-                .background(Color.White.copy(alpha = 0.07f))
+                .background(Ink.copy(alpha = 0.07f))
         )
         Spacer(modifier = Modifier.height(10.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = stringResource(R.string.home_device_address),
                 style = MaterialTheme.typography.labelSmall,
-                color = Color.White.copy(alpha = 0.55f)
+                color = Ink.copy(alpha = 0.55f)
             )
             Spacer(modifier = Modifier.weight(1f))
             Text(
@@ -331,7 +331,7 @@ private fun CounterCard(value: String, label: String, modifier: Modifier = Modif
         Text(
             text = label,
             style = MaterialTheme.typography.labelMedium,
-            color = Color.White.copy(alpha = 0.65f)
+            color = Ink.copy(alpha = 0.65f)
         )
     }
 }
@@ -352,14 +352,14 @@ fun ChatsScreen(
                 text = stringResource(R.string.tab_chats),
                 fontSize = 24.sp,
                 fontWeight = FontWeight.Bold,
-                color = Color.White
+                color = Ink
             )
             Spacer(modifier = Modifier.height(14.dp))
             if (conversations.isEmpty()) {
                 Text(
                     text = stringResource(R.string.chats_empty),
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color.White.copy(alpha = 0.6f),
+                    color = Ink.copy(alpha = 0.6f),
                     textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth().padding(top = 40.dp)
                 )
@@ -396,12 +396,12 @@ fun ChatsScreen(
                                     Text(
                                         text = peer?.peer?.name ?: entry.key,
                                         style = MaterialTheme.typography.bodyLarge,
-                                        color = Color.White
+                                        color = Ink
                                     )
                                     Text(
                                         text = last?.text ?: last?.fileName ?: "",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = Color.White.copy(alpha = 0.6f),
+                                        color = Ink.copy(alpha = 0.6f),
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -409,7 +409,7 @@ fun ChatsScreen(
                                 Text(
                                     text = formatClock(last?.ts ?: 0L),
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = Color.White.copy(alpha = 0.5f)
+                                    color = Ink.copy(alpha = 0.5f)
                                 )
                             }
                         }

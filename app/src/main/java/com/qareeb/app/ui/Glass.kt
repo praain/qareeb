@@ -29,9 +29,9 @@ fun GlassCard(
 ) {
     Surface(
         modifier = modifier.clip(corner),
-        color = Color.White.copy(alpha = 0.06f),
+        color = Ink.copy(alpha = 0.06f),
         shape = corner,
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.10f))
+        border = BorderStroke(1.dp, Ink.copy(alpha = 0.10f))
     ) {
         Column(modifier = Modifier.padding(contentPadding.dp), content = content)
     }
@@ -41,9 +41,9 @@ fun GlassCard(
 fun GlassRow(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     Surface(
         modifier = modifier.clip(RoundedCornerShape(22.dp)),
-        color = Color.White.copy(alpha = 0.05f),
+        color = Ink.copy(alpha = 0.05f),
         shape = RoundedCornerShape(22.dp),
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f))
+        border = BorderStroke(1.dp, Ink.copy(alpha = 0.08f))
     ) {
         content()
     }

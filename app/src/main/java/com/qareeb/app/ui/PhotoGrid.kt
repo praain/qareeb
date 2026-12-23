@@ -104,14 +104,14 @@ fun PhotoGridScreen(
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                     contentDescription = stringResource(R.string.back),
-                    tint = Color.White
+                    tint = Ink
                 )
             }
             Text(
                 text = stringResource(R.string.photo_grid_title),
                 fontSize = 20.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = Color.White,
+                color = Ink,
                 modifier = Modifier.weight(1f)
             )
             IconButton(onClick = onCamera) {
@@ -135,7 +135,7 @@ fun PhotoGridScreen(
                     text = stringResource(R.string.photo_grid_permission),
                     textAlign = TextAlign.Center,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = Color.White.copy(alpha = 0.8f)
+                    color = Ink.copy(alpha = 0.8f)
                 )
                 Spacer(modifier = Modifier.height(14.dp))
                 Button(onClick = { requester.launch(PERM_IMAGES.toTypedArray()) }) {
@@ -158,7 +158,7 @@ fun PhotoGridScreen(
                     text = stringResource(R.string.photo_grid_empty),
                     textAlign = TextAlign.Center,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = Color.White.copy(alpha = 0.7f)
+                    color = Ink.copy(alpha = 0.7f)
                 )
             }
 
@@ -187,7 +187,7 @@ private fun PhotoCell(context: Context, uri: Uri, onPick: (Uri) -> Unit) {
         modifier = Modifier
             .aspectRatio(1f)
             .clip(RoundedCornerShape(6.dp))
-            .background(Color.White.copy(alpha = 0.06f))
+            .background(Ink.copy(alpha = 0.06f))
             .clickable { onPick(uri) }
     ) {
         val picture = thumb

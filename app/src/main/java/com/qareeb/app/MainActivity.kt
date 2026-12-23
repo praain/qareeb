@@ -69,7 +69,10 @@ import com.qareeb.app.ui.QareebTheme
 import com.qareeb.app.ui.QareebViewModel
 import com.qareeb.app.ui.SettingsScreen
 import com.qareeb.app.ui.SharedFoldersScreen
-import com.qareeb.app.ui.StarfieldBackground
+import com.qareeb.app.ui.AppBackground
+import com.qareeb.app.ui.LocalResolvedMode
+import com.qareeb.app.ui.isDarkMode
+import com.qareeb.app.ui.themeBarColor
 import com.qareeb.app.ui.Tab
 import com.qareeb.app.ui.UiState
 
@@ -83,7 +86,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val state by viewModel.state.collectAsState()
             QareebTheme(mode = state.settings.mode, accent = state.settings.accent) {
-                ApplySystemBars(mode = state.settings.mode)
+                ApplySystemBars()
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                     QareebRoot(viewModel, state)
                 }
@@ -102,14 +105,12 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-/** Keeps the system bars in step with the chosen theme and accent. */
+/** Keeps the system bars in step with the theme that actually resolved, not the one chosen. */
 @Composable
-private fun ApplySystemBars(mode: ThemeMode) {
+private fun ApplySystemBars() {
     val view = LocalView.current
-    val systemDark = isSystemInDarkTheme()
-    val dark = mode == ThemeMode.Dark || mode == ThemeMode.Space ||
-        (mode == ThemeMode.System && systemDark)
-    val background = MaterialTheme.colorScheme.background.toArgb()
+    val dark = isDarkMode(LocalResolvedMode.current)
+    val background = themeBarColor().toArgb()
     SideEffect {
         val window = (view.context as? Activity)?.window ?: return@SideEffect
         window.statusBarColor = background
@@ -161,7 +162,7 @@ private fun QareebRoot(viewModel: QareebViewModel, state: UiState) {
     // drawing at the same time for the length of the animation, which is exactly when the stutter
     // showed, so the cheapest thing that still looks right is no animation.
     Box(modifier = Modifier.fillMaxSize()) {
-        StarfieldBackground(animate = state.call.state == CallState.Idle && !state.call.failed)
+        AppBackground(animate = state.call.state == CallState.Idle && !state.call.failed)
         val key = screen
         when {
             key == "call" -> CallScreen(

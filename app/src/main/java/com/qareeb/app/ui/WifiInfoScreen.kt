@@ -134,14 +134,14 @@ fun WifiInfoScreen(peers: List<DeviceRow>, onBack: () -> Unit) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                     contentDescription = stringResource(R.string.settings_back),
-                    tint = Color.White
+                    tint = Ink
                 )
             }
             Text(
                 text = stringResource(R.string.wifi_info_title),
                 fontSize = 22.sp,
                 fontWeight = FontWeight.Bold,
-                color = Color.White,
+                color = Ink,
                 modifier = Modifier.weight(1f)
             )
             IconButton(onClick = { monitor.refresh() }) {
@@ -182,7 +182,7 @@ fun WifiInfoScreen(peers: List<DeviceRow>, onBack: () -> Unit) {
             Text(
                 text = stringResource(R.string.wifi_info_ssid),
                 style = MaterialTheme.typography.labelMedium,
-                color = Color.White.copy(alpha = 0.6f)
+                color = Ink.copy(alpha = 0.6f)
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
@@ -193,7 +193,7 @@ fun WifiInfoScreen(peers: List<DeviceRow>, onBack: () -> Unit) {
                 },
                 fontSize = 26.sp,
                 fontWeight = FontWeight.Bold,
-                color = Color.White,
+                color = Ink,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
@@ -208,7 +208,7 @@ fun WifiInfoScreen(peers: List<DeviceRow>, onBack: () -> Unit) {
                         stringResource(R.string.wifi_info_disconnected)
                     },
                     style = MaterialTheme.typography.labelMedium,
-                    color = Color.White.copy(alpha = 0.7f)
+                    color = Ink.copy(alpha = 0.7f)
                 )
                 Spacer(modifier = Modifier.weight(1f))
                 Text(
@@ -247,21 +247,21 @@ fun WifiInfoScreen(peers: List<DeviceRow>, onBack: () -> Unit) {
             Text(
                 text = stringResource(R.string.distance_title),
                 style = MaterialTheme.typography.labelMedium,
-                color = Color.White.copy(alpha = 0.6f)
+                color = Ink.copy(alpha = 0.6f)
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
                 text = estimate?.let { distanceText(it) } ?: stringResource(R.string.wifi_info_unavailable),
                 fontSize = 20.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = Color.White
+                color = Ink
             )
             if (estimate != null) {
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = confidenceText(estimate.confidence, estimate.calibrated),
                     style = MaterialTheme.typography.labelSmall,
-                    color = Color.White.copy(alpha = 0.6f)
+                    color = Ink.copy(alpha = 0.6f)
                 )
             }
             Spacer(modifier = Modifier.height(12.dp))
@@ -305,7 +305,7 @@ fun WifiInfoScreen(peers: List<DeviceRow>, onBack: () -> Unit) {
                 Text(
                     text = stringResource(R.string.calibrate_hint),
                     style = MaterialTheme.typography.labelSmall,
-                    color = Color.White.copy(alpha = 0.55f)
+                    color = Ink.copy(alpha = 0.55f)
                 )
             }
 
@@ -336,7 +336,7 @@ fun WifiInfoScreen(peers: List<DeviceRow>, onBack: () -> Unit) {
                 Text(
                     text = rttText(rtt),
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (rtt.meters != null) NearGreen else Color.White.copy(alpha = 0.6f)
+                    color = if (rtt.meters != null) NearGreen else Ink.copy(alpha = 0.6f)
                 )
             }
         }
@@ -349,7 +349,7 @@ fun WifiInfoScreen(peers: List<DeviceRow>, onBack: () -> Unit) {
                 Text(
                     text = stringResource(R.string.device_empty),
                     style = MaterialTheme.typography.bodyMedium,
-                    color = Color.White.copy(alpha = 0.7f)
+                    color = Ink.copy(alpha = 0.7f)
                 )
             } else {
                 peers.take(MAX_PEERS).forEachIndexed { index, row ->
@@ -361,7 +361,7 @@ fun WifiInfoScreen(peers: List<DeviceRow>, onBack: () -> Unit) {
             Text(
                 text = stringResource(R.string.device_note),
                 style = MaterialTheme.typography.labelSmall,
-                color = Color.White.copy(alpha = 0.55f)
+                color = Ink.copy(alpha = 0.55f)
             )
         }
 
@@ -385,7 +385,7 @@ fun WifiInfoScreen(peers: List<DeviceRow>, onBack: () -> Unit) {
         Text(
             text = stringResource(R.string.wifi_info_note),
             style = MaterialTheme.typography.labelSmall,
-            color = Color.White.copy(alpha = 0.55f)
+            color = Ink.copy(alpha = 0.55f)
         )
         Spacer(modifier = Modifier.height(40.dp))
     }
@@ -400,7 +400,7 @@ private fun SectionTitle(text: String) {
         text = text,
         fontSize = 17.sp,
         fontWeight = FontWeight.SemiBold,
-        color = Color.White,
+        color = Ink,
         modifier = Modifier.padding(bottom = 8.dp)
     )
 }
@@ -465,6 +465,8 @@ private fun rttText(result: RttResult): String {
 
 @Composable
 private fun ProximityRing(percent: Float, colour: Color, top: String, bottom: String) {
+    // Read once, in composition: a draw lambda may not ask the theme for anything.
+    val ink = Ink
     val progress by animateFloatAsState(
         targetValue = percent.coerceIn(0f, 1f),
         animationSpec = tween(durationMillis = 700),
@@ -481,7 +483,7 @@ private fun ProximityRing(percent: Float, colour: Color, top: String, bottom: St
             val arcSize = Size(size.width - stroke, size.height - stroke)
             val topLeft = Offset(stroke / 2f, stroke / 2f)
             drawArc(
-                color = Color.White.copy(alpha = 0.08f),
+                color = ink.copy(alpha = 0.08f),
                 startAngle = 135f,
                 sweepAngle = 270f,
                 useCenter = false,
@@ -506,7 +508,7 @@ private fun ProximityRing(percent: Float, colour: Color, top: String, bottom: St
                 text = top,
                 fontSize = 24.sp,
                 fontWeight = FontWeight.Bold,
-                color = Color.White
+                color = Ink
             )
             Text(
                 text = bottom,
@@ -524,12 +526,12 @@ private fun StatPill(label: String, value: Int?) {
             text = value?.toString() ?: "—",
             fontSize = 16.sp,
             fontWeight = FontWeight.SemiBold,
-            color = Color.White
+            color = Ink
         )
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
-            color = Color.White.copy(alpha = 0.55f)
+            color = Ink.copy(alpha = 0.55f)
         )
     }
 }
@@ -556,7 +558,7 @@ private fun PeerRow(row: DeviceRow) {
                 text = row.peer.name.ifBlank { row.peer.deviceId },
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.SemiBold,
-                color = Color.White
+                color = Ink
             )
             val state = stringResource(
                 when {
@@ -568,7 +570,7 @@ private fun PeerRow(row: DeviceRow) {
             Text(
                 text = if (row.peer.host.isBlank()) state else state + " · " + row.peer.host,
                 style = MaterialTheme.typography.labelSmall,
-                color = Color.White.copy(alpha = 0.6f)
+                color = Ink.copy(alpha = 0.6f)
             )
         }
         Column(horizontalAlignment = Alignment.End) {
@@ -576,7 +578,7 @@ private fun PeerRow(row: DeviceRow) {
                 text = row.rttMs?.let { stringResource(R.string.device_latency, it.toString()) }
                     ?: stringResource(R.string.device_latency_none),
                 style = MaterialTheme.typography.labelSmall,
-                color = Color.White.copy(alpha = 0.75f)
+                color = Ink.copy(alpha = 0.75f)
             )
             Text(
                 text = stringResource(
@@ -605,13 +607,13 @@ private fun DetailRow(label: String, value: String?, monospace: Boolean = false)
         Text(
             text = label,
             style = MaterialTheme.typography.labelMedium,
-            color = Color.White.copy(alpha = 0.6f),
+            color = Ink.copy(alpha = 0.6f),
             modifier = Modifier.width(110.dp)
         )
         Text(
             text = value ?: stringResource(R.string.wifi_info_unavailable),
             fontSize = 13.sp,
-            color = Color.White,
+            color = Ink,
             fontFamily = if (monospace) FontFamily.Monospace else FontFamily.Default,
             textAlign = TextAlign.End,
             maxLines = 3,
@@ -633,13 +635,13 @@ private fun NoticeCard(
             text = title,
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.SemiBold,
-            color = Color.White
+            color = Ink
         )
         Spacer(modifier = Modifier.height(4.dp))
         Text(
             text = body,
             style = MaterialTheme.typography.bodySmall,
-            color = Color.White.copy(alpha = 0.7f)
+            color = Ink.copy(alpha = 0.7f)
         )
         if (action != null) {
             Spacer(modifier = Modifier.height(10.dp))

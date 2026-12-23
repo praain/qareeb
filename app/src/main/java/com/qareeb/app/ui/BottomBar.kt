@@ -75,7 +75,7 @@ private fun BottomItem(
     selected: Boolean,
     onClick: () -> Unit
 ) {
-    val tint = if (selected) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.55f)
+    val tint = if (selected) MaterialTheme.colorScheme.primary else Ink.copy(alpha = 0.55f)
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier

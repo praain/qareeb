@@ -20,9 +20,9 @@ fun WifiSignalIcon(level: Int, modifier: Modifier = Modifier) {
         level >= 3 -> OnlineGreen
         level == 2 -> Color(0xFFFFC24B)
         level == 1 -> Color(0xFFFF5D5D)
-        else -> Color.White.copy(alpha = 0.45f)
+        else -> Ink.copy(alpha = 0.45f)
     }
-    val dim = Color.White.copy(alpha = 0.18f)
+    val dim = Ink.copy(alpha = 0.18f)
     val lit = when {
         level >= 4 -> 3
         level == 3 -> 3

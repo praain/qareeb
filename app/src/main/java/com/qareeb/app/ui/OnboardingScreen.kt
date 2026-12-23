@@ -142,7 +142,7 @@ fun OnboardingScreen(onDone: (String, Uri?, Bitmap?) -> Unit) {
     }
 
     if (showGrid) {
-        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        Surface(modifier = Modifier.fillMaxSize(), color = Color.Transparent) {
             PhotoGridScreen(
                 onPick = { uri -> pickPhoto(uri) },
                 onCamera = {
@@ -267,7 +267,7 @@ private fun SheetOption(icon: ImageVector, label: String, onClick: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
-            .background(Color.White.copy(alpha = 0.05f))
+            .background(Ink.copy(alpha = 0.05f))
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 16.dp),
         verticalAlignment = Alignment.CenterVertically

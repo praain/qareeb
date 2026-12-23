@@ -132,13 +132,13 @@ fun CallScreen(
                     text = call.peerName,
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.SemiBold,
-                    color = Color.White
+                    color = Ink
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
                     text = status,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = Color.White.copy(alpha = 0.75f)
+                    color = Ink.copy(alpha = 0.75f)
                 )
             }
 
@@ -179,8 +179,8 @@ fun CallScreen(
                         CallButton(
                             icon = if (call.muted) Icons.Rounded.MicOff else Icons.Rounded.Mic,
                             label = stringResource(R.string.call_mute),
-                            background = Color.White.copy(alpha = 0.12f),
-                            tint = Color.White,
+                            background = Ink.copy(alpha = 0.12f),
+                            tint = Ink,
                             onClick = onToggleMute
                         )
                         CallButton(
@@ -192,11 +192,11 @@ fun CallScreen(
                             label = stringResource(
                                 if (call.speaker) R.string.call_speaker else R.string.call_earpiece
                             ),
-                            background = Color.White.copy(alpha = 0.12f),
+                            background = Ink.copy(alpha = 0.12f),
                             tint = if (call.speaker) {
                                 MaterialTheme.colorScheme.primary
                             } else {
-                                Color.White
+                                Ink
                             },
                             onClick = onToggleSpeaker
                         )
@@ -204,16 +204,16 @@ fun CallScreen(
                             CallButton(
                                 icon = if (call.videoEnabled) Icons.Rounded.Videocam else Icons.Rounded.VideocamOff,
                                 label = stringResource(R.string.call_video_toggle),
-                                background = Color.White.copy(alpha = 0.12f),
-                                tint = Color.White,
+                                background = Ink.copy(alpha = 0.12f),
+                                tint = Ink,
                                 onClick = onToggleVideo
                             )
                             if (call.videoEnabled) {
                                 CallButton(
                                     icon = Icons.Rounded.Cameraswitch,
                                     label = stringResource(R.string.call_camera_flip),
-                                    background = Color.White.copy(alpha = 0.12f),
-                                    tint = Color.White,
+                                    background = Ink.copy(alpha = 0.12f),
+                                    tint = Ink,
                                     onClick = onSwitchCamera
                                 )
                             }
@@ -263,7 +263,7 @@ private fun CallButton(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
     background: Color,
-    tint: Color = Color.White,
+    tint: Color = Ink,
     onClick: () -> Unit
 ) {
     FilledIconButton(

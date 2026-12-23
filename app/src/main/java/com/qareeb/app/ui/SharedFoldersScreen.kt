@@ -68,14 +68,14 @@ fun SharedFoldersScreen(
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                     contentDescription = stringResource(R.string.back),
-                    tint = Color.White
+                    tint = Ink
                 )
             }
             Text(
                 text = stringResource(R.string.shared_title),
                 fontSize = 22.sp,
                 fontWeight = FontWeight.Bold,
-                color = Color.White,
+                color = Ink,
                 modifier = Modifier.weight(1f)
             )
         }
@@ -84,7 +84,7 @@ fun SharedFoldersScreen(
         Text(
             text = stringResource(R.string.shared_desc),
             style = MaterialTheme.typography.bodyMedium,
-            color = Color.White.copy(alpha = 0.75f)
+            color = Ink.copy(alpha = 0.75f)
         )
 
         Spacer(modifier = Modifier.height(18.dp))
@@ -105,7 +105,7 @@ fun SharedFoldersScreen(
             Text(
                 text = stringResource(R.string.shared_empty),
                 style = MaterialTheme.typography.bodyMedium,
-                color = Color.White.copy(alpha = 0.6f)
+                color = Ink.copy(alpha = 0.6f)
             )
         } else {
             folders.forEach { folder ->
@@ -114,7 +114,7 @@ fun SharedFoldersScreen(
                         .fillMaxWidth()
                         .padding(vertical = 6.dp)
                         .background(
-                            color = Color.White.copy(alpha = 0.06f),
+                            color = Ink.copy(alpha = 0.06f),
                             shape = RoundedCornerShape(14.dp)
                         )
                         .padding(horizontal = 14.dp, vertical = 12.dp),
@@ -126,12 +126,12 @@ fun SharedFoldersScreen(
                             text = folder.name,
                             style = MaterialTheme.typography.bodyLarge,
                             fontWeight = FontWeight.SemiBold,
-                            color = Color.White
+                            color = Ink
                         )
                         Text(
                             text = stringResource(R.string.shared_folder_hint),
                             style = MaterialTheme.typography.labelSmall,
-                            color = Color.White.copy(alpha = 0.55f)
+                            color = Ink.copy(alpha = 0.55f)
                         )
                     }
                     TextButton(onClick = { onRemove(folder.name) }) {
@@ -148,13 +148,13 @@ fun SharedFoldersScreen(
         Text(
             text = stringResource(R.string.shared_received),
             style = MaterialTheme.typography.labelLarge,
-            color = Color.White.copy(alpha = 0.8f)
+            color = Ink.copy(alpha = 0.8f)
         )
         Spacer(modifier = Modifier.height(4.dp))
         Text(
             text = receivedFolder,
             style = MaterialTheme.typography.labelSmall,
-            color = Color.White.copy(alpha = 0.5f)
+            color = Ink.copy(alpha = 0.5f)
         )
 
         if (transferLine.isNotEmpty()) {
@@ -162,13 +162,13 @@ fun SharedFoldersScreen(
             Text(
                 text = stringResource(R.string.shared_last_transfer),
                 style = MaterialTheme.typography.labelLarge,
-                color = Color.White.copy(alpha = 0.8f)
+                color = Ink.copy(alpha = 0.8f)
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
                 text = transferLine,
                 style = MaterialTheme.typography.labelSmall,
-                color = Color.White.copy(alpha = 0.6f)
+                color = Ink.copy(alpha = 0.6f)
             )
         }
 

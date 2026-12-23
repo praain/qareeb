@@ -6,6 +6,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import com.qareeb.app.data.Accent
 import com.qareeb.app.data.ThemeMode
@@ -57,8 +60,46 @@ private val BaseSpace = darkColorScheme(
     error = Color(0xFFFFB4AB)
 )
 
+/**
+ * Deep blue night with snow: the same dimmed surfaces as the sky theme, shifted to blue so the
+ * falling snow has somewhere to land that is not grey.
+ */
+private val BaseSnow = darkColorScheme(
+    secondary = Color(0xFFB7CDEF),
+    onSecondary = Color(0xFF0A1B33),
+    secondaryContainer = Color(0xFF15294A),
+    onSecondaryContainer = Color(0xFFDCE8FB),
+    background = Color(0xFF071528),
+    onBackground = Color(0xFFE8F0FC),
+    surface = Color(0xFF0C2039),
+    onSurface = Color(0xFFE8F0FC),
+    surfaceVariant = Color(0xFF16294A),
+    onSurfaceVariant = Color(0xFFB3C4DE),
+    outline = Color(0xFF2A4062),
+    error = Color(0xFFFFB4AB)
+)
+
+/**
+ * The colour text and hairlines take on the current background.
+ *
+ * Every screen was written when the only background was the night sky, so its text and its glass
+ * rims were plain white. On a light background that white vanishes. Screens ask for [Ink] instead:
+ * white over the sky, snow and black themes, near-black over the light one.
+ */
+val LocalInk = staticCompositionLocalOf { Color.White }
+
+/** The mode after [ThemeMode.System] has been resolved against the phone's own setting. */
+val LocalResolvedMode = staticCompositionLocalOf { ThemeMode.Light }
+
+val Ink: Color
+    @Composable @ReadOnlyComposable get() = LocalInk.current
+
+/** True for the three themes that are dark at heart, whatever the accent. */
+fun isDarkMode(mode: ThemeMode): Boolean =
+    mode == ThemeMode.Dark || mode == ThemeMode.Space || mode == ThemeMode.Snow
+
 private fun accentColors(accent: Accent, mode: ThemeMode): Triple<Color, Color, Color> {
-    val dark = mode == ThemeMode.Dark || mode == ThemeMode.Space
+    val dark = isDarkMode(mode)
     return when (accent) {
         Accent.Teal -> if (dark) {
             Triple(Color(0xFF6FD3BC), Color(0xFF005046), Color(0xFF8BF0D8))
@@ -93,10 +134,11 @@ private fun accentColors(accent: Accent, mode: ThemeMode): Triple<Color, Color, 
 }
 
 fun schemeFor(accent: Accent, mode: ThemeMode): ColorScheme {
-    val dark = mode == ThemeMode.Dark || mode == ThemeMode.Space
+    val dark = isDarkMode(mode)
     val (primary, container, onContainer) = accentColors(accent, mode)
     val base = when (mode) {
         ThemeMode.Space -> BaseSpace
+        ThemeMode.Snow -> BaseSnow
         ThemeMode.Dark -> BaseDark
         ThemeMode.Light -> BaseLight
         ThemeMode.System -> BaseLight
@@ -120,5 +162,8 @@ fun QareebTheme(
     } else {
         mode
     }
-    MaterialTheme(colorScheme = schemeFor(accent, resolved), content = content)
+    val ink = if (isDarkMode(resolved)) Color.White else Color(0xFF14181C)
+    CompositionLocalProvider(LocalInk provides ink, LocalResolvedMode provides resolved) {
+        MaterialTheme(colorScheme = schemeFor(accent, resolved), content = content)
+    }
 }

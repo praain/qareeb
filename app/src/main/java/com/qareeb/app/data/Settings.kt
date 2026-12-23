@@ -2,7 +2,7 @@ package com.qareeb.app.data
 
 import android.content.Context
 
-enum class ThemeMode { System, Light, Dark, Space }
+enum class ThemeMode { System, Light, Dark, Space, Snow }
 
 enum class Accent { Teal, Blue, Purple, Amber, Rose }
 

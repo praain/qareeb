@@ -90,7 +90,7 @@ fun DevicesScreen(
                     Icon(
                         imageVector = Icons.Rounded.Info,
                         contentDescription = stringResource(R.string.distance_info_title),
-                        tint = Color.White.copy(alpha = 0.7f)
+                        tint = Ink.copy(alpha = 0.7f)
                     )
                 }
             }
@@ -109,7 +109,7 @@ fun DevicesScreen(
                     Icon(
                         imageVector = Icons.Rounded.Smartphone,
                         contentDescription = null,
-                        tint = Color.White.copy(alpha = 0.35f),
+                        tint = Ink.copy(alpha = 0.35f),
                         modifier = Modifier.size(46.dp)
                     )
                     Spacer(modifier = Modifier.height(14.dp))
@@ -117,13 +117,13 @@ fun DevicesScreen(
                         text = stringResource(R.string.devices_empty_title),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
-                        color = Color.White
+                        color = Ink
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
                         text = stringResource(R.string.devices_empty_body),
                         style = MaterialTheme.typography.bodySmall,
-                        color = Color.White.copy(alpha = 0.6f),
+                        color = Ink.copy(alpha = 0.6f),
                         textAlign = TextAlign.Center
                     )
                 }
@@ -163,7 +163,7 @@ fun DevicesScreen(
                             stringResource(R.string.devices_same_network)
                         },
                         style = MaterialTheme.typography.labelSmall,
-                        color = Color.White.copy(alpha = 0.6f)
+                        color = Ink.copy(alpha = 0.6f)
                     )
                 }
                 Spacer(modifier = Modifier.height(8.dp))
@@ -275,17 +275,17 @@ private fun DeviceCard(row: DeviceRow, onClick: () -> Unit) {
                     text = row.peer.name,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Medium,
-                    color = Color.White
+                    color = Ink
                 )
                 Text(
                     text = row.peer.deviceId,
                     style = MaterialTheme.typography.labelSmall,
-                    color = Color.White.copy(alpha = 0.55f)
+                    color = Ink.copy(alpha = 0.55f)
                 )
                 Text(
                     text = row.peer.host,
                     style = MaterialTheme.typography.labelSmall,
-                    color = Color.White.copy(alpha = 0.45f)
+                    color = Ink.copy(alpha = 0.45f)
                 )
             }
             Column(horizontalAlignment = Alignment.End) {
@@ -299,20 +299,20 @@ private fun DeviceCard(row: DeviceRow, onClick: () -> Unit) {
                             stringResource(R.string.devices_offline)
                         },
                         style = MaterialTheme.typography.labelSmall,
-                        color = Color.White.copy(alpha = 0.7f)
+                        color = Ink.copy(alpha = 0.7f)
                     )
                 }
                 Spacer(modifier = Modifier.height(6.dp))
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(50))
-                        .background(Color.White.copy(alpha = 0.08f))
+                        .background(Ink.copy(alpha = 0.08f))
                         .padding(horizontal = 8.dp, vertical = 2.dp)
                 ) {
                     Text(
                         text = stringResource(R.string.devices_same_network),
                         style = MaterialTheme.typography.labelSmall,
-                        color = Color.White.copy(alpha = 0.6f)
+                        color = Ink.copy(alpha = 0.6f)
                     )
                 }
             }

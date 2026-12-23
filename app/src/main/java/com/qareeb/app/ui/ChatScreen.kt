@@ -127,7 +127,7 @@ fun ChatScreen(
                                 else -> stringResource(R.string.chat_disconnected)
                             },
                             style = MaterialTheme.typography.labelSmall,
-                            color = Color.White.copy(alpha = 0.7f)
+                            color = Ink.copy(alpha = 0.7f)
                         )
                     }
                 },
@@ -143,22 +143,24 @@ fun ChatScreen(
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = Color.Transparent,
-                    titleContentColor = Color.White,
-                    navigationIconContentColor = Color.White,
-                    actionIconContentColor = Color.White
+                    titleContentColor = Ink,
+                    navigationIconContentColor = Ink,
+                    actionIconContentColor = Ink
                 )
             )
         }
     ) { innerPadding ->
-        // One clean panel holds the thread and the composer, so no star ever moves behind a
-        // message. The sky stays visible above the panel and in the margins around it.
+        // One panel holds the thread and the composer. It is a heavy scrim rather than a solid
+        // fill: the theme's background keeps showing through it, faintly, so a chat does not look
+        // like a different app from the screen behind it, and the words stay legible over the sky
+        // or the snow.
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
                 .padding(start = 12.dp, end = 12.dp, bottom = 10.dp)
                 .clip(RoundedCornerShape(26.dp))
-                .background(MaterialTheme.colorScheme.background)
+                .background(MaterialTheme.colorScheme.background.copy(alpha = 0.82f))
         ) {
             if (messages.isEmpty()) {
                 Box(
@@ -236,9 +238,9 @@ private fun ComposerRow(
             shape = RoundedCornerShape(24.dp),
             maxLines = 4,
             colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = Color.White.copy(alpha = 0.07f),
-                unfocusedContainerColor = Color.White.copy(alpha = 0.07f),
-                unfocusedBorderColor = Color.White.copy(alpha = 0.10f),
+                focusedContainerColor = Ink.copy(alpha = 0.07f),
+                unfocusedContainerColor = Ink.copy(alpha = 0.07f),
+                unfocusedBorderColor = Ink.copy(alpha = 0.10f),
                 focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
                 focusedTextColor = MaterialTheme.colorScheme.onSurface,
                 unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
@@ -272,16 +274,16 @@ private fun MessageRow(
             color = if (item.mine) {
                 MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
             } else {
-                Color.White.copy(alpha = 0.08f)
+                Ink.copy(alpha = 0.08f)
             },
             shape = RoundedCornerShape(18.dp),
-            border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
+            border = androidx.compose.foundation.BorderStroke(1.dp, Ink.copy(alpha = 0.08f)),
             modifier = Modifier.widthIn(max = 300.dp)
         ) {
             Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
                 val text = item.text
                 if (text != null) {
-                    Text(text = text, style = MaterialTheme.typography.bodyMedium, color = Color.White)
+                    Text(text = text, style = MaterialTheme.typography.bodyMedium, color = Ink)
                 }
                 val fileName = item.fileName
                 if (fileName != null) {
@@ -303,7 +305,7 @@ private fun MessageRow(
                                 text = fileName,
                                 style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.Medium,
-                                color = Color.White
+                                color = Ink
                             )
                             Text(
                                 text = formatSize(item.size),

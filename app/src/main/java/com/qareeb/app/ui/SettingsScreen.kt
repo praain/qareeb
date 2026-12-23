@@ -133,6 +133,12 @@ fun SettingsScreen(
                         onChange(settings.copy(mode = ThemeMode.Space))
                     }
                 }
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ThemeChip(stringResource(R.string.theme_snow), settings.mode == ThemeMode.Snow) {
+                        onChange(settings.copy(mode = ThemeMode.Snow))
+                    }
+                }
                 Spacer(modifier = Modifier.height(16.dp))
                 Text(
                     text = stringResource(R.string.settings_accent),
@@ -291,7 +297,7 @@ fun SettingsScreen(
                     Text(
                         text = stringResource(R.string.settings_trusted_empty),
                         style = MaterialTheme.typography.bodySmall,
-                        color = Color.White.copy(alpha = 0.6f)
+                        color = Ink.copy(alpha = 0.6f)
                     )
                 } else {
                     trustedDevices.forEach { device ->
@@ -305,13 +311,13 @@ fun SettingsScreen(
                                 Text(
                                     text = device.name,
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = Color.White
+                                    color = Ink
                                 )
                                 Text(
                                     text = device.fingerprint,
                                     style = MaterialTheme.typography.labelSmall,
                                     fontFamily = FontFamily.Monospace,
-                                    color = Color.White.copy(alpha = 0.5f)
+                                    color = Ink.copy(alpha = 0.5f)
                                 )
                             }
                             TextButton(onClick = { onRevokeTrust(device.deviceId) }) {
@@ -327,7 +333,7 @@ fun SettingsScreen(
                 Text(
                     text = stringResource(R.string.settings_trusted_hint),
                     style = MaterialTheme.typography.labelSmall,
-                    color = Color.White.copy(alpha = 0.45f)
+                    color = Ink.copy(alpha = 0.45f)
                 )
             }
 
@@ -349,17 +355,17 @@ fun SettingsScreen(
                     Text(
                         text = stringResource(R.string.intro_1),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = Color.White.copy(alpha = 0.9f)
+                        color = Ink.copy(alpha = 0.9f)
                     )
                     Text(
                         text = stringResource(R.string.intro_2),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = Color.White.copy(alpha = 0.9f)
+                        color = Ink.copy(alpha = 0.9f)
                     )
                     Text(
                         text = stringResource(R.string.intro_3),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = Color.White.copy(alpha = 0.9f)
+                        color = Ink.copy(alpha = 0.9f)
                     )
                 }
                 Spacer(modifier = Modifier.height(12.dp))
