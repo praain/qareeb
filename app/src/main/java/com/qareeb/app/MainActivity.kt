@@ -85,7 +85,11 @@ class MainActivity : ComponentActivity() {
         Notifications.ensureChannels(this)
         setContent {
             val state by viewModel.state.collectAsState()
-            QareebTheme(mode = state.settings.mode, accent = state.settings.accent) {
+            QareebTheme(
+                mode = state.settings.mode,
+                accent = state.settings.accent,
+                winterScene = state.settings.winterScene
+            ) {
                 ApplySystemBars()
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                     QareebRoot(viewModel, state)

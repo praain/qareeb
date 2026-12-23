@@ -12,6 +12,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import com.qareeb.app.data.Accent
 import com.qareeb.app.data.ThemeMode
+import com.qareeb.app.data.WinterScene
 
 private val BaseLight = lightColorScheme(
     secondary = Color(0xFF4A635C),
@@ -91,6 +92,9 @@ val LocalInk = staticCompositionLocalOf { Color.White }
 /** The mode after [ThemeMode.System] has been resolved against the phone's own setting. */
 val LocalResolvedMode = staticCompositionLocalOf { ThemeMode.Light }
 
+/** The photograph the snow theme is showing; set by [QareebTheme] from the stored setting. */
+val LocalWinterScene = staticCompositionLocalOf { WinterScene.Forest }
+
 val Ink: Color
     @Composable @ReadOnlyComposable get() = LocalInk.current
 
@@ -155,6 +159,7 @@ fun schemeFor(accent: Accent, mode: ThemeMode): ColorScheme {
 fun QareebTheme(
     mode: ThemeMode = ThemeMode.System,
     accent: Accent = Accent.Teal,
+    winterScene: WinterScene = WinterScene.Forest,
     content: @Composable () -> Unit
 ) {
     val resolved = if (mode == ThemeMode.System) {
@@ -163,7 +168,11 @@ fun QareebTheme(
         mode
     }
     val ink = if (isDarkMode(resolved)) Color.White else Color(0xFF14181C)
-    CompositionLocalProvider(LocalInk provides ink, LocalResolvedMode provides resolved) {
+    CompositionLocalProvider(
+        LocalInk provides ink,
+        LocalResolvedMode provides resolved,
+        LocalWinterScene provides winterScene
+    ) {
         MaterialTheme(colorScheme = schemeFor(accent, resolved), content = content)
     }
 }

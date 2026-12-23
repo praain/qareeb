@@ -4,11 +4,15 @@ import android.content.Context
 
 enum class ThemeMode { System, Light, Dark, Space, Snow }
 
+/** Which photograph stands behind the snow theme. Both are shipped; the owner picks in Settings. */
+enum class WinterScene { Forest, Sunset }
+
 enum class Accent { Teal, Blue, Purple, Amber, Rose }
 
 data class AppSettings(
     val mode: ThemeMode = ThemeMode.System,
     val accent: Accent = Accent.Teal,
+    val winterScene: WinterScene = WinterScene.Forest,
     val notificationsEnabled: Boolean = true,
     val notificationSound: Boolean = true,
     val notificationVibration: Boolean = true,
@@ -42,6 +46,7 @@ class SettingsStore(context: Context) {
         return AppSettings(
             mode = readEnum(KEY_MODE, defaults.mode),
             accent = readEnum(KEY_ACCENT, defaults.accent),
+            winterScene = readEnum(KEY_WINTER_SCENE, defaults.winterScene),
             notificationsEnabled = prefs.getBoolean(KEY_NOTIFICATIONS, defaults.notificationsEnabled),
             notificationSound = prefs.getBoolean(KEY_SOUND, defaults.notificationSound),
             notificationVibration = prefs.getBoolean(KEY_VIBRATION, defaults.notificationVibration),
@@ -58,6 +63,7 @@ class SettingsStore(context: Context) {
         prefs.edit()
             .putString(KEY_MODE, settings.mode.name)
             .putString(KEY_ACCENT, settings.accent.name)
+            .putString(KEY_WINTER_SCENE, settings.winterScene.name)
             .putBoolean(KEY_NOTIFICATIONS, settings.notificationsEnabled)
             .putBoolean(KEY_SOUND, settings.notificationSound)
             .putBoolean(KEY_VIBRATION, settings.notificationVibration)
@@ -88,6 +94,7 @@ class SettingsStore(context: Context) {
     private companion object {
         const val KEY_MODE = "theme_mode"
         const val KEY_ACCENT = "accent"
+        const val KEY_WINTER_SCENE = "winter_scene"
         const val KEY_NOTIFICATIONS = "notifications_enabled"
         const val KEY_SOUND = "notification_sound"
         const val KEY_VIBRATION = "notification_vibration"

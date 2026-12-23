@@ -56,6 +56,7 @@ import com.qareeb.app.core.TrustedDevice
 import com.qareeb.app.data.Accent
 import com.qareeb.app.data.AppSettings
 import com.qareeb.app.data.ThemeMode
+import com.qareeb.app.data.WinterScene
 
 private const val REPO_URL = "https://github.com/praain/qareeb"
 
@@ -138,6 +139,31 @@ fun SettingsScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ThemeChip(stringResource(R.string.theme_snow), settings.mode == ThemeMode.Snow) {
                         onChange(settings.copy(mode = ThemeMode.Snow))
+                    }
+                }
+                // The two pictures belong to the snow theme, so the choice only shows up once that
+                // theme is on. Picking one keeps the theme and swaps the photograph behind it.
+                if (settings.mode == ThemeMode.Snow) {
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Text(
+                        text = stringResource(R.string.settings_snow_background),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ThemeChip(
+                            stringResource(R.string.snow_background_forest),
+                            settings.winterScene == WinterScene.Forest
+                        ) {
+                            onChange(settings.copy(winterScene = WinterScene.Forest))
+                        }
+                        ThemeChip(
+                            stringResource(R.string.snow_background_sunset),
+                            settings.winterScene == WinterScene.Sunset
+                        ) {
+                            onChange(settings.copy(winterScene = WinterScene.Sunset))
+                        }
                     }
                 }
                 Spacer(modifier = Modifier.height(16.dp))
@@ -389,6 +415,12 @@ fun SettingsScreen(
                     style = MaterialTheme.typography.labelSmall,
                     color = Ink.copy(alpha = 0.5f),
                     modifier = Modifier.padding(start = 4.dp, top = 4.dp)
+                )
+                Text(
+                    text = stringResource(R.string.settings_photo_credit_sunset),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Ink.copy(alpha = 0.5f),
+                    modifier = Modifier.padding(start = 4.dp, top = 2.dp)
                 )
             }
 
