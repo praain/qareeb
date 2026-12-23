@@ -382,6 +382,14 @@ fun SettingsScreen(
                 }) {
                     Text(stringResource(R.string.settings_repo))
                 }
+                // The Pexels licence does not ask for this. The photographer gave the picture for
+                // free, so the app says whose it is.
+                Text(
+                    text = stringResource(R.string.settings_photo_credit),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Ink.copy(alpha = 0.5f),
+                    modifier = Modifier.padding(start = 4.dp, top = 4.dp)
+                )
             }
 
             Spacer(modifier = Modifier.height(24.dp))

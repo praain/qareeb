@@ -52,7 +52,8 @@ fun AppBackground(modifier: Modifier = Modifier, animate: Boolean = true) {
 /** The colour the status and navigation bars take for the theme that is showing. */
 @Composable
 fun themeBarColor(): Color = when (LocalResolvedMode.current) {
-    ThemeMode.Snow -> Color(WINTER_SKY_TOP)
+    // The top of the winter photograph once the scrim is over it.
+    ThemeMode.Snow -> Color(0xFF1A1224)
     ThemeMode.Space -> Color(0xFF03050A)
     ThemeMode.Dark -> Color.Black
     else -> MaterialTheme.colorScheme.background

@@ -84,6 +84,7 @@
     <string name="theme_dark">داكن</string>
     <string name="theme_space">فضائي</string>
     <string name="theme_snow">تلج</string>
+    <string name="settings_photo_credit">صورة خلفية «تلج»: Chris F على Pexels، برخصة Pexels.</string>
     <string name="settings_accent">اللون الأساسي</string>
     <string name="accent_teal">أخضر مزرق</string>
     <string name="accent_blue">أزرق</string>

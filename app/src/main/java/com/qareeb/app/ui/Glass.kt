@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.qareeb.app.data.ThemeMode
 
 val GlassCorner = RoundedCornerShape(26.dp)
 
@@ -27,11 +28,13 @@ fun GlassCard(
     contentPadding: Int = 16,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val body = glassBody()
+    val rim = glassRim()
     Surface(
         modifier = modifier.clip(corner),
-        color = Ink.copy(alpha = 0.06f),
+        color = body,
         shape = corner,
-        border = BorderStroke(1.dp, Ink.copy(alpha = 0.10f))
+        border = BorderStroke(1.dp, rim)
     ) {
         Column(modifier = Modifier.padding(contentPadding.dp), content = content)
     }
@@ -41,9 +44,9 @@ fun GlassCard(
 fun GlassRow(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     Surface(
         modifier = modifier.clip(RoundedCornerShape(22.dp)),
-        color = Ink.copy(alpha = 0.05f),
+        color = glassBody(),
         shape = RoundedCornerShape(22.dp),
-        border = BorderStroke(1.dp, Ink.copy(alpha = 0.08f))
+        border = BorderStroke(1.dp, glassRim())
     ) {
         content()
     }
@@ -51,3 +54,19 @@ fun GlassRow(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
 
 @Composable
 fun GlassTextColor(): Color = MaterialTheme.colorScheme.onBackground
+
+/**
+ * How solid the glass is. Over the flat sky and the black theme a whisper is enough; over the winter
+ * photograph the cards need a little more body to sit apart from the scene behind them.
+ */
+@Composable
+private fun glassBody(): Color {
+    val onPhoto = LocalResolvedMode.current == ThemeMode.Snow
+    return Ink.copy(alpha = if (onPhoto) 0.12f else 0.06f)
+}
+
+@Composable
+private fun glassRim(): Color {
+    val onPhoto = LocalResolvedMode.current == ThemeMode.Snow
+    return Ink.copy(alpha = if (onPhoto) 0.18f else 0.10f)
+}
