@@ -12,8 +12,8 @@ android {
         applicationId = "com.qareeb.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 36
-        versionName = "0.2.25"
+        versionCode = 37
+        versionName = "0.2.26"
 
         ndk {
             // WebRTC ships native code for four ABIs; phones only need these two.

@@ -246,6 +246,14 @@
     <string name="wifi_info_connected">متصل</string>
     <string name="wifi_info_disconnected">غير متصل</string>
     <string name="wifi_info_refresh">تحديث</string>
+    <string name="probe_open">تشخيص اسم الشبكة</string>
+    <string name="probe_title">تشخيص اسم الشبكة</string>
+    <string name="probe_intro">الشاشة دي بتطلب إذن الأجهزة القريبة بس، من غير الموقع خالص، وبعدها بتطبع القيم اللي أندرويد بيرجّعها لاسم الشبكة زي ما هي بالحرف. مفيش أي تخمين ولا تفسير.</string>
+    <string name="probe_run">شغّل التشخيص (إذن الأجهزة القريبة)</string>
+    <string name="probe_refresh">حدّث القراءة</string>
+    <string name="probe_copy">انسخ التقرير</string>
+    <string name="probe_copied">اتنسخ</string>
+    <string name="probe_note">لو الاسم رجع زي ما هو، يبقى التطبيق يقدر يعرضه من غير موقع. ولو رجع «unknown ssid»، يبقى أندرويد على الموبايل ده بيحجبه، وده رد الجهاز نفسه مش كلام مني.</string>
     <string name="wifi_info_name_hidden">الاسم محتاج إذن الموقع</string>
     <string name="wifi_info_name_why">اسم الشبكة وحده هو اللي أندرويد بيخفيه عن أي تطبيق من غير إذن الموقع، في كل نسخاته. قوة الإشارة والباقي تحت شغالين من غيره.</string>
     <string name="wifi_info_name_allow">إظهار الاسم</string>

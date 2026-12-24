@@ -33,6 +33,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -90,7 +91,7 @@ private val UnknownGrey = Color(0xFF9E9E9E)
  * shown at all, because no phone can measure it.
  */
 @Composable
-fun WifiInfoScreen(peers: List<DeviceRow>, onBack: () -> Unit) {
+fun WifiInfoScreen(peers: List<DeviceRow>, onBack: () -> Unit, onOpenProbe: () -> Unit) {
     val context = LocalContext.current
     val monitor = remember { WifiMonitor(context) }
     val snapshot by monitor.snapshot.collectAsState()
@@ -431,6 +432,11 @@ fun WifiInfoScreen(peers: List<DeviceRow>, onBack: () -> Unit) {
             style = MaterialTheme.typography.labelSmall,
             color = Ink.copy(alpha = 0.55f)
         )
+
+        // The way to settle it with a reading instead of an argument.
+        TextButton(onClick = onOpenProbe) {
+            Text(stringResource(R.string.probe_open), fontSize = 13.sp)
+        }
         Spacer(modifier = Modifier.height(40.dp))
     }
 }

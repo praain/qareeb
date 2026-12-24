@@ -154,6 +154,7 @@ private fun QareebRoot(viewModel: QareebViewModel, state: UiState) {
         state.call.state != CallState.Idle || state.call.failed -> "call"
         state.profile == null -> "onboarding"
         state.activePeerId != null -> "chat"
+        state.ssidProbeOpen -> "probe"
         state.wifiInfoOpen -> "wifi"
         state.sharedFoldersOpen -> "shared"
         else -> "tab:${state.tab.name}"
@@ -195,9 +196,12 @@ private fun QareebRoot(viewModel: QareebViewModel, state: UiState) {
                 onBack = viewModel::closeSharedFolders
             )
 
+            key == "probe" -> SsidProbeScreen(onBack = viewModel::closeSsidProbe)
+
             key == "wifi" -> WifiInfoScreen(
                 peers = state.devices,
-                onBack = viewModel::closeWifiInfo
+                onBack = viewModel::closeWifiInfo,
+                onOpenProbe = viewModel::openSsidProbe
             )
 
             key == "chat" -> Box(modifier = Modifier.fillMaxSize()) {

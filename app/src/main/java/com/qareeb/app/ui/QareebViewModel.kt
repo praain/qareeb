@@ -86,6 +86,8 @@ data class UiState(
     val ftpAddress: String = "",
     val tab: Tab = Tab.Home,
     val wifiInfoOpen: Boolean = false,
+    /** The on-device diagnostic that prints what the platform returns about the network name. */
+    val ssidProbeOpen: Boolean = false,
     val trustedDevices: List<TrustedDevice> = emptyList(),
     val trustRequest: TrustRequest? = null,
     val sharedFolders: List<SharedFolder> = emptyList(),
@@ -481,6 +483,14 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
 
     fun closeWifiInfo() {
         _state.value = _state.value.copy(wifiInfoOpen = false)
+    }
+
+    fun openSsidProbe() {
+        _state.value = _state.value.copy(ssidProbeOpen = true)
+    }
+
+    fun closeSsidProbe() {
+        _state.value = _state.value.copy(ssidProbeOpen = false)
     }
 
     /** The owner paired the device: it keeps a token and from now on pulls with nothing shown. */
