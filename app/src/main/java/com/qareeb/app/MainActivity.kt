@@ -66,6 +66,7 @@ import com.qareeb.app.ui.WifiInfoScreen
 import com.qareeb.app.ui.QareebTheme
 import com.qareeb.app.ui.QareebViewModel
 import com.qareeb.app.ui.SettingsScreen
+import com.qareeb.app.ui.SsidProbeScreen
 import com.qareeb.app.ui.SharedFoldersScreen
 import com.qareeb.app.ui.AppBackground
 import com.qareeb.app.ui.LocalResolvedMode

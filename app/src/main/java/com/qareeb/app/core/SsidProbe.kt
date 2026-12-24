@@ -80,9 +80,6 @@ object SsidProbe {
             out.appendLine("null")
         } else {
             out.appendLine("wifi transport: " + caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI))
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                out.appendLine("caps.getSsid(): " + runCatching { caps.ssid }.getOrElse { threw(it) })
-            }
             val transport = runCatching { caps.transportInfo as? WifiInfo }.getOrNull()
             if (transport == null) {
                 out.appendLine("transportInfo: null")
