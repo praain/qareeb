@@ -1,6 +1,8 @@
 package com.qareeb.app.ui
 
 import android.content.Context
+import android.content.Intent
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
@@ -107,10 +109,27 @@ fun WifiInfoScreen(peers: List<DeviceRow>, onBack: () -> Unit) {
     }
     var calibrationNote by remember { mutableStateOf(0) }
 
+    // Set when the tap that triggered the permission dialog was the measurement button, so the
+    // measurement runs the moment the grant lands instead of making him tap twice.
+    var pendingRanging by remember { mutableStateOf(false) }
+
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
-    ) {
+    ) { result ->
         monitor.refresh()
+        if (pendingRanging) {
+            pendingRanging = false
+            if (result[android.Manifest.permission.ACCESS_FINE_LOCATION] == true) {
+                ranging = true
+                scope.launch {
+                    // Read again after the grant: the access point address only becomes visible now.
+                    rangingResult = probe.measure(monitor.read().bssid)
+                    ranging = false
+                }
+            } else {
+                rangingResult = RttResult(null, RttReason.NoPermission)
+            }
+        }
     }
 
     // The work starts when the screen appears and stops the moment it goes away: no timer, no
@@ -155,28 +174,6 @@ fun WifiInfoScreen(peers: List<DeviceRow>, onBack: () -> Unit) {
 
         Spacer(modifier = Modifier.height(6.dp))
 
-        if (!snapshot.permissionGranted) {
-            NoticeCard(
-                title = stringResource(R.string.wifi_info_perm_title),
-                body = stringResource(R.string.wifi_info_perm_body),
-                action = stringResource(R.string.wifi_info_perm_button),
-                onAction = {
-                    permissionLauncher.launch(
-                        (PERM_LOCATION + listOfNotNull(PERM_WIFI_NEARBY)).toTypedArray()
-                    )
-                }
-            )
-            Spacer(modifier = Modifier.height(12.dp))
-        } else if (!snapshot.locationEnabled) {
-            NoticeCard(
-                title = stringResource(R.string.wifi_info_location_off_title),
-                body = stringResource(R.string.wifi_info_location_off),
-                action = null,
-                onAction = {}
-            )
-            Spacer(modifier = Modifier.height(12.dp))
-        }
-
         // The network itself.
         GlassCard(modifier = Modifier.fillMaxWidth()) {
             Text(
@@ -187,7 +184,7 @@ fun WifiInfoScreen(peers: List<DeviceRow>, onBack: () -> Unit) {
             Spacer(modifier = Modifier.height(4.dp))
             Text(
                 text = snapshot.ssid ?: if (snapshot.connected) {
-                    stringResource(R.string.wifi_info_unavailable)
+                    stringResource(R.string.wifi_info_name_hidden)
                 } else {
                     stringResource(R.string.wifi_info_disconnected)
                 },
@@ -197,6 +194,44 @@ fun WifiInfoScreen(peers: List<DeviceRow>, onBack: () -> Unit) {
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
+            // The name is the one field Android keeps behind location, and it does so on every
+            // version: it stays redacted until the app holds fine location and the phone's location
+            // switch is on, and no other permission unlocks it. So the ask lives here, beside the
+            // name, and only if he taps it. Opening this screen asks for nothing.
+            if (snapshot.ssid == null && snapshot.connected) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = stringResource(R.string.wifi_info_name_why),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Ink.copy(alpha = 0.6f)
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = {
+                        if (!snapshot.permissionGranted) {
+                            permissionLauncher.launch(
+                                (PERM_LOCATION + listOfNotNull(PERM_WIFI_NEARBY)).toTypedArray()
+                            )
+                        } else {
+                            runCatching {
+                                context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+                            }
+                        }
+                    },
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text(
+                        text = stringResource(
+                            if (!snapshot.permissionGranted) {
+                                R.string.wifi_info_name_allow
+                            } else {
+                                R.string.wifi_info_name_open_location
+                            }
+                        ),
+                        fontSize = 13.sp
+                    )
+                }
+            }
             Spacer(modifier = Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 StatusDot(online = snapshot.connected)
@@ -313,6 +348,15 @@ fun WifiInfoScreen(peers: List<DeviceRow>, onBack: () -> Unit) {
             Button(
                 onClick = {
                     if (ranging) return@Button
+                    // A real measurement is the one place the platform demands location, so it is
+                    // the one place the app asks for it, and only after a tap.
+                    if (!snapshot.permissionGranted) {
+                        pendingRanging = true
+                        permissionLauncher.launch(
+                            (PERM_LOCATION + listOfNotNull(PERM_WIFI_NEARBY)).toTypedArray()
+                        )
+                        return@Button
+                    }
                     ranging = true
                     scope.launch {
                         rangingResult = probe.measure(snapshot.bssid)
@@ -623,31 +667,3 @@ private fun DetailRow(label: String, value: String?, monospace: Boolean = false)
     }
 }
 
-@Composable
-private fun NoticeCard(
-    title: String,
-    body: String,
-    action: String?,
-    onAction: () -> Unit
-) {
-    GlassCard(modifier = Modifier.fillMaxWidth()) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold,
-            color = Ink
-        )
-        Spacer(modifier = Modifier.height(4.dp))
-        Text(
-            text = body,
-            style = MaterialTheme.typography.bodySmall,
-            color = Ink.copy(alpha = 0.7f)
-        )
-        if (action != null) {
-            Spacer(modifier = Modifier.height(10.dp))
-            Button(onClick = onAction, shape = RoundedCornerShape(12.dp)) {
-                Text(action)
-            }
-        }
-    }
-}

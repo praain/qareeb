@@ -57,9 +57,7 @@ import com.qareeb.app.ui.DistanceInfoDialog
 import com.qareeb.app.ui.OnboardingScreen
 import com.qareeb.app.ui.Ask
 import com.qareeb.app.ui.PERM_CAMERA
-import com.qareeb.app.ui.PERM_LOCATION
 import com.qareeb.app.ui.PERM_MIC
-import com.qareeb.app.ui.PERM_WIFI_NEARBY
 import com.qareeb.app.ui.PERM_NOTIFICATIONS
 import com.qareeb.app.ui.PermissionAsker
 import com.qareeb.app.ui.isGranted
@@ -150,7 +148,6 @@ private fun QareebRoot(viewModel: QareebViewModel, state: UiState) {
     )
     val micReason = stringResource(R.string.perm_reason_mic)
     val videoReason = stringResource(R.string.perm_reason_video)
-    val locationReason = stringResource(R.string.perm_reason_location)
     val notificationsReason = stringResource(R.string.perm_reason_notifications)
 
     val screen = when {
@@ -221,10 +218,10 @@ private fun QareebRoot(viewModel: QareebViewModel, state: UiState) {
                     localIp = viewModel.localIp,
                     deviceId = viewModel.deviceId,
                     onOpenChat = viewModel::openChat,
-                    onOpenWifiInfo = {
-                        val permissions = PERM_LOCATION + listOfNotNull(PERM_WIFI_NEARBY)
-                        asker.request(permissions, locationReason) { viewModel.openWifiInfo() }
-                    },
+                    // Opening the network screen asks for nothing. Android keeps only the
+                    // network name behind location, so the screen shows everything else and asks
+                    // for location there, if and when he wants the name or a measurement.
+                    onOpenWifiInfo = viewModel::openWifiInfo,
                     onTab = viewModel::selectTab
                 )
 

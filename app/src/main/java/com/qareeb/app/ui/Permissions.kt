@@ -32,8 +32,12 @@ val PERM_NOTIFICATIONS: String? =
     }
 
 /**
- * Location: never required. Android only hands over the Wi-Fi network name and signal strength to
- * an app that holds it, so refusing costs the network name, not the app.
+ * Location: never required. Android withholds exactly one field from the Wi-Fi screen without it,
+ * the network name (the access point address goes with it), and it withholds it on every version:
+ * WifiServiceImpl.getConnectionInfo only clears that redaction for an app that passes the same
+ * check as scan results, which is fine location plus the system location switch. Signal strength,
+ * band and the addresses need nothing. So refusing costs the name, and the one real measurement
+ * asks for it at the moment it is tapped.
  */
 val PERM_LOCATION: List<String> = listOf(
     Manifest.permission.ACCESS_FINE_LOCATION,

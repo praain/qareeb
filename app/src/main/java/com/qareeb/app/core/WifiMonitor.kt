@@ -150,17 +150,21 @@ class WifiMonitor(private val context: Context) {
             null
         }
 
-        // Without the permission and the location switch, Android reports an unknown network and a
-        // dummy address, so those are dropped instead of being shown as if they were real.
-        val readable = permissionGranted && locationEnabled
+        // Android withholds exactly two things from this object: the network name and the access
+        // point address. It keeps them redacted unless the caller passes the same check that
+        // guards scan results, which is the fine location permission plus the system location
+        // switch being on (WifiServiceImpl.getConnectionInfo clears the redaction only after
+        // enforceCanAccessScanResults succeeds). Signal strength, frequency, the addresses and the
+        // routes are not withheld, so they are read whether location is on or not.
+        val nameReadable = permissionGranted && locationEnabled
 
-        val ssid = if (connected && readable) {
+        val ssid = if (connected && nameReadable) {
             info?.ssid?.trim('"')?.takeIf { it.isNotEmpty() && it != UNKNOWN_SSID }
         } else {
             null
         }
-        val bssid = if (connected && readable) cleanAddress(info?.bssid) else null
-        val rssi = if (connected && readable) info?.rssi?.takeIf { it < 0 } else null
+        val bssid = if (connected && nameReadable) cleanAddress(info?.bssid) else null
+        val rssi = if (connected) info?.rssi?.takeIf { it < 0 } else null
         val frequency = if (connected) info?.frequency?.takeIf { it > 0 } else null
 
         val addresses = link?.linkAddresses.orEmpty()

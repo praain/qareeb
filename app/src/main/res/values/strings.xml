@@ -66,7 +66,7 @@
     <string name="perm_denied_body">الميزة دي محتاجة الإذن ده. باقي التطبيق شغال عادي.</string>
     <string name="perm_reason_mic">المكالمة محتاجة إذن المايك عشان يسمعك الطرف التاني.</string>
     <string name="perm_reason_video">مكالمة الفيديو محتاجة المايك والكاميرا.</string>
-    <string name="perm_reason_location">عشان نعرض اسم شبكة الواي فاي وقوتها. من غير الإذن هنكتب إن الاسم غير متاح.</string>
+    <string name="perm_reason_location">عشان نعرض اسم شبكة الواي فاي. قوة الإشارة بتظهر من غيره.</string>
     <string name="perm_reason_notifications">عشان تعرف لو جاتلك رسالة أو مكالمة والتطبيق في الخلفية.</string>
     <string name="intro_1">محادثة بين أجهزتك على نفس الواي فاي.</string>
     <string name="intro_2">ابعت أي ملف من تليفون للتاني أو للاب.</string>
@@ -246,11 +246,10 @@
     <string name="wifi_info_connected">متصل</string>
     <string name="wifi_info_disconnected">غير متصل</string>
     <string name="wifi_info_refresh">تحديث</string>
-    <string name="wifi_info_perm_title">صلاحية الموقع مطلوبة</string>
-    <string name="wifi_info_perm_body">أندرويد ما بيدّيش اسم الشبكة ولا قوة الإشارة إلا لما التطبيق ياخد صلاحية الموقع.</string>
-    <string name="wifi_info_perm_button">السماح بالموقع</string>
-    <string name="wifi_info_location_off_title">خدمة الموقع مقفولة</string>
-    <string name="wifi_info_location_off">أندرويد مخبّي اسم الشبكة وقوتها لما خدمة الموقع تكون مقفولة. افتحها من الشريط العلوي وهتظهر هنا.</string>
+    <string name="wifi_info_name_hidden">الاسم محتاج إذن الموقع</string>
+    <string name="wifi_info_name_why">اسم الشبكة وحده هو اللي أندرويد بيخفيه عن أي تطبيق من غير إذن الموقع، في كل نسخاته. قوة الإشارة والباقي تحت شغالين من غيره.</string>
+    <string name="wifi_info_name_allow">إظهار الاسم</string>
+    <string name="wifi_info_name_open_location">افتح خدمة الموقع</string>
     <string name="wifi_info_note">قوة الإشارة بتتأثر بالحيطان والأثاث والتداخل، فالمسافة التقديرية تقريب مش قياس. القياس الحقيقي بالـ RTT هو الوحيد اللي بيطلع متر.</string>
     <string name="home_network_info">معلومات الشبكة</string>
     <!-- paired devices -->

@@ -5,8 +5,9 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <!-- Ranging (Wi-Fi RTT) on Android 13 and later. Declared without neverForLocation on
-         purpose: the network name and the access point are still needed, and that flag would
-         withhold them. -->
+         purpose: a real distance in metres is derived from Wi-Fi signals, so asserting that this
+         app never derives location from Wi-Fi would be false. The flag would not unlock the
+         network name either: that stays behind fine location on every version. -->
     <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
