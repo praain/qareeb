@@ -51,6 +51,8 @@ os.makedirs(os.path.join(root, "Camera"))
 os.makedirs(os.path.join(root, "Downloads"))
 os.makedirs(os.path.join(root, "Camera", "2026"))
 for path, text in ((os.path.join(root, "Qareeb", "note.txt"), "from the app's own folder\n"),
+                   (os.path.join(root, "صور العيد", "صورة 1.jpg"), "arabic with a space\n"),
+                   (os.path.join(root, "Camera", "IMG 2.jpg"), "space in the name\n"),
                    (os.path.join(root, "Camera", "IMG_1.jpg"), "jpeg one\n"),
                    (os.path.join(root, "Camera", "IMG_2.jpg"), "jpeg two\n"),
                    (os.path.join(root, "Camera", "2026", "IMG_3.jpg"), "jpeg three\n"),
@@ -89,6 +91,23 @@ check("a file inside a folder is a file, not a folder",
 check("a folder inside a folder is still a folder",
       camera_names.get("2026", {}).get("dir") is True, camera_names.get("2026"))
 
+# -- names with spaces, Arabic ones included ------------------------------
+# The phone's name is the phone's name: a client that tidies it up asks for a
+# file that is not there and gets 550 for something sitting right in front of it.
+check("a name with a space reaches the phone unchanged",
+      core.ftp_join("صور العيد", "صورة 1.jpg") == "صور العيد/صورة 1.jpg",
+      core.ftp_join("صور العيد", "صورة 1.jpg"))
+space_root = {entry["name"]: entry for entry in core.ftp_entries("127.0.0.1", "", port=port)}
+check("a shared folder with a space is listed by its real name", "صور العيد" in space_root,
+      list(space_root))
+arabic = {entry["name"]: entry for entry in core.ftp_entries("127.0.0.1", "صور العيد", port=port)}
+check("and the file inside keeps its space", "صورة 1.jpg" in arabic, list(arabic))
+space_file = core.ftp_download("127.0.0.1", "صور العيد/صورة 1.jpg", os.path.join(base, "space"),
+                              port=port)
+check("a file whose name has a space downloads",
+      os.path.isfile(space_file) and open(space_file, encoding="utf-8").read().strip()
+      == "arabic with a space", space_file)
+
 # -- pulling one file from inside a shared folder -------------------------
 target = os.path.join(base, "laptop")
 os.makedirs(target)
@@ -112,9 +131,10 @@ check("downloading a folder is refused by the server, which is why it looked lik
 check("a name of .. builds nothing at all",
       core.ftp_join("Camera", "..") == "" and core.ftp_join("", ".") == "",
       (core.ftp_join("Camera", ".."), core.ftp_join("", ".")))
-check("a name with a separator cannot be built",
-      core.ftp_join("Camera", "../../etc/passwd").count("/") == 1,
-      core.ftp_join("Camera", "../../etc/passwd"))
+check("a name carrying its own separator is refused outright",
+      core.ftp_join("Camera", "../../etc/passwd") == ""
+      and core.ftp_join("Camera", "sub/file.txt") == "",
+      (core.ftp_join("Camera", "../../etc/passwd"), core.ftp_join("Camera", "sub/file.txt")))
 # The server clamps instead of climbing: "../.." lands on its own root, so the
 # answer is the root's listing and never the folder above it.
 try:
@@ -145,7 +165,7 @@ def walk(folder, left):
 
 walk("", 3)
 check("pull-everything from the root reaches the files inside the shared folders",
-      len(pulled) == 5, pulled)
+      len(pulled) == 7, pulled)
 check("and keeps the folder names so two files with one name do not collide",
       all(os.path.isfile(path) for path in pulled)
       and any(os.sep + "Camera" + os.sep in path for path in pulled), pulled)

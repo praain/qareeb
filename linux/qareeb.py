@@ -1884,18 +1884,21 @@ def parse_list_line(line):
 def ftp_join(path, name):
     """A path on the phone built from a folder and one name, with no way out.
 
-    An empty answer means the name cannot be used at all: a name of ".." would
-    build a path that walks up, and the client must not build what it would then
-    have to refuse.
+    The name goes to the phone exactly as the phone spelled it. It is *not*
+    passed through `safe_name`: that one makes a name safe for a local disk, and
+    using it here renames the file on the way over - "IMG 2.jpg" becomes
+    "IMG_2.jpg" and the server answers 550 for a file that is right there. Only
+    what would change which folder is meant is refused: an empty name, "." or
+    "..", and anything carrying a separator of its own.
     """
-    if str(name).strip() in (".", "..", ""):
+    raw = str(name)
+    if raw.strip() in (".", "..", "") or "/" in raw or "\\" in raw or "\x00" in raw:
         return ""
-    name = safe_name(name)
     folder = str(path or "").strip("/")
     if not folder:
-        return name
+        return raw
     parts = [part for part in folder.split("/") if part and part not in (".", "..")]
-    return "/".join(parts + [name])
+    return "/".join(parts + [raw])
 
 
 def ftp_entries(host, path="", port=FTP_PORT, timeout=10, user=None, password=None):
