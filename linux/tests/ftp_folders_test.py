@@ -53,6 +53,7 @@ os.makedirs(os.path.join(root, "Camera", "2026"))
 for path, text in ((os.path.join(root, "Qareeb", "note.txt"), "from the app's own folder\n"),
                    (os.path.join(root, "صور العيد", "صورة 1.jpg"), "arabic with a space\n"),
                    (os.path.join(root, "Camera", "IMG 2.jpg"), "space in the name\n"),
+                   (os.path.join(root, "Downloads", "IMG_1.jpg"), "the other IMG_1\n"),
                    (os.path.join(root, "Camera", "IMG_1.jpg"), "jpeg one\n"),
                    (os.path.join(root, "Camera", "IMG_2.jpg"), "jpeg two\n"),
                    (os.path.join(root, "Camera", "2026", "IMG_3.jpg"), "jpeg three\n"),
@@ -165,11 +166,27 @@ def walk(folder, left):
 
 walk("", 3)
 check("pull-everything from the root reaches the files inside the shared folders",
-      len(pulled) == 7, pulled)
+      len(pulled) == 8, pulled)
 check("and keeps the folder names so two files with one name do not collide",
       all(os.path.isfile(path) for path in pulled)
       and any(os.sep + "Camera" + os.sep in path for path in pulled), pulled)
 check("the nested folder came too", any(path.endswith("IMG_3.jpg") for path in pulled), pulled)
+
+# -- two files with one name, and pulling the same one twice --------------
+same = os.path.join(base, "same")
+first = core.ftp_download("127.0.0.1", "Camera/IMG_1.jpg", same, port=port)
+second = core.ftp_download("127.0.0.1", "Downloads/IMG_1.jpg", same, port=port)
+check("two files with one name from two folders both survive",
+      first != second and os.path.isfile(first) and os.path.isfile(second), (first, second))
+check("the second one is kept beside the first, not over it",
+      "(2)" in os.path.basename(second), os.path.basename(second))
+check("and neither file lost its bytes",
+      open(first, encoding="utf-8").read() == "jpeg one\n"
+      and open(second, encoding="utf-8").read() == "the other IMG_1\n",
+      (open(first, encoding="utf-8").read(), open(second, encoding="utf-8").read()))
+again = core.ftp_download("127.0.0.1", "Camera/IMG_1.jpg", same, port=port)
+check("pulling the same file again is a no-op, not a second copy",
+      again == first and len(os.listdir(same)) == 2, os.listdir(same))
 
 # -- the advice fits where it is read ------------------------------------
 window_hint = core.ftp_hint(Exception("530 Login incorrect"), window=True)

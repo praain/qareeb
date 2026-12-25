@@ -113,6 +113,38 @@ check("and its SHA-256 matches the original",
       tf.sha256_file(landed) == EXPECTED)
 check("the .part is gone once the file is whole", not os.path.isfile(part))
 
+# -- a second file with the same name, and the same file asked for again ----
+# The queue used to write over whatever held that name, so pulling IMG_1.jpg from
+# two folders on the phone kept only the second one.
+other = bytes(range(256)) * 400
+os.makedirs(os.path.join(phone_dir, "two"), exist_ok=True)
+with open(os.path.join(phone_dir, "two", "big.bin"), "wb") as handle:
+    handle.write(other)
+twin = os.path.join(base, "twin")
+os.makedirs(twin)
+twin_window = Window(twin)
+first_twin = gui_mod.App._pull_one(twin_window, tf.Job("big.bin", os.path.join(twin, "big.bin"),
+                                                      len(DATA), "in", None, "/big.bin", "dev"),
+                                   "127.0.0.1", port, None, None, lambda done, size=None: None,
+                                   lambda: False)
+second_twin = gui_mod.App._pull_one(twin_window, tf.Job("big.bin", os.path.join(twin, "big.bin"),
+                                                        len(other), "in", None, "/two/big.bin", "dev"),
+                                    "127.0.0.1", port, None, None, lambda done, size=None: None,
+                                    lambda: False)
+check("two phone files that share a name both survive in the queue",
+      first_twin.get("path") != second_twin.get("path")
+      and open(first_twin["path"], "rb").read() == DATA
+      and open(second_twin["path"], "rb").read() == other,
+      (first_twin, second_twin))
+check("the second one is numbered beside the first",
+      "(2)" in os.path.basename(second_twin.get("path", "")), second_twin)
+again_twin = gui_mod.App._pull_one(twin_window, tf.Job("big.bin", os.path.join(twin, "big.bin"),
+                                                       len(DATA), "in", None, "/big.bin", "dev"),
+                                   "127.0.0.1", port, None, None, lambda done, size=None: None,
+                                   lambda: False)
+check("asking for a file that is already here finishes the job without copying it again",
+      again_twin.get("already") is True and len(os.listdir(twin)) == 2, (again_twin, os.listdir(twin)))
+
 # -- a stale part that does not belong to this file -------------------------
 # The offset on disk is trusted for resuming, so a .part left by something else
 # produces a file that does not hash to the original. That is what the hash check

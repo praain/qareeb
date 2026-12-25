@@ -1844,12 +1844,30 @@ def ftp_upload(host, path, remote_name=None, port=FTP_PORT, timeout=30, user=Non
 
 
 def ftp_download(host, remote_path, target_dir, port=FTP_PORT, timeout=30, user=None, password=None):
-    """Fetch one file from a Qareeb FTP server."""
+    """Fetch one file from a Qareeb FTP server, never over an older file of that name.
+
+    Two folders on the phone can hold a file with the same name - IMG_0001.jpg in
+    Camera and another in Downloads - and a download used to open the target with
+    "wb", so the second one silently destroyed the first. Now a file that is
+    already there with the same byte count is the same file and is left alone,
+    and one with a different size gets a numbered name beside it. Pulling twice
+    is therefore harmless, and pulling two different files loses neither.
+    """
     os.makedirs(target_dir, exist_ok=True)
-    local = os.path.join(target_dir, os.path.basename(remote_path.rstrip("/")) or "download")
+    name = os.path.basename(remote_path.rstrip("/")) or "download"
+    local = os.path.join(target_dir, name)
     with ftp_client() as client:
         client.connect(host, port, timeout=timeout)
         ftp_login(client, user, password)
+        remote_size = None
+        try:
+            remote_size = client.size(remote_path)
+        except ftplib.all_errors:
+            remote_size = None
+        if os.path.isfile(local):
+            if remote_size is not None and os.path.getsize(local) == remote_size:
+                return local
+            local = free_path(local)
         with open(local, "wb") as handle:
             client.retrbinary("RETR " + remote_path, handle.write)
     return local

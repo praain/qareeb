@@ -622,6 +622,15 @@ class App:
         name = os.path.basename(job.remote_path.rstrip("/")) or job.name
         local = os.path.join(self.recv, name)
         part = local + ".part"
+        # A file of that name already here is not overwritten: the same size means
+        # it is the same file and the job is already done, and a different size
+        # gets a numbered name so pulling two files that share a name loses
+        # neither. An interrupted pull keeps its own name, so it can still resume.
+        if not os.path.isfile(part) and os.path.isfile(local):
+            if job.size and os.path.getsize(local) == job.size:
+                return {"path": local, "done": job.size, "already": True}
+            local = core.free_path(local)
+            part = local + ".part"
         offset = 0
         if os.path.isfile(part):
             try:
