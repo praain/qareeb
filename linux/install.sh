@@ -40,9 +40,16 @@ fetch() {
 
 fetch qareeb.py "$DEST/qareeb"
 fetch qareeb_gui.py "$DEST/qareeb-gui"
-# The window reads its network picture from this module; without it the tab says so.
-fetch qareeb_net.py "$DEST/qareeb_net.py"
-fetch qareeb_wifi.py "$DEST/qareeb_wifi.py"
+
+# Every module the window loads beside itself. Each one is optional to the code
+# (a missing module makes its feature say so instead of crashing), which is
+# exactly why leaving one out of the install is easy to miss: the app still
+# starts, and quietly loses that feature. Adding a module to the repository
+# means adding it to this list.
+MODULES="qareeb_net qareeb_wifi qareeb_secure qareeb_registry qareeb_transfer qareeb_events"
+for module in $MODULES; do
+    fetch "$module.py" "$DEST/$module.py"
+done
 chmod +x "$DEST/qareeb" "$DEST/qareeb-gui"
 
 # The app's own icon, when the repository has it. Without it the entry keeps a
@@ -86,8 +93,13 @@ fi
 echo "installed:"
 echo "  $DEST/qareeb-gui   the window (also in your applications menu as قريب)"
 echo "  $DEST/qareeb       the command-line client"
-echo "  $DEST/qareeb_net.py  the network reading module (used by the window)"
-echo "  $DEST/qareeb_wifi.py the Wi-Fi history, chart and distance estimate"
+for module in $MODULES; do
+    if [ -f "$DEST/$module.py" ]; then
+        echo "  $DEST/$module.py"
+    else
+        echo "  MISSING: $module.py" >&2
+    fi
+done
 if [ "$icon" = "qareeb" ]; then
     echo "  $ICONS/qareeb.png  the icon in your applications menu"
 fi

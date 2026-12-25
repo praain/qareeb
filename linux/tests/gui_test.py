@@ -32,6 +32,15 @@ def check(name, ok, detail=""):
     print(("PASS  " if ok else "FAIL  ") + name + ("" if ok else "  -- " + str(detail)[-900:]))
 
 
+def free_port():
+    import socket
+    probe = socket.socket()
+    probe.bind(("127.0.0.1", 0))
+    port = probe.getsockname()[1]
+    probe.close()
+    return port
+
+
 def start(cmd, env=None):
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                             bufsize=1, env=env, stdin=subprocess.PIPE)
@@ -95,6 +104,47 @@ def main():
           installer.returncode == 0 and version.returncode == 0
           and version.stdout.strip() == "qareeb-gui 0.2.0",
           installer.stdout + installer.stderr + version.stdout + version.stderr)
+
+    # A module missing from the install does not crash the window: its loader
+    # returns None and that one feature quietly goes away. That is how the
+    # installer once shipped two of the six modules and still "worked".
+    import re
+    source_text = open(GUI, encoding="utf-8").read()
+    needed = sorted(set(re.findall(r"import (qareeb_[a-z_]+)", source_text)))
+    installed_dir = os.path.dirname(installed_gui)
+    present = set(os.listdir(installed_dir))
+    missing = [name + ".py" for name in needed if (name + ".py") not in present]
+    check("the install brings every module the window imports (%d of them)" % len(needed),
+          len(needed) >= 6 and not missing, (needed, missing))
+
+    # And the modules it brought actually load, read through the app itself.
+    probe_port = free_port()
+    probe = subprocess.Popen([installed_gui, "--no-browser", "--port", str(probe_port),
+                              "--name", "clean install"], stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL,
+                             env=dict(os.environ, HOME=install_home))
+    live = {}
+    try:
+        deadline = time.time() + 20
+        while time.time() < deadline:
+            try:
+                live = {"secure": get("http://127.0.0.1:%d/api/secure" % probe_port),
+                        "devices": get("http://127.0.0.1:%d/api/devices" % probe_port),
+                        "transfers": get("http://127.0.0.1:%d/api/transfers" % probe_port)}
+                break
+            except Exception:
+                time.sleep(0.4)
+    finally:
+        probe.terminate()
+        try:
+            probe.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            probe.kill()
+    check("a clean install has its TLS identity, registry, transfer queue and events",
+          bool((live.get("secure") or {}).get("available"))
+          and bool((live.get("devices") or {}).get("available"))
+          and bool((live.get("transfers") or {}).get("available")),
+          json.dumps(live, ensure_ascii=False)[:500])
     phone_dir = os.path.join(base, "phone")
     laptop_dir = os.path.join(base, "laptop")
     os.makedirs(phone_dir)
