@@ -91,6 +91,12 @@ def main():
           all(token in panel for token in ('id="setRequireSig"', 'data-i18n="notify.switch"',
                                            'data-i18n="set.save"', 'data-i18n-ph="set.optional"')))
 
+    check("every time and date on the page uses the language's locale",
+          'toLocaleTimeString("ar-EG"' not in source
+          and 'toLocaleString("ar-EG"' not in source
+          and source.count('lang === "ar" ? "ar-EG" : "en-GB"') >= 3,
+          source.count('lang === "ar" ? "ar-EG" : "en-GB"'))
+
     check("the call box translates the server's reasons",
           "call.error ? serverText(call.error)" in source and "function serverText(" in source)
 

@@ -2359,8 +2359,14 @@ PAGE = r"""<!doctype html>
   .panel.active { display: flex; }
   .messages { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding: 4px; }
   .messages.drag { outline: 2px dashed var(--primary); outline-offset: -6px; border-radius: 14px; background: var(--primary-soft); }
-  .bubble { max-width: 70%; padding: 9px 13px; border-radius: 14px; background: var(--surface); border: 1px solid var(--outline); line-height: 1.5; word-wrap: break-word; }
+  /* fit-content, because a two-word message was being drawn as a 70%-wide box:
+     the column stretches its children and max-width only capped the stretch. */
+  .bubble { max-width: 70%; width: fit-content; padding: 9px 13px; border-radius: 14px; background: var(--surface); border: 1px solid var(--outline); line-height: 1.5; word-wrap: break-word; }
   .bubble.mine { align-self: flex-start; background: var(--primary-soft); border-color: transparent; }
+  /* The other side's messages sit at the far edge, so the two sides are told apart
+     by position and not only by colour. Logical edges, so Arabic and English
+     mirror each other instead of one of them looking wrong. */
+  .bubble:not(.mine):not(.system) { align-self: flex-end; }
   .bubble.system { align-self: center; background: transparent; border: none; color: var(--muted); font-size: 12px; }
   .bubble .time { display: block; font-size: 11px; color: var(--muted); margin-top: 4px; }
   .bubble .fname { font-weight: 600; }
@@ -4260,7 +4266,10 @@ function size(n) {
   return (i ? v.toFixed(1) : v) + " " + u[i];
 }
 function clock(ms) {
-  return new Date(ms || Date.now()).toLocaleTimeString("ar-EG", {hour: "2-digit", minute: "2-digit"});
+  // The language decides the digits too: a chat time of "١٠:٥١ ص" in the English
+  // window is the same defect as an Arabic label there.
+  const locale = lang === "ar" ? "ar-EG" : "en-GB";
+  return new Date(ms || Date.now()).toLocaleTimeString(locale, {hour: "2-digit", minute: "2-digit"});
 }
 async function api(path, body, isForm) {
   const opts = {method: body ? "POST" : "GET"};
@@ -4460,7 +4469,7 @@ function paneRow(entry, side) {
   const picked = (side === "phone" ? phoneSel : localSel).has(entry.path);
   const box = entry.dir ? "" : `<input type="checkbox" class="pick" data-side="${side}" data-path="${esc(entry.path)}" data-size="${entry.size || 0}"${picked ? " checked" : ""}>`;
   return `<div class="fileitem" data-side="${side}" data-path="${esc(entry.path)}" data-dir="${entry.dir ? "1" : ""}">
-    ${box}<span>${entry.dir ? "📁" : "📄"}</span><span class="grow">${esc(entry.name)}</span>
+    ${box}<span>${entry.dir ? "▸" : ""}</span><span class="grow">${esc(entry.name)}</span>
     <span class="hint mono" dir="ltr">${entry.dir ? "" : humanSize(entry.size)}</span></div>`;
 }
 
@@ -5190,7 +5199,9 @@ function renderFiles() {
   } else {
     list.innerHTML = filesEntries.map(e => {
       const full = filesJoin(filesPath, e.name);
-      const icon = e.dir ? "📁" : "📄";
+      // Text markers, not emoji: an emoji font is not on every Linux install and a
+      // missing one draws an empty box in front of every file.
+      const icon = e.dir ? "▸" : "";
       const left = e.dir
         ? '<span class="badge">مجلد</span>'
         : '<span class="hint mono" dir="ltr">' + humanSize(e.size) + '</span>';
@@ -5283,7 +5294,7 @@ async function loadDirs(path) {
     dirDirs = res.dirs || [];
     document.getElementById("dirPath").textContent = dirPath;
     document.getElementById("dirList").innerHTML = dirDirs.length
-      ? dirDirs.map(d => '<div class="fileitem" data-dir="' + esc(d.path) + '"><span>📁</span><span class="grow">' +
+      ? dirDirs.map(d => '<div class="fileitem" data-dir="' + esc(d.path) + '"><span>▸</span><span class="grow">' +
           esc(d.name) + '</span></div>').join("")
       : '<div class="empty">مفيش مجلدات جوه ده</div>';
     document.getElementById("dirList").querySelectorAll("[data-dir]").forEach(row =>
