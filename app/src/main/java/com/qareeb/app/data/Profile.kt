@@ -20,7 +20,9 @@ data class ChatItem(
     val size: Long = 0L,
     val progress: Float? = null,
     val failed: Boolean = false,
-    val pending: Boolean = false
+    val pending: Boolean = false,
+    /** Why a message did not leave the phone, when it did not. Runtime state, not history. */
+    val error: String? = null
 )
 
 /** Stores the profile and the stable device id that other phones see in their device list. */

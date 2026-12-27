@@ -208,8 +208,25 @@ class Lan(
         return true
     }
 
-    fun sendText(peerId: String, text: String): Boolean {
-        val session = sessions[peerId] ?: return false
+    /**
+     * Why a text did or did not leave the phone.
+     *
+     * "It failed" is not a report anyone can act on, so the reason is named: no link at all, a link
+     * that is already closed, or a write that threw. The reason is logged with the keys the map
+     * actually holds, which is what tells a wrong device id apart from a dead socket.
+     */
+    enum class SendResult { Sent, NoSession, LinkClosed, WriteFailed }
+
+    fun sendText(peerId: String, text: String): SendResult {
+        val session = sessions[peerId] ?: run {
+            CallLog.add("chat: no session for $peerId, known keys=" + sessions.keys.joinToString(","))
+            return SendResult.NoSession
+        }
+        if (session.socket.isClosed || !session.socket.isConnected) {
+            CallLog.add("chat: session for $peerId is closed, dropping it")
+            sessions.values.remove(session)
+            return SendResult.LinkClosed
+        }
         return try {
             val id = "m${counter.incrementAndGet()}"
             val payload = JSONObject()
@@ -218,9 +235,11 @@ class Lan(
                 .put("ts", System.currentTimeMillis())
                 .toString()
             session.writer.write(FrameType.TEXT, payload.toByteArray(Charsets.UTF_8))
-            true
+            SendResult.Sent
         } catch (e: Exception) {
-            false
+            CallLog.add("chat: writing to $peerId failed: " + e.javaClass.simpleName + ": " + e.message)
+            sessions.values.remove(session)
+            SendResult.WriteFailed
         }
     }
 
@@ -349,6 +368,14 @@ class Lan(
         val rtt = (System.currentTimeMillis() - started).coerceAtLeast(1L)
         val previous = sessions.put(session.peerId, session)
         if (previous != null && previous !== session) closeSession(previous)
+        // The device id the app discovered is not always the one the other end puts in its HELLO
+        // (an older build, or a renamed device). Keeping the session reachable under both ids is
+        // what stops "the other side is online" and "there is no session for it" from being true
+        // at the same time.
+        if (expectedId != null && expectedId != session.peerId) {
+            sessions[expectedId] = session
+            CallLog.add("linked session " + session.peerId + " also under " + expectedId)
+        }
         _events.tryEmit(LanEvent.Connected(session.peerId, session.peerName, rtt))
         return true
     }
@@ -547,7 +574,7 @@ class Lan(
             } finally {
                 incoming?.close()
                 incoming = null
-                sessions.remove(session.peerId, session)
+                sessions.values.removeAll { it === session }
                 _events.tryEmit(LanEvent.Disconnected(session.peerId))
                 closeSession(session)
             }

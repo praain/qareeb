@@ -360,10 +360,16 @@ private fun MessageRow(
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    if (item.failed) {
+                    val reason = item.error
+                    if (item.failed || reason != null) {
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = stringResource(R.string.send_failed),
+                            text = when (reason) {
+                                "no_link" -> stringResource(R.string.send_no_link)
+                                "link_closed" -> stringResource(R.string.send_link_closed)
+                                "write_failed" -> stringResource(R.string.send_write_failed)
+                                else -> stringResource(R.string.send_failed)
+                            },
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.error
                         )

@@ -4,8 +4,11 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
+import android.media.AudioAttributes
+import android.net.Uri
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.qareeb.app.MainActivity
@@ -13,17 +16,28 @@ import com.qareeb.app.R
 
 /** Message and call notifications. */
 object Notifications {
-    private const val CHANNEL_MESSAGES = "qareeb_messages"
-    private const val CHANNEL_CALLS = "qareeb_calls"
+    // Versioned, because a channel's sound is fixed when it is created: an install that already
+    // has the old channel would keep the phone's default tone for ever otherwise.
+    private const val CHANNEL_MESSAGES = "qareeb_messages_v2"
+    private const val CHANNEL_CALLS = "qareeb_calls_v2"
 
     fun ensureChannels(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
         val messages = NotificationChannel(
             CHANNEL_MESSAGES,
             context.getString(R.string.channel_messages),
-            NotificationManager.IMPORTANCE_DEFAULT
+            NotificationManager.IMPORTANCE_HIGH
         ).apply {
             description = context.getString(R.string.channel_messages_desc)
+            // The app's own tone, not whatever the phone happens to use for everything else.
+            setSound(
+                soundUri(context, R.raw.qareeb_message),
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_NOTIFICATION_COMMUNICATION_INSTANT_MESSAGES)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+            )
+            enableVibration(true)
         }
         val calls = NotificationChannel(
             CHANNEL_CALLS,
@@ -31,10 +45,21 @@ object Notifications {
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
             description = context.getString(R.string.channel_calls_desc)
-            enableVibration(true)
+            // Silent on purpose: the ring is played by Ringer, which loops the app's own tone for
+            // as long as the call is waiting. A channel sound plays once and then stops.
+            setSound(null, null)
+            enableVibration(false)
+            setShowBadge(false)
         }
         manager.createNotificationChannels(listOf(messages, calls))
     }
+
+    /** A file inside the app, as something the notification system can play. */
+    private fun soundUri(context: Context, resId: Int): Uri = Uri.Builder()
+        .scheme(ContentResolver.SCHEME_ANDROID_RESOURCE)
+        .authority(context.packageName)
+        .appendPath(resId.toString())
+        .build()
 
     fun message(
         context: Context,

@@ -34,6 +34,7 @@ import com.qareeb.app.data.Profile
 import com.qareeb.app.data.ProfileStore
 import com.qareeb.app.data.SettingsStore
 import com.qareeb.app.notify.Notifications
+import com.qareeb.app.notify.Ringer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -117,6 +118,15 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
     private var cachedIp: String = ""
     private var rtc: WebRtcCall? = null
     private var pendingSdp: Pair<String, String>? = null
+
+    /**
+     * Texts typed while the link to that device was down, waiting for it to come back.
+     *
+     * A message used to be written into a socket that might already be dead: the write succeeded,
+     * the bubble said sent, and nothing arrived. Now a message that cannot be handed to a live link
+     * stays here and goes out the moment the link is up, and the bubble says so until it does.
+     */
+    private val outbox = LinkedHashMap<String, MutableList<String>>()
     private val mainHandler = Handler(Looper.getMainLooper())
     val deviceId: String = store.deviceId
 
@@ -257,10 +267,75 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
             id = newId("m"),
             mine = true,
             ts = System.currentTimeMillis(),
-            text = clean
+            text = clean,
+            pending = true
         )
         addItem(peerId, item)
-        if (!lan.sendText(peerId, clean)) markFailed(peerId, item.id)
+        deliverText(peerId, item)
+    }
+
+    /** Hands one text to the link, or parks it in the outbox until the link exists. */
+    private fun deliverText(peerId: String, item: ChatItem) {
+        val body = item.text.orEmpty()
+        val result = lan.sendText(peerId, body)
+        if (result == Lan.SendResult.Sent) {
+            markDelivered(peerId, item.id)
+            CallLog.add("chat: text handed to the link for $peerId")
+            return
+        }
+        val reason = when (result) {
+            Lan.SendResult.NoSession -> "no_link"
+            Lan.SendResult.LinkClosed -> "link_closed"
+            Lan.SendResult.WriteFailed -> "write_failed"
+            Lan.SendResult.Sent -> "no_link"
+        }
+        outbox.getOrPut(peerId) { mutableListOf() }.add(item.id)
+        markWaiting(peerId, item.id, reason)
+        CallLog.add("chat: text held for $peerId, reason=" + reason)
+        // One attempt to build the link; if it works the outbox is flushed by the connect event.
+        peers[peerId]?.let { peer ->
+            viewModelScope.launch(Dispatchers.IO) { lan.connect(peer) }
+        }
+    }
+
+    /** The bubble says it is waiting, and why, until the link takes it. */
+    private fun markWaiting(peerId: String, itemId: String, reason: String) {
+        val chats = _state.value.chats.toMutableMap()
+        val list = chats[peerId] ?: return
+        chats[peerId] = list.map { item ->
+            if (item.id == itemId) item.copy(pending = true, error = reason) else item
+        }
+        _state.value = _state.value.copy(chats = chats)
+    }
+
+    /** Everything that was waiting for this device goes out now, in the order it was typed. */
+    private fun flushOutbox(peerId: String) {
+        val waiting = outbox[peerId] ?: return
+        if (waiting.isEmpty()) return
+        val items = _state.value.chats[peerId].orEmpty()
+        val stillWaiting = mutableListOf<String>()
+        for (id in waiting) {
+            val item = items.firstOrNull { it.id == id }
+            if (item == null) continue
+            if (lan.sendText(peerId, item.text.orEmpty()) == Lan.SendResult.Sent) {
+                markDelivered(peerId, id)
+                CallLog.add("chat: waiting text delivered to $peerId")
+            } else {
+                stillWaiting += id
+            }
+        }
+        if (stillWaiting.isEmpty()) outbox.remove(peerId) else outbox[peerId] = stillWaiting
+    }
+
+    /** The link carried it: the bubble stops saying it is waiting, and the history keeps it. */
+    private fun markDelivered(peerId: String, itemId: String) {
+        val chats = _state.value.chats.toMutableMap()
+        val list = chats[peerId] ?: return
+        val target = list.firstOrNull { it.id == itemId } ?: return
+        val delivered = target.copy(pending = false, error = null)
+        chats[peerId] = list.map { if (it.id == itemId) delivered else it }
+        _state.value = _state.value.copy(chats = chats)
+        chatStore.append(peerId, delivered)
     }
 
     fun sendAttachment(uri: Uri) {
@@ -365,6 +440,7 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         rtc = call
+        Ringer.stop()
         lan.sendControl(peerId, FrameType.CALL_ACCEPT)
         Notifications.cancel(getApplication<Application>(), peerId.hashCode() + 1)
         _state.value = _state.value.copy(call = current.copy(state = CallState.Active))
@@ -459,6 +535,7 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun finishCall(peerId: String) {
         CallLog.add("call with $peerId finished")
+        Ringer.stop()
         val engine = rtc
         rtc = null
         Notifications.cancel(getApplication<Application>(), peerId.hashCode() + 1)
@@ -719,6 +796,7 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
                 connectedPeers.add(event.peerId)
                 latencies[event.peerId] = event.rttMs
                 publish()
+                flushOutbox(event.peerId)
             }
 
             is LanEvent.Disconnected -> {
@@ -831,6 +909,9 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
                         name,
                         video = event.video
                     )
+                    // The notification is the notice; this is the ring. It loops until the call is
+                    // answered, declined or abandoned.
+                    Ringer.start(getApplication<Application>())
                 }
             }
 

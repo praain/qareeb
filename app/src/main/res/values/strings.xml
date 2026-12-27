@@ -246,6 +246,9 @@
     <string name="wifi_info_connected">متصل</string>
     <string name="wifi_info_disconnected">غير متصل</string>
     <string name="wifi_info_refresh">تحديث</string>
+    <string name="send_no_link">الجهاز مش متصل — هتتبعت أول ما يرجع</string>
+    <string name="send_link_closed">الرابط اتقطع — بحاول تاني</string>
+    <string name="send_write_failed">الرابط رفض الرسالة — بحاول تاني</string>
     <string name="call_trace_title">سجل المكالمة</string>
     <string name="probe_open">تشخيص اسم الشبكة</string>
     <string name="probe_title">تشخيص اسم الشبكة</string>
