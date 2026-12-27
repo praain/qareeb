@@ -351,7 +351,7 @@ fun CallScreen(
                 color = BadgeGrey,
                 textAlign = TextAlign.Center,
                 modifier = Modifier
-                    .offset(y = h * 0.30f + subSize * 1.85f)
+                    .offset(y = h * 0.30f + subSize * 2.10f)
                     .fillMaxWidth()
             )
         }
