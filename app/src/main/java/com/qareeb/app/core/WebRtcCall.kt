@@ -230,7 +230,7 @@ class WebRtcCall(
                     var lost = "?"
                     var jitter = "?"
                     var level = "?"
-                    for (stat in report.stats.values) {
+                    for (stat in report.statsMap.values) {
                         when (stat.type) {
                             "codec" -> {
                                 val mime = stat.memberText("mimeType") ?: continue
@@ -257,13 +257,13 @@ class WebRtcCall(
     }
 
     private fun RTCStats.memberText(name: String): String? {
-        val member = getMember(name) ?: return null
+        val member = members[name] ?: return null
         if (!member.isDefined) return null
         return member.value?.toString()
     }
 
     private fun RTCStats.memberNumber(name: String): String {
-        val member = getMember(name) ?: return "?"
+        val member = members[name] ?: return "?"
         if (!member.isDefined) return "?"
         val value = member.value ?: return "?"
         return when (value) {
