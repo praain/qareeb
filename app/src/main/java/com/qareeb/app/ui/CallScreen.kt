@@ -129,6 +129,20 @@ fun CallScreen(
             )
         }
 
+        // Own camera, small, in the corner the reading direction ends at, clear of the name.
+        if (showRemote && rtc != null && call.videoEnabled && rtc.hasLocalVideo) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 210.dp, end = 24.dp)
+                    .size(width = 96.dp, height = 136.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(16.dp))
+            ) {
+                VideoView(rtc = rtc, local = true, modifier = Modifier.fillMaxSize())
+            }
+        }
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -151,28 +165,18 @@ fun CallScreen(
                     fontSize = 15.sp,
                     color = Color.White.copy(alpha = 0.72f)
                 )
-                if (call.state != CallState.Incoming) {
-                    CallTrace()
-                }
-            }
-
-            // Own camera, small, in the corner the reading direction ends at.
-            if (showRemote && rtc != null && call.videoEnabled && rtc.hasLocalVideo) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.End)
-                        .size(width = 96.dp, height = 136.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(16.dp))
-                ) {
-                    VideoView(rtc = rtc, local = true, modifier = Modifier.fillMaxSize())
-                }
             }
 
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
+                // The call's own trace, dim, just above the buttons: it is what turns "no sound"
+                // into a line that says where the call stopped.
+                if (call.state != CallState.Incoming) {
+                    CallTrace()
+                    Spacer(modifier = Modifier.height(18.dp))
+                }
                 when (call.state) {
                     CallState.Incoming -> Row(
                         horizontalArrangement = Arrangement.spacedBy(48.dp),
@@ -194,7 +198,7 @@ fun CallScreen(
 
                     else -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(28.dp),
+                            horizontalArrangement = Arrangement.spacedBy(20.dp),
                             verticalAlignment = Alignment.Top
                         ) {
                             RoundButton(
@@ -230,12 +234,6 @@ fun CallScreen(
                                     onClick = onToggleVideo
                                 )
                             }
-                        }
-                        Spacer(modifier = Modifier.height(24.dp))
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(28.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
                             if (call.video && call.videoEnabled && rtc?.hasLocalVideo == true) {
                                 RoundButton(
                                     icon = Icons.Rounded.Cameraswitch,
@@ -244,13 +242,16 @@ fun CallScreen(
                                     onClick = onSwitchCamera
                                 )
                             }
-                            RoundButton(
-                                icon = Icons.Rounded.CallEnd,
-                                label = stringResource(R.string.call_hangup),
-                                fill = EndRed,
-                                onClick = onHangup
-                            )
                         }
+                        Spacer(modifier = Modifier.height(26.dp))
+                        // The end button sits alone and centred under the row, red, where the
+                        // thumb goes for it.
+                        RoundButton(
+                            icon = Icons.Rounded.CallEnd,
+                            label = stringResource(R.string.call_hangup),
+                            fill = EndRed,
+                            onClick = onHangup
+                        )
                     }
                 }
             }
