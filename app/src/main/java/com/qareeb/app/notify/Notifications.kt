@@ -137,6 +137,18 @@ object Notifications {
             .setContentIntent(openApp(context, 99))
             .build()
 
+    /** The call that rang for thirty seconds and was never answered. */
+    fun missedCall(context: Context, peerId: String, name: String) {
+        val builder = NotificationCompat.Builder(context, CHANNEL_CALLS)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(context.getString(R.string.call_missed))
+            .setContentText(name)
+            .setAutoCancel(true)
+            .setContentIntent(openApp(context, peerId.hashCode() + 2))
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+        post(context, peerId.hashCode() + 2, builder.build())
+    }
+
     fun cancel(context: Context, id: Int) {
         try {
             NotificationManagerCompat.from(context).cancel(id)

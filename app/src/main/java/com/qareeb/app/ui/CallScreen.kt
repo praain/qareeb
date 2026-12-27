@@ -100,6 +100,7 @@ fun CallScreen(
     }
 
     val stateLine = when {
+        call.noAnswer -> stringResource(R.string.call_no_answer)
         call.failed -> stringResource(R.string.call_ended)
         call.state == CallState.Incoming ->
             stringResource(

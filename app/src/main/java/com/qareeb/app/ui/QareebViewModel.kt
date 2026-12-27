@@ -69,7 +69,9 @@ data class CallUi(
     val video: Boolean = false,
     val videoEnabled: Boolean = true,
     val speaker: Boolean = false,
-    val connected: Boolean = false
+    val connected: Boolean = false,
+    /** The other side never answered inside the thirty seconds. */
+    val noAnswer: Boolean = false
 )
 
 data class UiState(
@@ -104,6 +106,8 @@ data class TrustRequest(
     val fingerprint: String
 )
 
+private const val RING_TIMEOUT_MS = 30_000L
+
 class QareebViewModel(app: Application) : AndroidViewModel(app) {
 
     private val store = ProfileStore(app)
@@ -118,6 +122,9 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
     private var cachedIp: String = ""
     private var rtc: WebRtcCall? = null
     private var pendingSdp: Pair<String, String>? = null
+
+    /** The one timer that ends an unanswered call, whichever side started it. */
+    private var ringTimeout: Job? = null
 
     /**
      * Texts typed while the link to that device was down, waiting for it to come back.
@@ -279,7 +286,7 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
     /** Hands one text to the link, or parks it in the outbox until the link exists. */
     private fun deliverText(peerId: String, item: ChatItem) {
         val body = item.text.orEmpty()
-        val result = lan.sendText(peerId, body)
+        val result = lan.sendText(peerId, body, item.id)
         if (result == Lan.SendResult.Sent) {
             markDelivered(peerId, item.id)
             CallLog.add("chat: text handed to the link for $peerId")
@@ -319,7 +326,7 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
         for (id in waiting) {
             val item = items.firstOrNull { it.id == id }
             if (item == null) continue
-            if (lan.sendText(peerId, item.text.orEmpty()) == Lan.SendResult.Sent) {
+            if (lan.sendText(peerId, item.text.orEmpty(), id) == Lan.SendResult.Sent) {
                 markDelivered(peerId, id)
                 CallLog.add("chat: waiting text delivered to $peerId")
             } else {
@@ -430,6 +437,43 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
         null
     }
 
+    /**
+     * A call rings for thirty seconds and no longer.
+     *
+     * The sound loops for that long and then stops; what ends the call is this timer, not the
+     * length of the file. The caller is told nobody answered, the callee gets a missed call, and
+     * both sides stop ringing.
+     */
+    private fun startRingTimeout(peerId: String) {
+        ringTimeout?.cancel()
+        ringTimeout = viewModelScope.launch {
+            delay(RING_TIMEOUT_MS)
+            val current = _state.value.call
+            if (current.peerId != peerId) return@launch
+            when {
+                current.state == CallState.Incoming -> {
+                    Ringer.stop()
+                    lan.sendControl(peerId, FrameType.CALL_DECLINE)
+                    Notifications.cancel(getApplication(), peerId.hashCode() + 1)
+                    Notifications.missedCall(getApplication(), peerId, current.peerName)
+                    finishCall(peerId)
+                }
+                current.state == CallState.Outgoing && !current.connected -> {
+                    Ringer.stop()
+                    lan.sendControl(peerId, FrameType.CALL_END)
+                    _state.value = _state.value.copy(
+                        call = _state.value.call.copy(failed = true, noAnswer = true)
+                    )
+                }
+            }
+        }
+    }
+
+    private fun stopRingTimeout() {
+        ringTimeout?.cancel()
+        ringTimeout = null
+    }
+
     fun acceptCall() {
         val current = _state.value.call
         val peerId = current.peerId ?: return
@@ -442,6 +486,7 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         rtc = call
+        stopRingTimeout()
         Ringer.stop()
         lan.sendControl(peerId, FrameType.CALL_ACCEPT)
         Notifications.cancel(getApplication<Application>(), peerId.hashCode() + 1)
@@ -537,6 +582,7 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun finishCall(peerId: String) {
         CallLog.add("call with $peerId finished")
+        stopRingTimeout()
         Ringer.stop()
         val engine = rtc
         rtc = null
@@ -915,6 +961,7 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
                     // The notification is the notice; this is the ring. It loops until the call is
                     // answered, declined or abandoned.
                     Ringer.start(getApplication<Application>())
+                    startRingTimeout(event.peerId)
                 }
             }
 

@@ -217,7 +217,7 @@ class Lan(
      */
     enum class SendResult { Sent, NoSession, LinkClosed, WriteFailed }
 
-    fun sendText(peerId: String, text: String): SendResult {
+    fun sendText(peerId: String, text: String, id: String = ""): SendResult {
         val session = sessions[peerId] ?: run {
             CallLog.add("chat: no session for $peerId, known keys=" + sessions.keys.joinToString(","))
             return SendResult.NoSession
@@ -228,9 +228,11 @@ class Lan(
             return SendResult.LinkClosed
         }
         return try {
-            val id = "m${counter.incrementAndGet()}"
+            // The id comes from the message itself, so a retry after a dropped link carries the
+            // same one and the other side can drop the duplicate instead of showing it twice.
+            val messageId = id.ifEmpty { "m${counter.incrementAndGet()}" }
             val payload = JSONObject()
-                .put("id", id)
+                .put("id", messageId)
                 .put("text", text)
                 .put("ts", System.currentTimeMillis())
                 .toString()
