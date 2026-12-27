@@ -35,7 +35,6 @@ import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MicOff
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material.icons.rounded.VideocamOff
-import androidx.compose.material.icons.rounded.VolumeDown
 import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -432,26 +431,30 @@ fun CallScreen(
                 )
             )
         } else {
-            val xs = listOf(0.20f, 0.40f, 0.60f, 0.80f)
+            // The controls sit as one centred row. The flip button only exists while this phone's
+            // camera is really sending, so the row closes up instead of leaving a hole.
+            val flipShown = call.videoEnabled && call.cameras > 1
+            val xs = if (flipShown) listOf(0.20f, 0.40f, 0.60f, 0.80f) else listOf(0.30f, 0.50f, 0.70f)
+            val iconPx = w * 0.075f
             CallButton(
                 icon = if (call.muted) Icons.Rounded.MicOff else Icons.Rounded.Mic,
                 label = stringResource(R.string.call_mute),
                 fill = if (call.muted) Color.White else DiscFill,
                 tint = if (call.muted) Color.Black else Color.White,
                 diameter = smallButton,
-                iconSize = w * 0.062f,
+                iconSize = iconPx,
                 onClick = onToggleMute,
                 modifier = Modifier.offset(x = w * xs[0] - smallButton / 2, y = rowY - smallButton / 2)
             )
             CallButton(
-                icon = if (call.speaker) Icons.Rounded.VolumeUp else Icons.Rounded.VolumeDown,
+                icon = Icons.Rounded.VolumeUp,
                 label = stringResource(
                     if (call.speaker) R.string.call_speaker else R.string.call_earpiece
                 ),
                 fill = if (call.speaker) Color.White else DiscFill,
                 tint = if (call.speaker) Color.Black else Color.White,
                 diameter = smallButton,
-                iconSize = w * 0.062f,
+                iconSize = iconPx,
                 onClick = onToggleSpeaker,
                 modifier = Modifier.offset(x = w * xs[1] - smallButton / 2, y = rowY - smallButton / 2)
             )
@@ -464,29 +467,27 @@ fun CallScreen(
                 fill = if (cameraOn) Color.White else DiscFill,
                 tint = if (cameraOn) Color.Black else Color.White,
                 diameter = smallButton,
-                iconSize = w * 0.062f,
+                iconSize = iconPx,
                 onClick = onToggleVideo,
                 modifier = Modifier.offset(
                     x = w * xs[2] - smallButton / 2,
                     y = rowY - smallButton / 2
                 )
             )
-            // One camera means nothing to switch to, so the button says so by being dimmed.
-            val twoCameras = call.cameras > 1
-            CallButton(
-                icon = Icons.Rounded.Cameraswitch,
-                label = stringResource(R.string.call_camera_flip),
-                fill = DiscFill,
-                tint = if (twoCameras) Color.White else Color.White.copy(alpha = 0.30f),
-                diameter = smallButton,
-                iconSize = w * 0.062f,
-                enabled = twoCameras,
-                onClick = onSwitchCamera,
-                modifier = Modifier.offset(
-                    x = w * xs[3] - smallButton / 2,
-                    y = rowY - smallButton / 2
+            if (flipShown) {
+                CallButton(
+                    icon = Icons.Rounded.Cameraswitch,
+                    label = stringResource(R.string.call_camera_flip),
+                    fill = DiscFill,
+                    diameter = smallButton,
+                    iconSize = iconPx,
+                    onClick = onSwitchCamera,
+                    modifier = Modifier.offset(
+                        x = w * xs[3] - smallButton / 2,
+                        y = rowY - smallButton / 2
+                    )
                 )
-            )
+            }
             CallButton(
                 icon = Icons.Rounded.CallEnd,
                 label = stringResource(R.string.call_hangup),
