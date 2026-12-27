@@ -27,6 +27,7 @@ import org.webrtc.MediaConstraints
 import org.webrtc.MediaStream
 import org.webrtc.PeerConnection
 import org.webrtc.PeerConnectionFactory
+import org.webrtc.RTCStats
 import org.webrtc.RtpParameters
 import org.webrtc.RtpReceiver
 import org.webrtc.RtpTransceiver
@@ -37,6 +38,7 @@ import org.webrtc.SurfaceViewRenderer
 import org.webrtc.VideoSource
 import org.webrtc.VideoTrack
 import org.webrtc.audio.JavaAudioDeviceModule
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** What the call engine reports back to the app. */
@@ -161,6 +163,13 @@ class WebRtcCall(
                 )
                 .setUseLowLatency(true)
                 .setAudioSource(MediaRecorder.AudioSource.VOICE_COMMUNICATION)
+                // Full band, not the narrow band a phone call usually settles on: 48 kHz in and
+                // out, one channel, which is what Opus is happiest with. The old setup left the
+                // rate to the device, and several phones hand back 16 kHz for a voice source,
+                // which is why the call sounded like a landline.
+                .setSampleRate(AUDIO_SAMPLE_RATE)
+                .setUseStereoInput(false)
+                .setUseStereoOutput(false)
                 .setAudioAttributes(
                     AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
@@ -183,7 +192,9 @@ class WebRtcCall(
             peer = connection
             CallLog.add("peer connection built")
 
-            val source = built.createAudioSource(MediaConstraints())
+            // The processing is asked for by name instead of trusting defaults: echo control,
+            // gain control, noise suppression and the high-pass filter all on.
+            val source = built.createAudioSource(audioConstraints())
             audioSource = source
             val track = built.createAudioTrack("qareeb-audio", source)
             audioTrack = track
@@ -202,6 +213,73 @@ class WebRtcCall(
             release()
             false
         }
+    }
+
+    /**
+     * One reading of what the audio is actually doing: codec, its rate, the send bitrate, and what
+     * the other side's stream looks like on arrival. Written once per call so "the sound is bad"
+     * can be checked against numbers instead of an impression.
+     */
+    private fun reportAudio() {
+        val connection = peer ?: return
+        runCatching {
+            connection.getStats { report ->
+                runCatching {
+                    var codec = "?"
+                    var sent = "?"
+                    var lost = "?"
+                    var jitter = "?"
+                    var level = "?"
+                    for (stat in report.stats.values) {
+                        when (stat.type) {
+                            "codec" -> {
+                                val mime = stat.memberText("mimeType") ?: continue
+                                if (mime.contains("opus", ignoreCase = true)) {
+                                    codec = mime.substringAfter('/') + " " +
+                                        stat.memberNumber("clockRate") + "Hz " +
+                                        stat.memberNumber("channels") + "ch"
+                                }
+                            }
+                            "outbound-rtp" -> if (stat.memberText("kind") == "audio") {
+                                sent = stat.memberNumber("targetBitrate")
+                            }
+                            "inbound-rtp" -> if (stat.memberText("kind") == "audio") {
+                                lost = stat.memberNumber("packetsLost")
+                                jitter = stat.memberNumber("jitter")
+                                level = stat.memberNumber("audioLevel")
+                            }
+                        }
+                    }
+                    CallLog.add("audio codec=$codec send=$sent lost=$lost jitter=$jitter level=$level")
+                }
+            }
+        }
+    }
+
+    private fun RTCStats.memberText(name: String): String? {
+        val member = getMember(name) ?: return null
+        if (!member.isDefined) return null
+        return member.value?.toString()
+    }
+
+    private fun RTCStats.memberNumber(name: String): String {
+        val member = getMember(name) ?: return "?"
+        if (!member.isDefined) return "?"
+        val value = member.value ?: return "?"
+        return when (value) {
+            is Double -> String.format(Locale.US, "%.1f", value)
+            else -> value.toString()
+        }
+    }
+
+    /** What the audio pipeline is asked to do with the microphone and the speaker. */
+    private fun audioConstraints(): MediaConstraints = MediaConstraints().apply {
+        mandatory.add(MediaConstraints.KeyValuePair("googEchoCancellation", "true"))
+        mandatory.add(MediaConstraints.KeyValuePair("googAutoGainControl", "true"))
+        mandatory.add(MediaConstraints.KeyValuePair("googNoiseSuppression", "true"))
+        mandatory.add(MediaConstraints.KeyValuePair("googHighpassFilter", "true"))
+        mandatory.add(MediaConstraints.KeyValuePair("googTypingNoiseDetection", "true"))
+        mandatory.add(MediaConstraints.KeyValuePair("googAudioMirroring", "false"))
     }
 
     private fun configuration(): PeerConnection.RTCConfiguration =
@@ -656,6 +734,9 @@ class WebRtcCall(
                 PeerConnection.PeerConnectionState.CONNECTED -> {
                     applyVideoQuality()
                     applyAudioQuality()
+                    // Five seconds in is long enough for the audio to have settled on a codec and
+                    // a rate, so the log records what the call really got, not what was asked for.
+                    mainHandler.postDelayed({ reportAudio() }, 5_000L)
                     onState(RtcState.Connected)
                 }
                 PeerConnection.PeerConnectionState.FAILED -> onState(RtcState.Failed)
@@ -719,7 +800,13 @@ class WebRtcCall(
         private const val CAPTURE_FPS = 30
         private const val VIDEO_MAX_BITRATE = 1_500_000
         private const val VIDEO_MIN_BITRATE = 300_000
-        private const val AUDIO_MAX_BITRATE = 48_000
+        /**
+         * 64 kbit/s of Opus. A voice call starts around 32 and a music stream goes to 128; 64 is
+         * where speech stops sounding compressed on a phone speaker, and it costs nothing on a
+         * home network.
+         */
+        private const val AUDIO_MAX_BITRATE = 64_000
+        private const val AUDIO_SAMPLE_RATE = 48_000
         private const val RESTART_ANSWER_TIMEOUT_MS = 8_000L
 
         private val OFFER_CONSTRAINTS = MediaConstraints().apply {
