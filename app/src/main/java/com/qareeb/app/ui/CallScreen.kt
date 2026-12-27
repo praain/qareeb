@@ -1,22 +1,23 @@
 package com.qareeb.app.ui
 
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -33,10 +34,8 @@ import androidx.compose.material.icons.rounded.VideocamOff
 import androidx.compose.material.icons.rounded.VolumeDown
 import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,16 +44,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -65,21 +67,31 @@ import org.webrtc.RendererCommon
 import org.webrtc.SurfaceViewRenderer
 import java.util.Locale
 
-private val ScreenBlack = Color(0xFF000000)
-private val ButtonFill = Color(0xFF2A2A2E)
-private val EndRed = Color(0xFFFF3B30)
-private val AcceptGreen = Color(0xFF34C759)
+// The palette of the call screens, taken from the design pixel by pixel.
+private val TopBlack = Color(0xFF04060B)
+private val BottomBlack = Color(0xFF090D16)
+private val DiscFill = Color(0xFF0B131D)
+private val DiscRing = Color(0xFF60E0EA)
+private val IconWhite = Color(0xFFEEFCFF)
+private val SubGrey = Color(0xFF9CA8BA)
+private val BadgeGrey = Color(0xFFB0BAC8)
+private val DotGreen = Color(0xFF34D399)
+private val EndRed = Color(0xFFEF4444)
+private val AcceptGreen = Color(0xFF22C55E)
+private val LabelGrey = Color(0xFFC6CEDA)
+private val WordmarkGrey = Color(0xFF3E4856)
+private val PulseTeal = Color(0xFF78DEEE)
 
 /**
- * The call screen: black, quiet, and only what the call can actually do.
+ * The call screen.
  *
- * The name and the state sit at the top, aligned to the reading direction, so in Arabic they are on
- * the right and in English on the left without a second layout. Under them the buttons the app
- * really has: mute, speaker, camera, and end. Anything the phone cannot do is not shown as a
- * button that does nothing.
+ * One system for both states: a deep gradient, a soft glow and a disc with the call icon on it, the
+ * name under the disc, and the buttons at the bottom. While a call is ringing the disc breathes with
+ * three rings going outward; once it is connected the disc shrinks to the top, the rings stop, and
+ * the timer runs under the name.
  *
- * A video call puts the other side's picture over the whole screen and this phone's camera small in
- * the corner, with the same buttons over the picture.
+ * Everything is measured from the screen width, so the same numbers hold on a small phone and a big
+ * one.
  */
 @Composable
 fun CallScreen(
@@ -119,225 +131,346 @@ fun CallScreen(
         else -> stringResource(R.string.call_connecting)
     }
 
+    val ringing = call.state == CallState.Incoming
     val showRemote = call.video && call.state == CallState.Active && call.connected && rtc != null
 
-    Box(modifier = Modifier.fillMaxSize().background(ScreenBlack)) {
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val w = maxWidth
+        val h = maxHeight
+        val density = LocalDensity.current
+
+        // The whole screen sits on one gradient, so the picture of a video call goes over it.
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Brush.verticalGradient(listOf(TopBlack, BottomBlack)))
+        )
+
         if (showRemote && rtc != null) {
             VideoView(rtc = rtc, local = false, modifier = Modifier.fillMaxSize())
-            // A soft floor under the buttons so white icons stay readable over a bright picture.
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(
                         Brush.verticalGradient(
-                            0.55f to Color.Transparent,
-                            1f to Color.Black.copy(alpha = 0.82f)
+                            0.5f to Color.Transparent,
+                            1f to Color.Black.copy(alpha = 0.86f)
                         )
                     )
             )
         }
 
-        // Own camera, small, in the corner the reading direction ends at, clear of the name.
+        // The disc: big and breathing while it rings, small at the top once the call is up.
+        val discDiameter = if (ringing) w * 0.52f else w * 0.26f
+        val discY = if (ringing) h * 0.317f else h * 0.175f
+        val iconSize = if (ringing) w * 0.28f else w * 0.14f
+        val pulse by pulseProgress()
+
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val cx = size.width / 2f
+            val cy = size.height * (if (ringing) 0.317f else 0.175f)
+            val centre = Offset(cx, cy)
+            val radius = size.width * (if (ringing) 0.26f else 0.13f)
+
+            // Two soft glows behind everything, then the disc's own halo.
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(Color(0xFF10304A).copy(alpha = 0.90f), Color.Transparent),
+                    center = centre,
+                    radius = size.width * 0.667f
+                ),
+                radius = size.width * 0.667f,
+                center = centre
+            )
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(Color(0xFF227C92).copy(alpha = 0.55f), Color.Transparent),
+                    center = centre,
+                    radius = size.width * 0.361f
+                ),
+                radius = size.width * 0.361f,
+                center = centre
+            )
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(Color(0xFF28C8DC).copy(alpha = 0.27f), Color.Transparent),
+                    center = centre,
+                    radius = radius * 1.35f
+                ),
+                radius = radius * 1.35f,
+                center = centre
+            )
+
+            // The three rings, going outward and fading, in step with the sound.
+            if (ringing) {
+                val rings = listOf(
+                    Triple(0.52f, 0.07f, 0.0f),
+                    Triple(0.68f, 0.11f, 0.33f),
+                    Triple(0.80f, 0.16f, 0.66f)
+                )
+                rings.forEach { (fraction, alpha, phase) ->
+                    val t = ((pulse + phase) % 1f)
+                    val grow = 0.85f + 0.30f * t
+                    drawCircle(
+                        color = PulseTeal.copy(alpha = alpha * (1f - t)),
+                        radius = size.width * fraction / 2f * grow,
+                        center = centre,
+                        style = Stroke(width = 3f, cap = StrokeCap.Round)
+                    )
+                }
+            }
+
+            // The disc itself.
+            drawCircle(color = DiscFill, radius = radius, center = centre)
+            drawCircle(
+                color = DiscRing.copy(alpha = 0.43f),
+                radius = radius,
+                center = centre,
+                style = Stroke(width = 3f)
+            )
+            // A thin highlight along the top edge, the way light catches a glass disc.
+            drawArc(
+                color = Color.White.copy(alpha = 0.20f),
+                startAngle = 196f,
+                sweepAngle = 148f,
+                useCenter = false,
+                topLeft = Offset(cx - radius, cy - radius),
+                size = Size(radius * 2f, radius * 2f),
+                style = Stroke(width = 5f, cap = StrokeCap.Round)
+            )
+        }
+
+        Icon(
+            imageVector = if (call.video) Icons.Rounded.Videocam else Icons.Rounded.Call,
+            contentDescription = null,
+            tint = IconWhite,
+            modifier = Modifier
+                .offset(x = w / 2 - iconSize / 2, y = discY - iconSize / 2)
+                .size(iconSize)
+        )
+
+        // Own camera, small, in the corner the reading direction ends at.
         if (showRemote && rtc != null && call.videoEnabled && rtc.hasLocalVideo) {
             Box(
                 modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(top = 210.dp, end = 24.dp)
-                    .size(width = 96.dp, height = 136.dp)
+                    .offset(x = w - w * 0.30f - w * 0.04f, y = discY + discDiameter * 0.55f)
+                    .size(width = w * 0.30f, height = w * 0.42f)
                     .clip(RoundedCornerShape(16.dp))
-                    .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(16.dp))
             ) {
                 VideoView(rtc = rtc, local = true, modifier = Modifier.fillMaxSize())
             }
         }
 
-        Column(
+        // Name and state.
+        val nameSize = w * 0.093f
+        val subSize = w * 0.044f
+        Text(
+            text = call.peerName,
+            fontSize = with(density) { nameSize.toSp() },
+            fontWeight = FontWeight.Bold,
+            color = Color.White,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
             modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 24.dp, vertical = 40.dp),
-            verticalArrangement = Arrangement.SpaceBetween
-        ) {
-            // Top block, at the reading edge.
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    text = call.peerName,
-                    fontSize = 30.sp,
-                    fontWeight = FontWeight.Light,
-                    color = Color.White,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = stateLine,
-                    fontSize = 15.sp,
-                    color = Color.White.copy(alpha = 0.72f)
-                )
-            }
+                .offset(y = h * (if (ringing) 0.525f else 0.30f) - nameSize * 0.80f)
+                .fillMaxWidth()
+                .padding(horizontal = w * 0.06f)
+        )
+        Text(
+            text = stateLine,
+            fontSize = with(density) { subSize.toSp() },
+            color = SubGrey,
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+                .offset(y = h * (if (ringing) 0.525f else 0.30f) + subSize * 0.55f)
+                .fillMaxWidth()
+                .padding(horizontal = w * 0.06f)
+        )
 
-            // While it rings, the middle of the screen says what is happening without words.
-            if (call.state == CallState.Incoming) {
-                Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    RingingBadge(video = call.video)
-                }
-            }
-
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                when (call.state) {
-                    // Decline on the left, accept on the right, wherever the reading direction
-                    // would otherwise put them: this order is the one people expect on a phone.
-                    CallState.Incoming -> CompositionLocalProvider(
-                        LocalLayoutDirection provides LayoutDirection.Ltr
-                    ) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(72.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            RoundButton(
-                                icon = Icons.Rounded.CallEnd,
-                                label = stringResource(R.string.call_decline),
-                                fill = EndRed,
-                                diameter = 72.dp,
-                                iconSize = 30.dp,
-                                onClick = onDecline
-                            )
-                            RoundButton(
-                                icon = Icons.Rounded.Call,
-                                label = stringResource(R.string.call_accept),
-                                fill = AcceptGreen,
-                                diameter = 72.dp,
-                                iconSize = 30.dp,
-                                onClick = onAccept
-                            )
-                        }
-                    }
-
-                    else -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(20.dp),
-                            verticalAlignment = Alignment.Top
-                        ) {
-                            RoundButton(
-                                icon = if (call.muted) Icons.Rounded.MicOff else Icons.Rounded.Mic,
-                                label = stringResource(R.string.call_mute),
-                                fill = if (call.muted) Color.White else ButtonFill,
-                                tint = if (call.muted) Color.Black else Color.White,
-                                onClick = onToggleMute
-                            )
-                            RoundButton(
-                                icon = if (call.speaker) {
-                                    Icons.Rounded.VolumeUp
-                                } else {
-                                    Icons.Rounded.VolumeDown
-                                },
-                                label = stringResource(
-                                    if (call.speaker) R.string.call_speaker else R.string.call_earpiece
-                                ),
-                                fill = if (call.speaker) Color.White else ButtonFill,
-                                tint = if (call.speaker) Color.Black else Color.White,
-                                onClick = onToggleSpeaker
-                            )
-                            if (call.video) {
-                                RoundButton(
-                                    icon = if (call.videoEnabled) {
-                                        Icons.Rounded.Videocam
-                                    } else {
-                                        Icons.Rounded.VideocamOff
-                                    },
-                                    label = stringResource(R.string.call_video_toggle),
-                                    fill = if (call.videoEnabled) Color.White else ButtonFill,
-                                    tint = if (call.videoEnabled) Color.Black else Color.White,
-                                    onClick = onToggleVideo
-                                )
-                            }
-                            if (call.video && call.videoEnabled && rtc?.hasLocalVideo == true) {
-                                RoundButton(
-                                    icon = Icons.Rounded.Cameraswitch,
-                                    label = stringResource(R.string.call_camera_flip),
-                                    fill = ButtonFill,
-                                    onClick = onSwitchCamera
-                                )
-                            }
-                        }
-                        Spacer(modifier = Modifier.height(26.dp))
-                        // The end button sits alone and centred under the row, red, where the
-                        // thumb goes for it.
-                        RoundButton(
-                            icon = Icons.Rounded.CallEnd,
-                            label = stringResource(R.string.call_hangup),
-                            fill = EndRed,
-                            onClick = onHangup
-                        )
-                    }
-                }
-            }
+        if (ringing) {
+            SameNetworkBadge(
+                modifier = Modifier
+                    .offset(y = h * 0.525f + subSize * 1.9f)
+                    .align(Alignment.TopCenter)
+            )
         }
+
+        // Buttons.
+        val bigButton = w * 0.178f
+        val smallButton = w * 0.150f
+        val rowY = if (ringing) h * 0.79f else h * 0.72f
+
+        if (ringing) {
+            CallButton(
+                icon = Icons.Rounded.CallEnd,
+                label = stringResource(R.string.call_decline),
+                fill = EndRed,
+                diameter = bigButton,
+                iconSize = w * 0.085f,
+                onClick = onDecline,
+                modifier = Modifier.offset(
+                    x = w * 0.298f - bigButton / 2,
+                    y = rowY - bigButton / 2
+                )
+            )
+            CallButton(
+                icon = if (call.video) Icons.Rounded.Videocam else Icons.Rounded.Call,
+                label = stringResource(R.string.call_accept),
+                fill = AcceptGreen,
+                diameter = bigButton,
+                iconSize = w * 0.085f,
+                onClick = onAccept,
+                modifier = Modifier.offset(
+                    x = w * 0.702f - bigButton / 2,
+                    y = rowY - bigButton / 2
+                )
+            )
+        } else {
+            val xs = listOf(0.20f, 0.40f, 0.60f, 0.80f)
+            CallButton(
+                icon = if (call.muted) Icons.Rounded.MicOff else Icons.Rounded.Mic,
+                label = stringResource(R.string.call_mute),
+                fill = if (call.muted) Color.White else DiscFill,
+                tint = if (call.muted) Color.Black else Color.White,
+                diameter = smallButton,
+                iconSize = w * 0.062f,
+                onClick = onToggleMute,
+                modifier = Modifier.offset(x = w * xs[0] - smallButton / 2, y = rowY - smallButton / 2)
+            )
+            CallButton(
+                icon = if (call.speaker) Icons.Rounded.VolumeUp else Icons.Rounded.VolumeDown,
+                label = stringResource(
+                    if (call.speaker) R.string.call_speaker else R.string.call_earpiece
+                ),
+                fill = if (call.speaker) Color.White else DiscFill,
+                tint = if (call.speaker) Color.Black else Color.White,
+                diameter = smallButton,
+                iconSize = w * 0.062f,
+                onClick = onToggleSpeaker,
+                modifier = Modifier.offset(x = w * xs[1] - smallButton / 2, y = rowY - smallButton / 2)
+            )
+            if (call.video) {
+                CallButton(
+                    icon = if (call.videoEnabled) Icons.Rounded.Videocam else Icons.Rounded.VideocamOff,
+                    label = stringResource(R.string.call_video_toggle),
+                    fill = if (call.videoEnabled) Color.White else DiscFill,
+                    tint = if (call.videoEnabled) Color.Black else Color.White,
+                    diameter = smallButton,
+                    iconSize = w * 0.062f,
+                    onClick = onToggleVideo,
+                    modifier = Modifier.offset(
+                        x = w * xs[2] - smallButton / 2,
+                        y = rowY - smallButton / 2
+                    )
+                )
+            }
+            if (call.video && call.videoEnabled && rtc?.hasLocalVideo == true) {
+                CallButton(
+                    icon = Icons.Rounded.Cameraswitch,
+                    label = stringResource(R.string.call_camera_flip),
+                    fill = DiscFill,
+                    diameter = smallButton,
+                    iconSize = w * 0.062f,
+                    onClick = onSwitchCamera,
+                    modifier = Modifier.offset(
+                        x = w * xs[3] - smallButton / 2,
+                        y = rowY - smallButton / 2
+                    )
+                )
+            }
+            CallButton(
+                icon = Icons.Rounded.CallEnd,
+                label = stringResource(R.string.call_hangup),
+                fill = EndRed,
+                diameter = bigButton,
+                iconSize = w * 0.085f,
+                onClick = onHangup,
+                modifier = Modifier.offset(
+                    x = w / 2 - bigButton / 2,
+                    y = h * 0.855f - bigButton / 2
+                )
+            )
+        }
+
+        // The wordmark, quiet, at the foot of the screen.
+        Text(
+            text = "QareeB",
+            fontSize = with(density) { (w * 0.0333f).toSp() },
+            fontWeight = FontWeight.Bold,
+            color = WordmarkGrey,
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+                .offset(y = h * 0.92f)
+                .fillMaxWidth()
+        )
     }
 }
 
-/**
- * The ringing circle in the middle of an incoming call.
- *
- * A still ring with a soft glow that grows out of it and fades, once every one and a half seconds,
- * so the screen breathes with the sound instead of sitting there dead. A handset for a voice call,
- * a camera for a video one.
- */
+/** A slow, even pulse: the rings move with the sound rather than spinning. */
 @Composable
-private fun RingingBadge(video: Boolean) {
+private fun pulseProgress(): androidx.compose.runtime.State<Float> {
     val transition = rememberInfiniteTransition(label = "ringing")
-    val pulse by transition.animateFloat(
+    return transition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1500, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Restart
+            animation = tween(durationMillis = 1800, easing = LinearEasing)
         ),
         label = "pulse"
     )
-    Box(modifier = Modifier.size(300.dp), contentAlignment = Alignment.Center) {
-        // The glow: same circle, scaled out and faded as it goes.
+}
+
+/** «نفس شبكة الواي فاي»: the one thing that is true of every call this app can make. */
+@Composable
+private fun SameNetworkBadge(modifier: Modifier = Modifier) {
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(33.dp))
+            .background(Color.White.copy(alpha = 0.055f))
+            .padding(horizontal = 18.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
         Box(
             modifier = Modifier
-                .size(180.dp)
-                .graphicsLayer {
-                    val grow = 1f + 0.62f * pulse
-                    scaleX = grow
-                    scaleY = grow
-                    alpha = (1f - pulse) * 0.55f
-                }
-                .background(Color.White.copy(alpha = 0.30f), CircleShape)
+                .size(5.dp)
+                .clip(CircleShape)
+                .background(DotGreen)
         )
-        Box(
-            modifier = Modifier
-                .size(180.dp)
-                .background(ButtonFill, CircleShape),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = if (video) Icons.Rounded.Videocam else Icons.Rounded.Call,
-                contentDescription = null,
-                tint = Color.White,
-                modifier = Modifier.size(74.dp)
-            )
-        }
+        Text(
+            text = stringResource(R.string.call_same_network),
+            fontSize = with(LocalDensity.current) { 11.sp },
+            color = BadgeGrey
+        )
     }
 }
 
-/** One round button with its label under it: the shape every call app uses, and it reads at a glance. */
+/** One round button with its label under it, and the soft glow of its own colour behind it. */
 @Composable
-private fun RoundButton(
+private fun CallButton(
     icon: ImageVector,
     label: String,
     fill: Color,
+    diameter: Dp,
+    iconSize: Dp,
+    onClick: () -> Unit,
     tint: Color = Color.White,
-    diameter: Dp = 66.dp,
-    iconSize: Dp = 28.dp,
-    onClick: () -> Unit
+    modifier: Modifier = Modifier
 ) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+    Box(modifier = modifier.size(width = diameter, height = diameter + 46.dp)) {
+        Canvas(modifier = Modifier.size(diameter)) {
+            val r = size.minDimension / 2f
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(fill.copy(alpha = 0.37f), Color.Transparent),
+                    center = Offset(r, r),
+                    radius = r * 1.30f
+                ),
+                radius = r * 1.30f,
+                center = Offset(r, r)
+            )
+        }
         Box(
             modifier = Modifier
                 .size(diameter)
@@ -353,11 +486,15 @@ private fun RoundButton(
                 modifier = Modifier.size(iconSize)
             )
         }
-        Spacer(modifier = Modifier.height(8.dp))
         Text(
             text = label,
-            fontSize = 11.sp,
-            color = Color.White.copy(alpha = 0.75f)
+            fontSize = 13.sp,
+            color = LabelGrey,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            modifier = Modifier
+                .offset(x = -(diameter * 0.5f), y = diameter + 10.dp)
+                .width(diameter * 2f)
         )
     }
 }
@@ -383,7 +520,7 @@ private fun VideoView(rtc: WebRtcCall, local: Boolean, modifier: Modifier) {
 }
 
 private fun formatDuration(seconds: Long): String {
-    val minutes = seconds / 60
-    val rest = seconds % 60
-    return String.format(Locale.US, "%02d:%02d", minutes, rest)
+    val m = seconds / 60
+    val s = seconds % 60
+    return String.format(Locale.US, "%02d:%02d", m, s)
 }

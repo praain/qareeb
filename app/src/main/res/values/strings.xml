@@ -116,6 +116,7 @@
     <string name="call_incoming_state">مكالمة واردة · %1$s</string>
     <string name="call_kind_video">فيديو</string>
     <string name="call_kind_voice">صوتية</string>
+    <string name="call_same_network">نفس شبكة الواي فاي</string>
     <string name="call_missed">مكالمة فائتة</string>
     <string name="call_no_answer">لم يتم الرد</string>
     <string name="call_state_connected">متصل %1$s</string>
