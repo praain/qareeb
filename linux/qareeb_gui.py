@@ -2531,43 +2531,43 @@ PAGE = r"""<!doctype html>
           <span class="grow hint" id="trustHint"></span>
           <button id="trustBtn" data-i18n="trust.button"></button>
         </div>
-        <div class="hint">التوثيق مرة واحدة على الموبايل. بعدها اللابتوب ده يقدر يشوف مجلدات الموبايل ويسحب منها من غير ما توافق على كل ملف.</div>
+        <div class="hint" data-i18n="files.trust.hint"></div>
       </div>
       <div class="card">
         <div class="row">
           <button id="filesUp" data-i18n-title="files.up">⬆</button>
           <code class="grow" id="filesPath" style="overflow:hidden;text-overflow:ellipsis">/</code>
-          <button id="filesRefresh">تحديث</button>
+          <button id="filesRefresh" data-i18n="files.refresh"></button>
         </div>
-        <div class="filelist" id="phoneFiles"><div class="empty">افتح اللوحة عشان تشوف ملفات الموبايل</div></div>
+        <div class="filelist" id="phoneFiles"><div class="empty" data-i18n="files.open.panel"></div></div>
         <div class="row">
           <label class="switch"><input type="checkbox" id="filesAll"> <span data-i18n="files.pickall"></span></label>
-          <span class="hint grow nm" id="filesPicked"></span>
+          <span class="hint grow" id="filesPicked"><span id="filesPickedText"></span> <span class="mono" id="filesPickedSize" dir="ltr"></span></span>
         </div>
       </div>
       <div class="card">
-        <h3>هينزل فين</h3>
-        <div class="row"><input type="text" id="filesDest" placeholder="مسار المجلد على اللاب"><button id="filesPick">اختار مجلد</button></div>
+        <h3 data-i18n="files.dest"></h3>
+        <div class="row"><input type="text" id="filesDest" data-i18n-placeholder="files.destpath"><button id="filesPick" data-i18n="files.pickfolder"></button></div>
         <div id="dirPicker" style="display:none">
-          <div class="row"><button id="dirUp">⬆</button><code class="grow" id="dirPath" style="overflow:hidden;text-overflow:ellipsis"></code><button id="dirUse">استخدم ده</button></div>
+          <div class="row"><button id="dirUp">⬆</button><code class="grow" id="dirPath" style="overflow:hidden;text-overflow:ellipsis"></code><button id="dirUse" data-i18n="files.usedest"></button></div>
           <div class="filelist" id="dirList"></div>
         </div>
         <div class="row"><button class="primary" id="filesPull" data-i18n="files.pullselected"></button>
           <button id="filesQueue" data-i18n="files.queue"></button>
-          <button id="filesOpenFolder">افتح المجلد</button>
+          <button id="filesOpenFolder" data-i18n="files.openfolder"></button>
           <span class="hint" id="filesHint"></span></div>
       </div>
       <div class="card">
-        <h3>اللي نزل</h3>
+        <h3 data-i18n="files.downloaded"></h3>
         <div class="log" id="transfers"><div class="empty" data-i18n="files.nothing"></div></div>
       </div>
       <div class="card">
-        <h3>أو عن طريق FTP</h3>
-        <div class="row"><code id="myFtp">-</code><button id="copyFtp">نسخ</button></div>
-        <div class="hint">افتح العنوان ده من مدير الملفات على الموبايل أو أي جهاز على نفس الشبكة. الملفات بتتحفظ في <span id="myFolder"></span>.</div>
+        <h3 data-i18n="files.ftp.title"></h3>
+        <div class="row"><code id="myFtp">-</code><button id="copyFtp" data-i18n="files.copy"></button></div>
+        <div class="hint"><span id="ftpHint"></span> <code id="myFolder"></code></div>
         <div class="row"><button id="ftpPut" data-i18n="files.upload"></button><input type="file" id="ftpInput" style="display:none">
           <span class="hint" id="ftpPeerHint" data-i18n="pick.first"></span></div>
-        <div class="hint">بيروح على مجلد الاستقبال في التطبيق عن طريق FTP على البورت 2221.</div>
+        <div class="hint" data-i18n="files.ftp.port"></div>
       </div>
     </div>
     <div class="panel" id="panel-transfer">
@@ -3246,6 +3246,86 @@ const I18N = {
  "trust.newphone": {
   "ar": "محتاج نسخة الموبايل الجديدة",
   "en": "Needs the newer phone build"
+ },
+ "files.picked": {
+  "ar": "مختار {n} ملف",
+  "en": "{n} selected"
+ },
+ "files.pick.hint": {
+  "ar": "اختار ملفات من القايمة",
+  "en": "Pick files from the list"
+ },
+ "files.refresh": {
+  "ar": "تحديث",
+  "en": "Refresh"
+ },
+ "files.nolist": {
+  "ar": "مفيش قايمة لسه",
+  "en": "No list yet"
+ },
+ "files.empty": {
+  "ar": "المجلد فاضي، أو اضغط تحديث",
+  "en": "The folder is empty, or press Refresh"
+ },
+ "files.open.panel": {
+  "ar": "افتح اللوحة عشان تشوف ملفات الموبايل",
+  "en": "Open the panel to see the phone's files"
+ },
+ "files.folder": {
+  "ar": "مجلد",
+  "en": "Folder"
+ },
+ "files.dirs.empty": {
+  "ar": "مفيش مجلدات جوه ده",
+  "en": "No folders in here"
+ },
+ "files.state.done": {
+  "ar": "خلص",
+  "en": "Done"
+ },
+ "files.state.failed": {
+  "ar": "فشل: {error}",
+  "en": "Failed: {error}"
+ },
+ "files.ftp.title": {
+  "ar": "أو عن طريق FTP",
+  "en": "Or over FTP"
+ },
+ "files.copy": {
+  "ar": "نسخ",
+  "en": "Copy"
+ },
+ "files.ftp.hint": {
+  "ar": "افتح العنوان ده من مدير الملفات على الموبايل أو أي جهاز على نفس الشبكة. الملفات بتتحفظ في",
+  "en": "Open this address from the phone's file manager or any device on the same network. Files are saved in"
+ },
+ "files.ftp.port": {
+  "ar": "بيروح على مجلد الاستقبال في التطبيق عن طريق FTP على البورت 2221.",
+  "en": "It goes to the app's incoming folder over FTP on port 2221."
+ },
+ "trust.nowire": {
+  "ar": "قايمة مجلدات الموبايل والسحب من غير موافقة كل مرة محتاجين نسخة قريب الجديدة على الموبايل. لحد ما تنزل، سحب الملفات شغال من تاب الإدارة عن طريق FTP بالـPIN.",
+  "en": "Listing the phone's folders and pulling without approving each file needs the newer phone build. Until it lands, pulling files still works from the Admin tab over FTP with the PIN."
+ },
+ "trust.ask.once": {
+  "ar": "اضغط وثّق، وبعدين وافق على «{name}» من تطبيق الموبايل مرة واحدة.",
+  "en": "Press trust, then approve «{name}» from the phone app once."
+ },
+ "trust.ask.phone": {
+  "ar": "روح للموبايل: الإدارة ← الأجهزة الموثوقة، ووافق على «{name}» ({fingerprint}).",
+  "en": "On the phone: Admin, then Trusted devices, and approve «{name}» ({fingerprint})."
+ },
+ "trust.none": {
+  "ar": "غير موثّق",
+  "en": "Not trusted"
+ },
+ "trust.laptop": {
+  "ar": "اللابتوب",
+  "en": "this computer"
+ },
+ "trust.waiting.short": {
+  "ar": "استنى شوية…",
+  "en": "Waiting…"
  },
  "files.pickall": {
   "ar": "تحديد الكل",
@@ -4608,8 +4688,9 @@ function queueSelectedFiles() {
 function renderFtp() {
   const peer = (state.peers || []).find(p => p.id === selected);
   document.getElementById("ftpPeerHint").textContent = peer ? peer.name : t("pick.first");
-  document.getElementById("myFtp").textContent = state.ftp.url || "مقفول";
+  document.getElementById("myFtp").textContent = state.ftp.url || t("ftp.off");
   document.getElementById("myFolder").textContent = state.folder;
+  document.getElementById("ftpHint").textContent = t("files.ftp.hint");
   document.getElementById("ftpPill").textContent = state.ftp.on ? ("FTP " + state.ftp.port) : t("ftp.off");
   const s = state.settings;
   document.getElementById("setName").value = s.name;
@@ -5191,35 +5272,36 @@ function renderFiles() {
   const hint = document.getElementById("trustHint");
   const btn = document.getElementById("trustBtn");
   btn.disabled = false;
+  const phoneName = trust.name || t("trust.laptop");
   if (!f.wired) {
-    badge.textContent = "محتاج نسخة الموبايل الجديدة";
+    badge.textContent = t("trust.newphone");
     badge.className = "badge";
-    hint.textContent = "قايمة مجلدات الموبايل والسحب من غير موافقة كل مرة محتاجين نسخة قريب الجديدة على الموبايل. لحد ما تنزل، سحب الملفات شغال من تاب الإدارة عن طريق FTP بالـPIN.";
-    btn.textContent = "وثّق اللابتوب";
+    hint.textContent = t("trust.nowire");
+    btn.textContent = t("trust.button");
     btn.disabled = true;
   } else if (trust.trusted) {
-    badge.textContent = "الموبايل واثق في اللابتوب";
+    badge.textContent = t("trust.trusted");
     badge.className = "badge on";
-    hint.textContent = (trust.name ? trust.name + " · " : "") + (trust.fingerprint || "") + (f.demo ? " · وضع تجريبي" : "");
-    btn.textContent = "شيل التوثيق";
+    hint.textContent = (trust.name ? trust.name + " · " : "") + (trust.fingerprint || "") + (f.demo ? " · " + t("trust.demo") : "");
+    btn.textContent = t("trust.revoke");
   } else if (trust.pending) {
-    badge.textContent = "مستني موافقتك على الموبايل";
+    badge.textContent = t("trust.waiting");
     badge.className = "badge";
-    hint.textContent = "روح للموبايل: الإدارة ← الأجهزة الموثوقة، ووافق على «" + (trust.name || "اللابتوب") + "» (" + (trust.fingerprint || "") + ").";
-    btn.textContent = "استنى شوية…";
+    hint.textContent = t("trust.ask.phone", {name: phoneName, fingerprint: trust.fingerprint || ""});
+    btn.textContent = t("trust.waiting.short");
     btn.disabled = true;
   } else {
-    badge.textContent = "غير موثّق";
+    badge.textContent = t("trust.none");
     badge.className = "badge";
-    hint.textContent = "اضغط وثّق، وبعدين وافق على «" + (trust.name || "اللابتوب") + "» من تطبيق الموبايل مرة واحدة.";
-    btn.textContent = "وثّق اللابتوب";
+    hint.textContent = t("trust.ask.once", {name: phoneName});
+    btn.textContent = t("trust.button");
   }
 
   const list = document.getElementById("phoneFiles");
   if (!f.wired) {
-    list.innerHTML = '<div class="empty">مفيش قايمة لسه</div>';
+    list.innerHTML = '<div class="empty">' + esc(t("files.nolist")) + '</div>';
   } else if (!filesEntries.length) {
-    list.innerHTML = '<div class="empty">المجلد فاضي، أو اضغط تحديث</div>';
+    list.innerHTML = '<div class="empty">' + esc(t("files.empty")) + '</div>';
   } else {
     list.innerHTML = filesEntries.map(e => {
       const full = filesJoin(filesPath, e.name);
@@ -5227,7 +5309,7 @@ function renderFiles() {
       // missing one draws an empty box in front of every file.
       const icon = e.dir ? "▸" : "";
       const left = e.dir
-        ? '<span class="badge">مجلد</span>'
+        ? '<span class="badge">' + esc(t("files.folder")) + '</span>'
         : '<span class="hint mono" dir="ltr">' + humanSize(e.size) + '</span>';
       const box = e.dir ? "" : '<input type="checkbox" class="pick" data-path="' + esc(full) + '" data-size="' + (e.size || 0) + '"' +
         (filesSel.has(full) ? " checked" : "") + '>';
@@ -5257,8 +5339,11 @@ function renderFiles() {
   document.getElementById("filesUp").disabled = !filesPath;
   const picked = filesEntries.filter(e => !e.dir && filesSel.has(filesJoin(filesPath, e.name)));
   const bytes = picked.reduce((sum, e) => sum + (e.size || 0), 0);
-  document.getElementById("filesPicked").textContent = picked.length
-    ? (picked.length + " ملف · " + humanSize(bytes)) : "اختار ملفات من القايمة";
+  // The count and the size are separate pieces: the size is one left-to-right
+  // unit, so «14 B» never gets split around an Arabic word by the bidi ordering.
+  document.getElementById("filesPickedText").textContent = picked.length
+    ? t("files.picked", {n: picked.length}) : t("files.pick.hint");
+  document.getElementById("filesPickedSize").textContent = picked.length ? "· " + humanSize(bytes) : "";
   document.getElementById("filesPull").disabled = !f.wired || !picked.length || !(trust.trusted);
   const all = filesEntries.filter(e => !e.dir);
   const allBox = document.getElementById("filesAll");
@@ -5270,12 +5355,13 @@ function renderFiles() {
 
   const transfers = f.transfers || [];
   const box = document.getElementById("transfers");
-  box.innerHTML = transfers.length ? transfers.slice().reverse().map(t => {
-    const pct = t.size ? Math.min(100, Math.round(t.received * 100 / t.size)) : (t.state === "done" ? 100 : 0);
-    const stateText = t.state === "done" ? "خلص" : t.state === "failed" ? ("فشل: " + (t.error || "")) : (pct + "%");
-    return '<div><span class="t">' + (t.state === "done" ? "✓" : t.state === "failed" ? "✕" : "↓") + '</span>' +
-      '<span class="grow nm">' + nameHtml(t.name) + '</span><span class="t">' + humanSize(t.received) + ' / ' +
-      humanSize(t.size) + ' · ' + esc(stateText) + '</span></div>';
+  box.innerHTML = transfers.length ? transfers.slice().reverse().map(tr => {
+    const pct = tr.size ? Math.min(100, Math.round(tr.received * 100 / tr.size)) : (tr.state === "done" ? 100 : 0);
+    const stateText = t.state === "done" ? t("files.state.done")
+      : t.state === "failed" ? t("files.state.failed", {error: t.error || ""}) : (pct + "%");
+    return '<div><span class="t">' + (tr.state === "done" ? "✓" : tr.state === "failed" ? "✕" : "↓") + '</span>' +
+      '<span class="grow nm">' + nameHtml(tr.name) + '</span><span class="t">' + humanSize(tr.received) + ' / ' +
+      humanSize(tr.size) + ' · ' + esc(stateText) + '</span></div>';
   }).join("") : '<div class="empty">لسه مفيش ملفات نزلت</div>';
 }
 
@@ -5324,7 +5410,7 @@ async function loadDirs(path) {
     document.getElementById("dirList").innerHTML = dirDirs.length
       ? dirDirs.map(d => '<div class="fileitem" data-dir="' + esc(d.path) + '"><span>▸</span><span class="grow nm">' +
           nameHtml(d.name) + '</span></div>').join("")
-      : '<div class="empty">مفيش مجلدات جوه ده</div>';
+      : '<div class="empty">' + esc(t("files.dirs.empty")) + '</div>';
     document.getElementById("dirList").querySelectorAll("[data-dir]").forEach(row =>
       row.onclick = () => loadDirs(row.dataset.dir));
     document.getElementById("dirUp").onclick = () => { if (res.parent) loadDirs(res.parent); };

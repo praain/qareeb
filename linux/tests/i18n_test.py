@@ -55,6 +55,15 @@ def main():
     check("the language is remembered in the settings",
           '"lang": self.lang' in source and 'settings["lang"] = self.lang' in source)
 
+    # The files panel used to be half translated: the count line said "14 ملف B" in
+    # English and the headings stayed Arabic. Every word now comes from the table.
+    panel = source[source.index('<div class="panel" id="panel-files">'):source.index('<div class="panel" id="panel-transfer">')]
+    leftover = "".join(re.findall(r"[\u0600-\u06FF]+", panel))
+    check("the files panel takes every word from the string table", not leftover, leftover[:60])
+    check("the count and the size are drawn as separate pieces",
+          'id="filesPickedText"' in source and 'id="filesPickedSize" dir="ltr"' in source
+          and 't("files.picked", {n: picked.length})' in source)
+
     # The user settled the question on 2026-12-20: the Arabic UI is Egyptian
     # dialect, not standard Arabic. These are the strings he named himself.
     named = {"wifi.nodistance": "مفيش", "pick.device": "اختار", "call.ringing": "بجرس"}
