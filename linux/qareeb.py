@@ -145,6 +145,10 @@ class Conn:
         # The fingerprint the other side pinned, and whether this socket is wrapped.
         self.peer_tls_fingerprint = ""
         self.peer_tls_seen = ""
+        # The port the other side listens on, from its HELLO. Without it an inbound
+        # session leaves no address to dial back, so the desktop could not reconnect
+        # to a phone that had gone quiet.
+        self.peer_port = 0
         self.tls = False
         self.wlock = threading.Lock()
         self.closed = False
@@ -257,6 +261,10 @@ def handshake(conn, my_id, my_name, my_port, expect_id=None, token=None, caps=No
     caps = hello.get("caps")
     conn.peer_caps = [str(item) for item in caps] if isinstance(caps, list) else []
     conn.peer_tls_fingerprint = str(hello.get("tlsfp") or "")
+    try:
+        conn.peer_port = int(hello.get("port") or 0)
+    except (TypeError, ValueError):
+        conn.peer_port = 0
     return conn
 
 

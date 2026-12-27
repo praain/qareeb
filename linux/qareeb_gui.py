@@ -28,6 +28,14 @@ import uuid
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+# A session kept open for a paired phone. The phone sends a text over a socket that
+# already exists and fails before sending anything when it has none, so the desktop
+# dials back on its own instead of waiting for a tap on the phone.
+KEEPALIVE_TICK = 5.0        # how often the loop looks
+KEEPALIVE_FIRST_GAP = 20.0  # wait after a drop before dialling again
+KEEPALIVE_MAX_GAP = 60.0    # and never less often than this
+KEEPALIVE_FRESH = 600.0     # only a phone heard from in the last ten minutes
+
 
 def load_core():
     """The CLI file is the protocol implementation; use it, do not copy it."""
@@ -346,6 +354,16 @@ class App:
         self._live_digest = {}
         if self.bus is not None:
             threading.Thread(target=self._events_ticker, daemon=True).start()
+        # A text sent from the phone needs a socket that already exists. The phone
+        # dials only when he taps a device, so between taps it has nothing to send
+        # on and its own send fails before anything reaches this side.
+        self.keepalive = {}
+        self.keepalive_dials = 0
+        self.keepalive_last_error = ""
+        # A test needs to see two dials without waiting a minute for them.
+        self.keepalive_tick = float(getattr(args, "keepalive_tick", 0) or KEEPALIVE_TICK)
+        self.keepalive_gap = float(getattr(args, "keepalive_gap", 0) or KEEPALIVE_FIRST_GAP)
+        threading.Thread(target=self._keepalive_loop, daemon=True).start()
 
     # -- topology ----------------------------------------------------------
 
@@ -551,6 +569,68 @@ class App:
             return False
         threading.Thread(target=desktop_notify, args=(title, body), daemon=True).start()
         return True
+
+    # -- a session kept open for the phone ---------------------------------
+
+    def keepalive_targets(self):
+        """Paired phones this machine knows an address for, and when they were last heard.
+
+        Only a device that was paired (its certificate pinned) is dialled: an open
+        session is authority, and this must never knock on a stranger's door.
+        """
+        if self.registry is None:
+            return []
+        now = time.time()
+        out = []
+        try:
+            rows = self.registry.snapshot(now=now)
+        except Exception:
+            return []
+        for row in rows:
+            if not row.get("trusted"):
+                continue
+            host = row.get("ip") or ""
+            port = int(row.get("port") or 0)
+            if not host or not port:
+                continue
+            age = row.get("age_s")
+            if age is not None and age > KEEPALIVE_FRESH:
+                continue
+            out.append((row["id"], host, port, row.get("name") or row["id"]))
+        return out
+
+    def keepalive_once(self, now=None):
+        """One pass: dial the paired phones that are not connected right now."""
+        now = time.time() if now is None else float(now)
+        dialled = []
+        for peer_id, host, port, name in self.keepalive_targets():
+            conn = self.client.conns.get(peer_id)
+            if conn is not None and not conn.closed:
+                self.keepalive.pop(peer_id, None)
+                continue
+            slot = self.keepalive.setdefault(peer_id, {"next": now, "gap": self.keepalive_gap})
+            if now < slot["next"]:
+                continue
+            try:
+                self.client.connect({"id": peer_id, "host": host, "port": port, "name": name})
+            except Exception as exc:
+                slot["gap"] = min(KEEPALIVE_MAX_GAP, slot["gap"] * 2)
+                slot["next"] = now + slot["gap"]
+                self.keepalive_last_error = "%s: %s" % (name, exc)
+                continue
+            self.keepalive.pop(peer_id, None)
+            self.keepalive_dials += 1
+            self.log_event("فتحت جلسة مع %s" % name, "log.keepalive", name=name)
+            dialled.append(peer_id)
+        return dialled
+
+    def _keepalive_loop(self):
+        while True:
+            time.sleep(self.keepalive_tick)
+            try:
+                self.keepalive_once()
+            except Exception as exc:
+                self.keepalive_last_error = "loop: %s" % exc
 
     # -- device registry ---------------------------------------------------
 
@@ -823,7 +903,7 @@ class App:
             if descriptive == stored and not stale:
                 continue
             self.remember_device(peer["id"], name=peer.get("name"), ip=peer.get("host"),
-                                 port=peer.get("port"), app=peer.get("app"),
+                                 port=peer.get("port") or None, app=peer.get("app"),
                                  kind=peer.get("kind"), caps=peer.get("caps"))
 
     def devices_snapshot(self):
@@ -1004,8 +1084,10 @@ class App:
                               "log.connect", name=event.get("name", peer))
                 conn_here = self.client.conns.get(peer)
                 self.remember_device(peer, name=event.get("name"),
-                                     ip=event.get("host") or event.get("ip"),
-                                     port=event.get("port"),
+                                     ip=event.get("host") or event.get("ip")
+                                     or getattr(conn_here, "host", ""),
+                                     port=event.get("port")
+                                     or getattr(conn_here, "peer_port", 0) or None,
                                      app=getattr(conn_here, "peer_app", ""),
                                      kind=getattr(conn_here, "peer_type", ""),
                                      caps=getattr(conn_here, "peer_caps", None))
@@ -1125,7 +1207,12 @@ class App:
             })
             last = conn.last_rx or conn.connected_at
             entry.update({
-                "host": conn.host, "ip": conn.host, "port": conn.port,
+                # conn.port is the port the other side happened to send from, which
+                # nothing can dial. The port it listens on came in its HELLO; keep the
+                # one already known when the HELLO did not say.
+                "host": conn.host, "ip": conn.host,
+                "port": conn.peer_port or entry.get("port") or 0,
+                "remote_port": conn.port,
                 "ftp": entry.get("ftp", 0), "connected": True, "online": True,
                 "seen": max(0, int(now - last)), "seen_at": int(last * 1000),
                 "connected_at": int(conn.connected_at * 1000),
@@ -1877,6 +1964,9 @@ class App:
             "devices": self.devices_snapshot()["devices"],
             "chats": chats,
             "texts": list(self.text_log),
+            "keepalive": {"dials": self.keepalive_dials,
+                          "waiting": sorted(self.keepalive),
+                          "error": self.keepalive_last_error},
             "protocol": "QRB1 v1",
             "call": self.call_snapshot(),
             "files": self.files_state(),
@@ -3501,6 +3591,10 @@ const I18N = {
  "log.msg.in": {
   "ar": "رسالة من {name}",
   "en": "Message from {name}"
+ },
+ "log.keepalive": {
+  "ar": "فتحت جلسة مع {name}",
+  "en": "Opened a session with {name}"
  },
  "log.msg.dup": {
   "ar": "رسالة مكررة من {name} ({id}) — ما اتضافتش تاني",
@@ -6412,6 +6506,10 @@ def main(argv=None):
                         help="how long media may take to connect before giving up")
     parser.add_argument("--stream-ping", type=float, default=15.0,
                         help="seconds of quiet before the live stream sends a keep-alive")
+    parser.add_argument("--keepalive-tick", type=float, default=0,
+                        help="how often to look for a paired phone with no session")
+    parser.add_argument("--keepalive-gap", type=float, default=0,
+                        help="seconds to wait after a dropped session before dialling again")
     parser.add_argument("--require-signature", action="store_true",
                         help="refuse an administrative command that is not signed")
     parser.add_argument("--no-notifications", action="store_true",
