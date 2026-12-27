@@ -213,9 +213,9 @@ fun CallScreen(
             // the screen breathes with the ring instead of sitting still.
             if (ringing) {
                 val rings = listOf(
-                    Triple(0.055f, 0.0f),
-                    Triple(0.085f, 0.34f),
-                    Triple(0.12f, 0.67f)
+                    0.055f to 0.0f,
+                    0.085f to 0.34f,
+                    0.12f to 0.67f
                 )
                 rings.forEach { (alpha, phase) ->
                     val t = ((pulse + phase) % 1f)
