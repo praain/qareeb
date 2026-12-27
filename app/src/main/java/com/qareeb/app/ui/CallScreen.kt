@@ -510,7 +510,9 @@ private fun KeypadOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.88f)),
+            // The same ground as the call itself, so the pad is the only thing on screen while it
+            // is open: the call keeps running underneath, it just stops competing for the eye.
+            .background(Brush.verticalGradient(listOf(TopBlack, BottomBlack))),
         contentAlignment = Alignment.Center
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
