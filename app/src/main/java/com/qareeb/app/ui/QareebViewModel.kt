@@ -1,8 +1,6 @@
 package com.qareeb.app.ui
 
 import android.app.Application
-import android.media.AudioManager
-import android.media.ToneGenerator
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -71,13 +69,16 @@ data class CallUi(
     val muted: Boolean = false,
     val failed: Boolean = false,
     val video: Boolean = false,
-    val videoEnabled: Boolean = true,
+    /** This phone's camera is sending. False on a voice call, true once he turns it on. */
+    val videoEnabled: Boolean = false,
     val speaker: Boolean = false,
     val connected: Boolean = false,
     /** The other side never answered inside the thirty seconds. */
     val noAnswer: Boolean = false,
     /** The other device's picture on disk, when there is one to show. */
-    val avatarPath: String? = null
+    val avatarPath: String? = null,
+    /** How many cameras this phone has; with one, the flip button is disabled. */
+    val cameras: Int = 1
 )
 
 data class UiState(
@@ -131,7 +132,6 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The one timer that ends an unanswered call, whichever side started it. */
     private var ringTimeout: Job? = null
-    private var toneGenerator: ToneGenerator? = null
 
     /**
      * Texts typed while the link to that device was down, waiting for it to come back.
@@ -420,8 +420,10 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
                 peerId = peerId,
                 peerName = peer?.name ?: "",
                 video = video,
+                videoEnabled = video,
                 speaker = defaultRouteFor(video) == CallAudioRoute.Speaker,
-                avatarPath = DevicePhoto.cachedPath(getApplication(), peerId)
+                avatarPath = DevicePhoto.cachedPath(getApplication(), peerId),
+                cameras = call.cameraCount()
             )
         )
         viewModelScope.launch(Dispatchers.IO) {
@@ -500,51 +502,15 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
         Ringer.stop()
         lan.sendControl(peerId, FrameType.CALL_ACCEPT)
         Notifications.cancel(getApplication<Application>(), peerId.hashCode() + 1)
-        _state.value = _state.value.copy(call = current.copy(state = CallState.Active))
+        _state.value = _state.value.copy(
+            call = current.copy(state = CallState.Active, cameras = call.cameraCount())
+        )
         // An offer that beat the answer is applied now instead of being dropped.
         pendingSdp?.let { (type, sdp) ->
             pendingSdp = null
             CallLog.add("applying the held $type")
             call.setRemoteDescription(type, sdp)
         }
-    }
-
-    /**
-     * A keypad digit pressed during a call.
-     *
-     * The tone goes over the call when the connection can carry DTMF. When it cannot, it is played
-     * on this phone instead, so the press still sounds and the pad still shows it, and the log says
-     * why the other side did not hear it.
-     */
-    fun sendDtmf(digit: Char) {
-        if (rtc?.sendDtmf(digit) == true) {
-            CallLog.add("DTMF $digit sent over the call")
-        } else {
-            CallLog.add("DTMF $digit: this connection cannot carry a tone, played on this phone only")
-            playDtmfTone(digit)
-        }
-    }
-
-    private fun playDtmfTone(digit: Char) {
-        val tone = when (digit) {
-            '0' -> ToneGenerator.TONE_DTMF_0
-            '1' -> ToneGenerator.TONE_DTMF_1
-            '2' -> ToneGenerator.TONE_DTMF_2
-            '3' -> ToneGenerator.TONE_DTMF_3
-            '4' -> ToneGenerator.TONE_DTMF_4
-            '5' -> ToneGenerator.TONE_DTMF_5
-            '6' -> ToneGenerator.TONE_DTMF_6
-            '7' -> ToneGenerator.TONE_DTMF_7
-            '8' -> ToneGenerator.TONE_DTMF_8
-            '9' -> ToneGenerator.TONE_DTMF_9
-            '*' -> ToneGenerator.TONE_DTMF_STAR
-            '#' -> ToneGenerator.TONE_DTMF_POUND
-            else -> return
-        }
-        val generator = toneGenerator ?: runCatching {
-            ToneGenerator(AudioManager.STREAM_VOICE_CALL, 90)
-        }.getOrNull()?.also { toneGenerator = it } ?: return
-        runCatching { generator.startTone(tone, 140) }
     }
 
     fun declineCall() {
@@ -566,11 +532,27 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
         _state.value = _state.value.copy(call = _state.value.call.copy(muted = muted))
     }
 
+    /**
+     * The camera button on a live call.
+     *
+     * On a voice call it opens the camera, adds its track to the call that is already running and
+     * offers the change on the same connection, so the call becomes a video call without being
+     * dropped. Pressing it again stops sending video and the call is a voice call again.
+     */
     fun toggleVideo() {
-        val call = rtc ?: return
-        val enabled = !_state.value.call.videoEnabled
-        call.setVideoEnabled(enabled)
-        _state.value = _state.value.copy(call = _state.value.call.copy(videoEnabled = enabled))
+        val engine = rtc ?: return
+        val current = _state.value.call
+        val peerId = current.peerId ?: return
+        val turningOn = !current.videoEnabled || !engine.hasLocalVideo
+        if (!engine.setVideoCall(turningOn)) return
+        _state.value = _state.value.copy(
+            call = current.copy(
+                video = turningOn || current.video,
+                videoEnabled = turningOn,
+                cameras = engine.cameraCount()
+            )
+        )
+        lan.sendControl(peerId, FrameType.CALL_VIDEO, JSONObject().put("on", turningOn))
     }
 
     fun switchCamera() {
@@ -634,8 +616,6 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
         Ringer.stop()
         val engine = rtc
         rtc = null
-        toneGenerator?.release()
-        toneGenerator = null
         Notifications.cancel(getApplication<Application>(), peerId.hashCode() + 1)
         _state.value = _state.value.copy(call = CallUi())
         // Let the call screen leave the composition before the EGL context and camera go away.
@@ -1002,6 +982,7 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
                             peerId = event.peerId,
                             peerName = name,
                             video = event.video,
+                            videoEnabled = event.video,
                             speaker = defaultRouteFor(event.video) == CallAudioRoute.Speaker,
                             avatarPath = DevicePhoto.cachedPath(getApplication(), event.peerId)
                         )
@@ -1024,6 +1005,16 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
                 if (_state.value.call.state == CallState.Outgoing) {
                     // The inviter makes the offer, so there is never a glare.
                     rtc?.createOffer()
+                }
+            }
+
+            is LanEvent.CallVideo -> {
+                val current = _state.value.call
+                if (current.peerId == event.peerId && current.state != CallState.Idle) {
+                    CallLog.add("the other side turned its camera ${if (event.on) "on" else "off"}")
+                    _state.value = _state.value.copy(
+                        call = current.copy(video = event.on || current.videoEnabled)
+                    )
                 }
             }
 

@@ -186,9 +186,14 @@ private fun QareebRoot(viewModel: QareebViewModel, state: UiState) {
                 onHangup = viewModel::endCall,
                 onToggleMute = viewModel::toggleMute,
                 onToggleSpeaker = viewModel::toggleSpeaker,
-                onToggleVideo = viewModel::toggleVideo,
-                onSwitchCamera = viewModel::switchCamera,
-                onDtmf = viewModel::sendDtmf
+                onToggleVideo = {
+                    if (state.call.videoEnabled) {
+                        viewModel.toggleVideo()
+                    } else {
+                        asker.request(listOf(PERM_CAMERA), videoReason) { viewModel.toggleVideo() }
+                    }
+                },
+                onSwitchCamera = viewModel::switchCamera
             )
 
             key == "onboarding" -> OnboardingScreen(onDone = viewModel::saveProfile)

@@ -68,7 +68,10 @@ enum class FrameType(val code: Int) {
 
     /** Trusted device asks for one file: {"path": "relative/path"}. The reply is the usual
      *  FILE_START / FILE_CHUNK / FILE_END stream, or FILE_REJECT with an "error". */
-    PULL(19);
+    PULL(19),
+
+    /** A live call turning into video or back: {"on": true}. */
+    CALL_VIDEO(20);
 
     companion object {
         fun fromCode(code: Int): FrameType? = entries.firstOrNull { it.code == code }

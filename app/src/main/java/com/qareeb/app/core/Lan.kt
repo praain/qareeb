@@ -57,6 +57,7 @@ sealed interface LanEvent {
         val avatar: String = ""
     ) : LanEvent
     data class CallSdp(val peerId: String, val type: String, val sdp: String) : LanEvent
+    data class CallVideo(val peerId: String, val on: Boolean) : LanEvent
     data class CallIce(val peerId: String, val sdpMid: String, val sdpMLineIndex: Int, val candidate: String) : LanEvent
     data class CallAccepted(val peerId: String, val udpPort: Int) : LanEvent
     data class CallDeclined(val peerId: String) : LanEvent
@@ -262,7 +263,8 @@ class Lan(
         return try {
             session.writer.write(type, payload.toString().toByteArray(Charsets.UTF_8))
             when (type) {
-                FrameType.CALL_SDP, FrameType.CALL_ICE, FrameType.CALL_ACCEPT, FrameType.CALL_INVITE ->
+                FrameType.CALL_SDP, FrameType.CALL_ICE, FrameType.CALL_ACCEPT, FrameType.CALL_INVITE,
+                FrameType.CALL_VIDEO ->
                     CallLog.add("sent $type to $peerId (${payload.length()} bytes)")
 
                 else -> Unit
@@ -526,6 +528,13 @@ class Lan(
                                     json.optInt("index", 0),
                                     json.optString("candidate")
                                 )
+                            )
+                        }
+
+                        FrameType.CALL_VIDEO -> {
+                            val json = JSONObject(frame.text())
+                            _events.tryEmit(
+                                LanEvent.CallVideo(session.peerId, json.optBoolean("on", true))
                             )
                         }
 

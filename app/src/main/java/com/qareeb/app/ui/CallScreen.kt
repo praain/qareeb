@@ -9,6 +9,7 @@ import android.graphics.BitmapFactory
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,7 +31,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.CallEnd
 import androidx.compose.material.icons.rounded.Cameraswitch
-import androidx.compose.material.icons.rounded.Dialpad
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MicOff
 import androidx.compose.material.icons.rounded.Videocam
@@ -63,8 +63,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -74,6 +76,7 @@ import kotlinx.coroutines.delay
 import org.webrtc.RendererCommon
 import org.webrtc.SurfaceViewRenderer
 import java.util.Locale
+import kotlin.math.roundToInt
 
 // The palette of the call screens, taken from the design pixel by pixel.
 private val TopBlack = Color(0xFF04060B)
@@ -110,12 +113,9 @@ fun CallScreen(
     onToggleMute: () -> Unit,
     onToggleSpeaker: () -> Unit,
     onToggleVideo: () -> Unit,
-    onSwitchCamera: () -> Unit,
-    onDtmf: (Char) -> Unit
+    onSwitchCamera: () -> Unit
 ) {
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
-    var keypadOpen by remember { mutableStateOf(false) }
-    var dialed by remember { mutableStateOf("") }
     LaunchedEffect(call.state) {
         while (true) {
             now = System.currentTimeMillis()
@@ -148,7 +148,8 @@ fun CallScreen(
         call.state == CallState.Active && !call.connected && !call.failed && !call.noAnswer
 
     val ringing = call.state == CallState.Incoming
-    val showRemote = call.video && call.state == CallState.Active && call.connected && rtc != null
+    val showRemote = call.video && call.state == CallState.Active && call.connected &&
+        rtc?.hasRemoteVideo == true
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val w = maxWidth
@@ -186,6 +187,7 @@ fun CallScreen(
         val iconSize = if (ringing) w * 0.28f else w * 0.14f
         val pulse by pulseProgress()
 
+        if (!showRemote) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val cx = size.width / 2f
             val cy = size.height * (if (ringing) 0.317f else 0.175f)
@@ -271,14 +273,40 @@ fun CallScreen(
             )
         }
 
-        // Own camera, small, in the corner the reading direction ends at.
+        }
+
+        // Own camera, small, over the other side's picture, and dragged to either side by finger.
         if (showRemote && rtc != null && call.videoEnabled && rtc.hasLocalVideo) {
+            val previewW = w * 0.26f
+            val previewH = w * 0.36f
+            val margin = w * 0.04f
+            val leftPx = with(density) { margin.toPx() }
+            val rightPx = with(density) { (w - previewW - margin).toPx() }
+            // Where it sits now, in pixels: it starts on the right and snaps to whichever edge is
+            // nearer when the finger lifts.
+            var previewX by remember(w) { mutableStateOf(rightPx) }
             Box(
                 modifier = Modifier
-                    .offset(x = w - w * 0.26f - w * 0.04f, y = h * 0.045f)
-                    .size(width = w * 0.26f, height = w * 0.36f)
+                    .offset {
+                        IntOffset(
+                            previewX.roundToInt(),
+                            (h * 0.045f).toPx().roundToInt()
+                        )
+                    }
+                    .size(width = previewW, height = previewH)
                     .clip(RoundedCornerShape(14.dp))
                     .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(14.dp))
+                    .pointerInput(w) {
+                        detectDragGestures(
+                            onDrag = { change, amount ->
+                                change.consume()
+                                previewX = (previewX + amount.x).coerceIn(leftPx, rightPx)
+                            },
+                            onDragEnd = {
+                                previewX = if (previewX < (leftPx + rightPx) / 2f) leftPx else rightPx
+                            }
+                        )
+                    }
             ) {
                 VideoView(rtc = rtc, local = true, modifier = Modifier.fillMaxSize())
             }
@@ -376,11 +404,7 @@ fun CallScreen(
                 )
             )
         } else {
-            // Two rows, the way the reference lays them out: the quiet controls on top, then the
-            // keypad on the left, the red end button in the middle and the speaker on the right.
-            val topRowY = h * 0.615f
-            val bottomRowY = h * 0.755f
-            val topXs = listOf(0.25f, 0.50f, 0.75f)
+            val xs = listOf(0.20f, 0.40f, 0.60f, 0.80f)
             CallButton(
                 icon = if (call.muted) Icons.Rounded.MicOff else Icons.Rounded.Mic,
                 label = stringResource(R.string.call_mute),
@@ -389,65 +413,7 @@ fun CallScreen(
                 diameter = smallButton,
                 iconSize = w * 0.062f,
                 onClick = onToggleMute,
-                modifier = Modifier.offset(
-                    x = w * topXs[0] - smallButton / 2,
-                    y = topRowY - smallButton / 2
-                )
-            )
-            // White only when the camera is really on: on a voice call it is the same grey as the
-            // rest, so it never claims a camera that is not running.
-            val cameraOn = call.video && call.videoEnabled
-            CallButton(
-                icon = if (cameraOn) Icons.Rounded.Videocam else Icons.Rounded.VideocamOff,
-                label = stringResource(R.string.call_video_toggle),
-                fill = if (cameraOn) Color.White else DiscFill,
-                tint = if (cameraOn) Color.Black else Color.White,
-                diameter = smallButton,
-                iconSize = w * 0.062f,
-                onClick = onToggleVideo,
-                modifier = Modifier.offset(
-                    x = w * topXs[1] - smallButton / 2,
-                    y = topRowY - smallButton / 2
-                )
-            )
-            CallButton(
-                icon = Icons.Rounded.Cameraswitch,
-                label = stringResource(R.string.call_camera_flip),
-                fill = DiscFill,
-                diameter = smallButton,
-                iconSize = w * 0.062f,
-                onClick = onSwitchCamera,
-                modifier = Modifier.offset(
-                    x = w * topXs[2] - smallButton / 2,
-                    y = topRowY - smallButton / 2
-                )
-            )
-            CallButton(
-                icon = Icons.Rounded.Dialpad,
-                label = stringResource(R.string.call_keypad),
-                fill = DiscFill,
-                diameter = smallButton,
-                iconSize = w * 0.062f,
-                onClick = {
-                    dialed = ""
-                    keypadOpen = true
-                },
-                modifier = Modifier.offset(
-                    x = w * 0.20f - smallButton / 2,
-                    y = bottomRowY - smallButton / 2
-                )
-            )
-            CallButton(
-                icon = Icons.Rounded.CallEnd,
-                label = stringResource(R.string.call_hangup),
-                fill = EndRed,
-                diameter = bigButton,
-                iconSize = w * 0.085f,
-                onClick = onHangup,
-                modifier = Modifier.offset(
-                    x = w / 2 - bigButton / 2,
-                    y = bottomRowY - bigButton / 2
-                )
+                modifier = Modifier.offset(x = w * xs[0] - smallButton / 2, y = rowY - smallButton / 2)
             )
             CallButton(
                 icon = if (call.speaker) Icons.Rounded.VolumeUp else Icons.Rounded.VolumeDown,
@@ -459,23 +425,51 @@ fun CallScreen(
                 diameter = smallButton,
                 iconSize = w * 0.062f,
                 onClick = onToggleSpeaker,
+                modifier = Modifier.offset(x = w * xs[1] - smallButton / 2, y = rowY - smallButton / 2)
+            )
+            // White only when this phone's camera is really sending: on a voice call it is the same
+            // grey as the rest, and pressing it is what turns the call into a video call.
+            val cameraOn = call.videoEnabled
+            CallButton(
+                icon = if (cameraOn) Icons.Rounded.Videocam else Icons.Rounded.VideocamOff,
+                label = stringResource(R.string.call_video_toggle),
+                fill = if (cameraOn) Color.White else DiscFill,
+                tint = if (cameraOn) Color.Black else Color.White,
+                diameter = smallButton,
+                iconSize = w * 0.062f,
+                onClick = onToggleVideo,
                 modifier = Modifier.offset(
-                    x = w * 0.80f - smallButton / 2,
-                    y = bottomRowY - smallButton / 2
+                    x = w * xs[2] - smallButton / 2,
+                    y = rowY - smallButton / 2
                 )
             )
-        }
-
-        // The pad sits over the call, not on a screen of its own, so the call stays where it is.
-        if (keypadOpen) {
-            KeypadOverlay(
-                pressed = dialed,
-                width = w,
-                onDigit = { digit ->
-                    dialed = if (dialed.length >= 28) dialed.drop(1) + digit else dialed + digit
-                    onDtmf(digit)
-                },
-                onClose = { keypadOpen = false }
+            // One camera means nothing to switch to, so the button says so by being dimmed.
+            val twoCameras = call.cameras > 1
+            CallButton(
+                icon = Icons.Rounded.Cameraswitch,
+                label = stringResource(R.string.call_camera_flip),
+                fill = DiscFill,
+                tint = if (twoCameras) Color.White else Color.White.copy(alpha = 0.30f),
+                diameter = smallButton,
+                iconSize = w * 0.062f,
+                enabled = twoCameras,
+                onClick = onSwitchCamera,
+                modifier = Modifier.offset(
+                    x = w * xs[3] - smallButton / 2,
+                    y = rowY - smallButton / 2
+                )
+            )
+            CallButton(
+                icon = Icons.Rounded.CallEnd,
+                label = stringResource(R.string.call_hangup),
+                fill = EndRed,
+                diameter = bigButton,
+                iconSize = w * 0.085f,
+                onClick = onHangup,
+                modifier = Modifier.offset(
+                    x = w / 2 - bigButton / 2,
+                    y = h * 0.80f - bigButton / 2
+                )
             )
         }
 
@@ -489,85 +483,6 @@ fun CallScreen(
             modifier = Modifier
                 .offset(y = h * 0.93f)
                 .fillMaxWidth()
-        )
-    }
-}
-
-/**
- * The pad that opens over a connected call.
- *
- * Digits go over the live call, the line above the pad shows what has been pressed, and closing it
- * puts the call screen back exactly as it was.
- */
-@Composable
-private fun KeypadOverlay(
-    pressed: String,
-    width: Dp,
-    onDigit: (Char) -> Unit,
-    onClose: () -> Unit
-) {
-    val rows = listOf("123", "456", "789", "*0#")
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            // The same ground as the call itself, so the pad is the only thing on screen while it
-            // is open: the call keeps running underneath, it just stops competing for the eye.
-            .background(Brush.verticalGradient(listOf(TopBlack, BottomBlack))),
-        contentAlignment = Alignment.Center
-    ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(
-                text = pressed,
-                fontSize = (width * 0.075f).value.sp,
-                fontWeight = FontWeight.Bold,
-                color = Color.White,
-                maxLines = 1,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.height(width * 0.11f)
-            )
-            Spacer(Modifier.height(width * 0.05f))
-            rows.forEach { row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(width * 0.06f)) {
-                    row.forEach { key ->
-                        DialKey(key, width) { onDigit(key) }
-                    }
-                }
-                Spacer(Modifier.height(width * 0.035f))
-            }
-            Spacer(Modifier.height(width * 0.05f))
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(DiscFill)
-                    .clickable(onClick = onClose)
-                    .padding(horizontal = width * 0.10f, vertical = width * 0.035f),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = stringResource(R.string.call_keypad_close),
-                    fontSize = (width * 0.042f).value.sp,
-                    color = LabelGrey
-                )
-            }
-        }
-    }
-}
-
-/** One key of the pad: a dark circle with the digit in the middle. */
-@Composable
-private fun DialKey(digit: Char, width: Dp, onClick: () -> Unit) {
-    Box(
-        modifier = Modifier
-            .size(width * 0.20f)
-            .clip(CircleShape)
-            .background(DiscFill)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = digit.toString(),
-            fontSize = (width * 0.078f).value.sp,
-            color = IconWhite
         )
     }
 }
@@ -636,6 +551,7 @@ private fun CallButton(
     iconSize: Dp,
     onClick: () -> Unit,
     tint: Color = Color.White,
+    enabled: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     Box(modifier = modifier.size(width = diameter, height = diameter + 46.dp)) {
@@ -656,7 +572,7 @@ private fun CallButton(
                 .size(diameter)
                 .clip(CircleShape)
                 .background(fill)
-                .clickable(onClick = onClick),
+                .clickable(enabled = enabled, onClick = onClick),
             contentAlignment = Alignment.Center
         ) {
             Icon(
