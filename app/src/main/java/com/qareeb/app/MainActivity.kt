@@ -187,7 +187,8 @@ private fun QareebRoot(viewModel: QareebViewModel, state: UiState) {
                 onToggleMute = viewModel::toggleMute,
                 onToggleSpeaker = viewModel::toggleSpeaker,
                 onToggleVideo = viewModel::toggleVideo,
-                onSwitchCamera = viewModel::switchCamera
+                onSwitchCamera = viewModel::switchCamera,
+                onDtmf = viewModel::sendDtmf
             )
 
             key == "onboarding" -> OnboardingScreen(onDone = viewModel::saveProfile)

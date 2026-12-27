@@ -30,6 +30,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.CallEnd
 import androidx.compose.material.icons.rounded.Cameraswitch
+import androidx.compose.material.icons.rounded.Dialpad
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MicOff
 import androidx.compose.material.icons.rounded.Videocam
@@ -109,9 +110,12 @@ fun CallScreen(
     onToggleMute: () -> Unit,
     onToggleSpeaker: () -> Unit,
     onToggleVideo: () -> Unit,
-    onSwitchCamera: () -> Unit
+    onSwitchCamera: () -> Unit,
+    onDtmf: (Char) -> Unit
 ) {
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    var keypadOpen by remember { mutableStateOf(false) }
+    var dialed by remember { mutableStateOf("") }
     LaunchedEffect(call.state) {
         while (true) {
             now = System.currentTimeMillis()
@@ -372,7 +376,11 @@ fun CallScreen(
                 )
             )
         } else {
-            val xs = listOf(0.20f, 0.40f, 0.60f, 0.80f)
+            // Two rows, the way the reference lays them out: the quiet controls on top, then the
+            // keypad on the left, the red end button in the middle and the speaker on the right.
+            val topRowY = h * 0.615f
+            val bottomRowY = h * 0.755f
+            val topXs = listOf(0.25f, 0.50f, 0.75f)
             CallButton(
                 icon = if (call.muted) Icons.Rounded.MicOff else Icons.Rounded.Mic,
                 label = stringResource(R.string.call_mute),
@@ -381,19 +389,10 @@ fun CallScreen(
                 diameter = smallButton,
                 iconSize = w * 0.062f,
                 onClick = onToggleMute,
-                modifier = Modifier.offset(x = w * xs[0] - smallButton / 2, y = rowY - smallButton / 2)
-            )
-            CallButton(
-                icon = if (call.speaker) Icons.Rounded.VolumeUp else Icons.Rounded.VolumeDown,
-                label = stringResource(
-                    if (call.speaker) R.string.call_speaker else R.string.call_earpiece
-                ),
-                fill = if (call.speaker) Color.White else DiscFill,
-                tint = if (call.speaker) Color.Black else Color.White,
-                diameter = smallButton,
-                iconSize = w * 0.062f,
-                onClick = onToggleSpeaker,
-                modifier = Modifier.offset(x = w * xs[1] - smallButton / 2, y = rowY - smallButton / 2)
+                modifier = Modifier.offset(
+                    x = w * topXs[0] - smallButton / 2,
+                    y = topRowY - smallButton / 2
+                )
             )
             // White only when the camera is really on: on a voice call it is the same grey as the
             // rest, so it never claims a camera that is not running.
@@ -407,24 +406,37 @@ fun CallScreen(
                 iconSize = w * 0.062f,
                 onClick = onToggleVideo,
                 modifier = Modifier.offset(
-                    x = w * xs[2] - smallButton / 2,
-                    y = rowY - smallButton / 2
+                    x = w * topXs[1] - smallButton / 2,
+                    y = topRowY - smallButton / 2
                 )
             )
-            if (call.video && call.videoEnabled && rtc?.hasLocalVideo == true) {
-                CallButton(
-                    icon = Icons.Rounded.Cameraswitch,
-                    label = stringResource(R.string.call_camera_flip),
-                    fill = DiscFill,
-                    diameter = smallButton,
-                    iconSize = w * 0.062f,
-                    onClick = onSwitchCamera,
-                    modifier = Modifier.offset(
-                        x = w * xs[3] - smallButton / 2,
-                        y = rowY - smallButton / 2
-                    )
+            CallButton(
+                icon = Icons.Rounded.Cameraswitch,
+                label = stringResource(R.string.call_camera_flip),
+                fill = DiscFill,
+                diameter = smallButton,
+                iconSize = w * 0.062f,
+                onClick = onSwitchCamera,
+                modifier = Modifier.offset(
+                    x = w * topXs[2] - smallButton / 2,
+                    y = topRowY - smallButton / 2
                 )
-            }
+            )
+            CallButton(
+                icon = Icons.Rounded.Dialpad,
+                label = stringResource(R.string.call_keypad),
+                fill = DiscFill,
+                diameter = smallButton,
+                iconSize = w * 0.062f,
+                onClick = {
+                    dialed = ""
+                    keypadOpen = true
+                },
+                modifier = Modifier.offset(
+                    x = w * 0.20f - smallButton / 2,
+                    y = bottomRowY - smallButton / 2
+                )
+            )
             CallButton(
                 icon = Icons.Rounded.CallEnd,
                 label = stringResource(R.string.call_hangup),
@@ -434,8 +446,36 @@ fun CallScreen(
                 onClick = onHangup,
                 modifier = Modifier.offset(
                     x = w / 2 - bigButton / 2,
-                    y = h * 0.80f - bigButton / 2
+                    y = bottomRowY - bigButton / 2
                 )
+            )
+            CallButton(
+                icon = if (call.speaker) Icons.Rounded.VolumeUp else Icons.Rounded.VolumeDown,
+                label = stringResource(
+                    if (call.speaker) R.string.call_speaker else R.string.call_earpiece
+                ),
+                fill = if (call.speaker) Color.White else DiscFill,
+                tint = if (call.speaker) Color.Black else Color.White,
+                diameter = smallButton,
+                iconSize = w * 0.062f,
+                onClick = onToggleSpeaker,
+                modifier = Modifier.offset(
+                    x = w * 0.80f - smallButton / 2,
+                    y = bottomRowY - smallButton / 2
+                )
+            )
+        }
+
+        // The pad sits over the call, not on a screen of its own, so the call stays where it is.
+        if (keypadOpen) {
+            KeypadOverlay(
+                pressed = dialed,
+                width = w,
+                onDigit = { digit ->
+                    dialed = if (dialed.length >= 28) dialed.drop(1) + digit else dialed + digit
+                    onDtmf(digit)
+                },
+                onClose = { keypadOpen = false }
             )
         }
 
@@ -449,6 +489,83 @@ fun CallScreen(
             modifier = Modifier
                 .offset(y = h * 0.93f)
                 .fillMaxWidth()
+        )
+    }
+}
+
+/**
+ * The pad that opens over a connected call.
+ *
+ * Digits go over the live call, the line above the pad shows what has been pressed, and closing it
+ * puts the call screen back exactly as it was.
+ */
+@Composable
+private fun KeypadOverlay(
+    pressed: String,
+    width: Dp,
+    onDigit: (Char) -> Unit,
+    onClose: () -> Unit
+) {
+    val rows = listOf("123", "456", "789", "*0#")
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.88f)),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                text = pressed,
+                fontSize = (width * 0.075f).value.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
+                maxLines = 1,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.height(width * 0.11f)
+            )
+            Spacer(Modifier.height(width * 0.05f))
+            rows.forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(width * 0.06f)) {
+                    row.forEach { key ->
+                        DialKey(key, width) { onDigit(key) }
+                    }
+                }
+                Spacer(Modifier.height(width * 0.035f))
+            }
+            Spacer(Modifier.height(width * 0.05f))
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(DiscFill)
+                    .clickable(onClick = onClose)
+                    .padding(horizontal = width * 0.10f, vertical = width * 0.035f),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = stringResource(R.string.call_keypad_close),
+                    fontSize = (width * 0.042f).value.sp,
+                    color = LabelGrey
+                )
+            }
+        }
+    }
+}
+
+/** One key of the pad: a dark circle with the digit in the middle. */
+@Composable
+private fun DialKey(digit: Char, width: Dp, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .size(width * 0.20f)
+            .clip(CircleShape)
+            .background(DiscFill)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = digit.toString(),
+            fontSize = (width * 0.078f).value.sp,
+            color = IconWhite
         )
     }
 }

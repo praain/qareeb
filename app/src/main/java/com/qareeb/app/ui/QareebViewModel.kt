@@ -1,6 +1,8 @@
 package com.qareeb.app.ui
 
 import android.app.Application
+import android.media.AudioManager
+import android.media.ToneGenerator
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -129,6 +131,7 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The one timer that ends an unanswered call, whichever side started it. */
     private var ringTimeout: Job? = null
+    private var toneGenerator: ToneGenerator? = null
 
     /**
      * Texts typed while the link to that device was down, waiting for it to come back.
@@ -506,6 +509,44 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /**
+     * A keypad digit pressed during a call.
+     *
+     * The tone goes over the call when the connection can carry DTMF. When it cannot, it is played
+     * on this phone instead, so the press still sounds and the pad still shows it, and the log says
+     * why the other side did not hear it.
+     */
+    fun sendDtmf(digit: Char) {
+        if (rtc?.sendDtmf(digit) == true) {
+            CallLog.add("DTMF $digit sent over the call")
+        } else {
+            CallLog.add("DTMF $digit: this connection cannot carry a tone, played on this phone only")
+            playDtmfTone(digit)
+        }
+    }
+
+    private fun playDtmfTone(digit: Char) {
+        val tone = when (digit) {
+            '0' -> ToneGenerator.TONE_DTMF_0
+            '1' -> ToneGenerator.TONE_DTMF_1
+            '2' -> ToneGenerator.TONE_DTMF_2
+            '3' -> ToneGenerator.TONE_DTMF_3
+            '4' -> ToneGenerator.TONE_DTMF_4
+            '5' -> ToneGenerator.TONE_DTMF_5
+            '6' -> ToneGenerator.TONE_DTMF_6
+            '7' -> ToneGenerator.TONE_DTMF_7
+            '8' -> ToneGenerator.TONE_DTMF_8
+            '9' -> ToneGenerator.TONE_DTMF_9
+            '*' -> ToneGenerator.TONE_DTMF_STAR
+            '#' -> ToneGenerator.TONE_DTMF_POUND
+            else -> return
+        }
+        val generator = toneGenerator ?: runCatching {
+            ToneGenerator(AudioManager.STREAM_VOICE_CALL, 90)
+        }.getOrNull()?.also { toneGenerator = it } ?: return
+        runCatching { generator.startTone(tone, 140) }
+    }
+
     fun declineCall() {
         val peerId = _state.value.call.peerId ?: return
         lan.sendControl(peerId, FrameType.CALL_DECLINE)
@@ -593,6 +634,8 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
         Ringer.stop()
         val engine = rtc
         rtc = null
+        toneGenerator?.release()
+        toneGenerator = null
         Notifications.cancel(getApplication<Application>(), peerId.hashCode() + 1)
         _state.value = _state.value.copy(call = CallUi())
         // Let the call screen leave the composition before the EGL context and camera go away.

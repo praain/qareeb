@@ -18,6 +18,7 @@ import org.webrtc.Camera2Enumerator
 import org.webrtc.CameraEnumerator
 import org.webrtc.CameraVideoCapturer
 import org.webrtc.DataChannel
+import org.webrtc.DtmfSender
 import org.webrtc.DefaultVideoDecoderFactory
 import org.webrtc.DefaultVideoEncoderFactory
 import org.webrtc.EglBase
@@ -30,6 +31,7 @@ import org.webrtc.PeerConnectionFactory
 import org.webrtc.RTCStats
 import org.webrtc.RtpParameters
 import org.webrtc.RtpReceiver
+import org.webrtc.RtpSender
 import org.webrtc.RtpTransceiver
 import org.webrtc.SdpObserver
 import org.webrtc.SessionDescription
@@ -74,6 +76,7 @@ class WebRtcCall(
     private var peer: PeerConnection? = null
     private var audioSource: AudioSource? = null
     private var audioTrack: AudioTrack? = null
+    private var audioSender: RtpSender? = null
     private var videoSource: VideoSource? = null
     private var videoTrack: VideoTrack? = null
     private var capturer: CameraVideoCapturer? = null
@@ -198,7 +201,7 @@ class WebRtcCall(
             audioSource = source
             val track = built.createAudioTrack("qareeb-audio", source)
             audioTrack = track
-            connection.addTrack(track, listOf(STREAM_ID))
+            audioSender = connection.addTrack(track, listOf(STREAM_ID))
             CallLog.add("local audio track added")
             applyAudioQuality()
 
@@ -546,6 +549,34 @@ class WebRtcCall(
         videoTrack?.setEnabled(value)
     }
 
+    /**
+     * A DTMF digit over the call's own audio.
+     *
+     * False means this connection has no audio sender, or nothing negotiated to carry a tone, so the
+     * caller can say so rather than pretend the other side heard it.
+     */
+    fun sendDtmf(digit: Char): Boolean {
+        val sender = audioSender ?: return false
+        val dtmf = try {
+            sender.dtmf()
+        } catch (e: Exception) {
+            Log.w(TAG, "no DTMF sender on this connection", e)
+            null
+        } ?: return false
+        val tone = when (digit) {
+            in '0'..'9' -> digit.toString()
+            '*' -> DtmfSender.DTMF_STAR
+            '#' -> DtmfSender.DTMF_POUND
+            else -> return false
+        }
+        return try {
+            dtmf.canInsertDtmf() && dtmf.insertDtmf(tone, DTMF_DURATION_MS, DTMF_GAP_MS)
+        } catch (e: Exception) {
+            Log.w(TAG, "DTMF could not be sent", e)
+            false
+        }
+    }
+
     fun switchCamera() {
         try {
             capturer?.switchCamera(null)
@@ -802,6 +833,8 @@ class WebRtcCall(
          * home network.
          */
         private const val AUDIO_MAX_BITRATE = 64_000
+        private const val DTMF_DURATION_MS = 160
+        private const val DTMF_GAP_MS = 70
         private const val AUDIO_SAMPLE_RATE = 48_000
         private const val RESTART_ANSWER_TIMEOUT_MS = 8_000L
 
