@@ -188,6 +188,17 @@ again = core.ftp_download("127.0.0.1", "Camera/IMG_1.jpg", same, port=port)
 check("pulling the same file again is a no-op, not a second copy",
       again == first and len(os.listdir(same)) == 2, os.listdir(same))
 
+# -- the name a pulled file lands under ----------------------------------
+check("a pulled name keeps its space", core.local_name("IMG 1.jpg") == "IMG 1.jpg",
+      core.local_name("IMG 1.jpg"))
+check("and its Arabic", core.local_name("صور العيد") == "صور العيد",
+      core.local_name("صور العيد"))
+check("only what would change the folder is replaced",
+      core.local_name("a/b") == "a_b" and core.local_name("") == "file",
+      (core.local_name("a/b"), core.local_name("")))
+check("the old sanitizer still makes one safe name for a path",
+      core.safe_name("IMG 1.jpg") == "IMG_1.jpg", core.safe_name("IMG 1.jpg"))
+
 # -- the advice fits where it is read ------------------------------------
 window_hint = core.ftp_hint(Exception("530 Login incorrect"), window=True)
 cli_hint = core.ftp_hint(Exception("530 Login incorrect"))

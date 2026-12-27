@@ -1518,7 +1518,7 @@ class App:
                     if left > 0:
                         walk(remote, left - 1)
                     continue
-                parts = [core.safe_name(part) for part in remote.split("/")[:-1]]
+                parts = [core.local_name(part) for part in remote.split("/")[:-1]]
                 target = os.path.join(self.recv, *parts) if parts else self.recv
                 try:
                     os.makedirs(target, exist_ok=True)
@@ -1779,13 +1779,13 @@ class App:
         self.pull_queue = [os.path.basename(p) for p in paths]
         with self.lock:
             for path in paths:
-                name = core.safe_name(os.path.basename(path)) or "file"
+                name = core.local_name(os.path.basename(path))
                 self.pull_records[name] = {"id": "p-" + name, "name": name, "size": 0,
                                            "received": 0, "state": "queued", "path": "",
                                            "dest": dest, "error": ""}
 
     def _pull_record(self, name):
-        return self.pull_records.get(core.safe_name(name) or "file")
+        return self.pull_records.get(core.local_name(name))
 
     def _pull_sink(self, peer_id, name, size):
         """The phone is sending a file we asked for: write it where he picked."""
@@ -1809,7 +1809,7 @@ class App:
         if record is not None:
             record.update({"state": "done", "received": int(size or record.get("size") or 0),
                            "path": path})
-        if self.pull_queue and self.pull_queue[0] == (core.safe_name(name) or "file"):
+        if self.pull_queue and self.pull_queue[0] == core.local_name(name):
             self.pull_queue.pop(0)
 
     def _pull_interrupted(self, name, have, size):
@@ -1966,7 +1966,7 @@ def device_fingerprint(device_id):
 
 def unique_path(folder, name):
     """name.ext, then name (2).ext, name (3).ext - never overwrite what is already there."""
-    base = core.safe_name(name) or "file"
+    base = core.local_name(name)
     stem, dot, suffix = base.rpartition(".")
     if not dot:
         stem, suffix = base, ""
@@ -1984,7 +1984,9 @@ class Transfer:
 
     def __init__(self, transfer_id, name, size, dest, on_change):
         self.id = transfer_id
-        self.name = core.safe_name(name) or "file"
+        # The phone's own name, spaces and Arabic included: a photo he pulled
+        # should be findable under the name he saw on the phone.
+        self.name = core.local_name(name)
         self.size = int(size or 0)
         self.dest = dest
         self.on_change = on_change
@@ -5150,6 +5152,10 @@ async function saveTheme(patch) {
 
 /* ------------------------------------------------------- files off the phone */
 let filesPath = "", filesEntries = [], filesSel = new Set(), filesLoadedFor = null;
+// The destination he picked or typed. Every render used to write the saved folder
+// back into the box, so a folder chosen from the picker silently reverted before he
+// could press pull - and the files landed in the old folder instead.
+let filesDestTouched = false;
 let dirPath = "", dirDirs = [];
 
 function humanSize(n) {
@@ -5242,7 +5248,7 @@ function renderFiles() {
   allBox.disabled = !f.wired || !all.length;
 
   const dest = document.getElementById("filesDest");
-  if (document.activeElement !== dest && f.dest) dest.value = f.dest;
+  if (!filesDestTouched && f.dest) dest.value = f.dest;
 
   const transfers = f.transfers || [];
   const box = document.getElementById("transfers");
@@ -5282,6 +5288,10 @@ async function pullFiles() {
     const res = await api("/api/files/pull", {paths, dest});
     toast(t("toast.pulling", {count: res.count, dest: res.dest}));
     filesSel = new Set();
+    // The server keeps the folder that was just used, so the box and the server
+    // agree again and the next render may follow it.
+    if (res.dest) document.getElementById("filesDest").value = res.dest;
+    filesDestTouched = false;
     refresh();
   } catch (e) { toast(t("toast.pull.failed", {error: e.message})); }
   btn.disabled = false;
@@ -5302,6 +5312,7 @@ async function loadDirs(path) {
     document.getElementById("dirUp").onclick = () => { if (res.parent) loadDirs(res.parent); };
     document.getElementById("dirUse").onclick = () => {
       document.getElementById("filesDest").value = dirPath;
+      filesDestTouched = true;
       document.getElementById("dirPicker").style.display = "none";
       toast(t("toast.dest.set", {path: dirPath}));
     };
@@ -5316,6 +5327,17 @@ async function trustAction() {
     await api("/api/files/trust", {action});
     toast(action === "revoke" ? t("toast.trust.revoked") : t("toast.trust.ask"));
     refresh();
+    // The approval happens on the phone a moment later. While the live stream is
+    // up the whole state refreshes every 8 seconds, so without this the button
+    // would keep saying "not trusted" long after it was - which reads as broken.
+    if (action === "request") {
+      for (let i = 0; i < 8; i++) {
+        await new Promise(done => setTimeout(done, 900));
+        await refresh();
+        const trust = (state && state.files && state.files.trust) || {};
+        if (trust.trusted) break;
+      }
+    }
   } catch (e) { toast(t("toast.failed", {error: e.message})); }
 }
 
@@ -5767,6 +5789,7 @@ document.getElementById("filesAll").onchange = e => {
   renderFiles();
 };
 document.getElementById("filesPull").onclick = pullFiles;
+document.getElementById("filesDest").oninput = () => { filesDestTouched = true; };
 document.getElementById("filesPick").onclick = () => {
   const picker = document.getElementById("dirPicker");
   picker.style.display = picker.style.display === "none" ? "block" : "none";

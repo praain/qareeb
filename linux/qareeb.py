@@ -265,6 +265,20 @@ def safe_name(name):
     return (cleaned or "file")[:60]
 
 
+def local_name(name):
+    """A name to write on this laptop, keeping the phone's name as it was.
+
+    `safe_name` turns every space into an underscore, which is right for a name
+    built from a path but wrong for a file arriving from the phone: a photo called
+    "IMG 1.jpg" landed here as "IMG_1.jpg", and a folder called "صور العيد" as
+    "صور_العيد". Spaces and Arabic letters are perfectly good on Linux; only the
+    things that change which folder a name means are replaced.
+    """
+    cleaned = re.sub(r"[\\/:*?\"<>|\x00-\x1f]+", "_", str(name or "")).strip()
+    cleaned = cleaned.lstrip(".") or cleaned
+    return (cleaned or "file")[:120]
+
+
 def human(size):
     value = float(size)
     for unit in ("B", "KB", "MB", "GB"):
