@@ -2403,6 +2403,11 @@ PAGE = r"""<!doctype html>
   .fileitem { display: flex; align-items: center; gap: 8px; padding: 8px 10px;
     border: 1px solid var(--card-line); border-radius: var(--radius-item); }
   .fileitem .grow { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* A name is drawn the way it was written, so the Latin extension stays at its
+     end: in the RTL page «صورة 1.jpg» was laid out as «jpg.1 صورة», which reads as
+     if the extension came first. Display only - the stored name is untouched. */
+  .nm { direction: ltr; unicode-bidi: isolate; text-align: right; }
+  html[dir="ltr"] .nm { text-align: left; }
   .empty { color: var(--muted); text-align: center; margin: auto; font-size: 13px; line-height: 1.9; }
   label.switch { display: flex; align-items: center; gap: 8px; cursor: pointer; }
   code { background: var(--variant); padding: 3px 7px; border-radius: 7px; font-size: 13px; direction: ltr; display: inline-block; }
@@ -2537,7 +2542,7 @@ PAGE = r"""<!doctype html>
         <div class="filelist" id="phoneFiles"><div class="empty">افتح اللوحة عشان تشوف ملفات الموبايل</div></div>
         <div class="row">
           <label class="switch"><input type="checkbox" id="filesAll"> <span data-i18n="files.pickall"></span></label>
-          <span class="hint grow" id="filesPicked"></span>
+          <span class="hint grow nm" id="filesPicked"></span>
         </div>
       </div>
       <div class="card">
@@ -4261,6 +4266,19 @@ function notify(text) {
   } catch (e) {}
 }
 function esc(s) { return (s || "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+// A name is drawn the way it was written. The whole name runs left to right (the
+// .nm rule), and the Arabic part at its start is one right-to-left unit, so
+// «صورة 1.jpg» ends with its extension instead of putting «1» before the word.
+// Display only: the name itself is never changed.
+const RTL_CHARS = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/;
+function nameHtml(name) {
+  const s = String(name == null ? "" : name);
+  let cut = 0;
+  while (cut < s.length && (RTL_CHARS.test(s[cut]) || /\s/.test(s[cut]))) cut++;
+  if (!cut || cut === s.length) return esc(s);
+  const head = s.slice(0, cut).replace(/\s+$/, "");
+  return '<bdi dir="rtl">' + esc(head) + '</bdi>' + esc(s.slice(head.length));
+}
 function size(n) {
   if (!n) return "0 B";
   const u = ["B","KB","MB","GB"]; let i = 0, v = n;
@@ -4352,7 +4370,7 @@ function renderChat() {
       const extra = m.pending ? t("file.pending") : (m.route ? "· " + esc(m.route) : "");
       const open = (!m.mine && m.path) ? ` <button class="open" data-path="${esc(m.path)}">افتح</button>` : "";
       return `<div class="bubble ${m.mine ? "mine" : ""}">
-        <div class="fname">ملف: ${esc(m.name)}</div>
+        <div class="fname">ملف: <span class="nm">${nameHtml(m.name)}</span></div>
         <div class="hint">${size(m.size)} ${extra}</div>${open}<span class="time">${clock(m.ts)}</span></div>`;
     }
     return `<div class="bubble ${m.mine ? "mine" : ""}">${esc(m.text)}<span class="time">${clock(m.ts)}</span></div>`;
@@ -4471,7 +4489,7 @@ function paneRow(entry, side) {
   const picked = (side === "phone" ? phoneSel : localSel).has(entry.path);
   const box = entry.dir ? "" : `<input type="checkbox" class="pick" data-side="${side}" data-path="${esc(entry.path)}" data-size="${entry.size || 0}"${picked ? " checked" : ""}>`;
   return `<div class="fileitem" data-side="${side}" data-path="${esc(entry.path)}" data-dir="${entry.dir ? "1" : ""}">
-    ${box}<span>${entry.dir ? "▸" : ""}</span><span class="grow">${esc(entry.name)}</span>
+    ${box}<span>${entry.dir ? "▸" : ""}</span><span class="grow nm">${nameHtml(entry.name)}</span>
     <span class="hint mono" dir="ltr">${entry.dir ? "" : humanSize(entry.size)}</span></div>`;
 }
 
@@ -5214,7 +5232,7 @@ function renderFiles() {
       const box = e.dir ? "" : '<input type="checkbox" class="pick" data-path="' + esc(full) + '" data-size="' + (e.size || 0) + '"' +
         (filesSel.has(full) ? " checked" : "") + '>';
       return '<div class="fileitem" data-entry="' + esc(full) + '" data-dir="' + (e.dir ? "1" : "") + '">' +
-        box + '<span>' + icon + '</span><span class="grow">' + esc(e.name) + '</span>' + left + '</div>';
+        box + '<span>' + icon + '</span><span class="grow nm">' + nameHtml(e.name) + '</span>' + left + '</div>';
     }).join("");
     list.querySelectorAll("[data-entry]").forEach(row => {
       const full = row.dataset.entry;
@@ -5256,7 +5274,7 @@ function renderFiles() {
     const pct = t.size ? Math.min(100, Math.round(t.received * 100 / t.size)) : (t.state === "done" ? 100 : 0);
     const stateText = t.state === "done" ? "خلص" : t.state === "failed" ? ("فشل: " + (t.error || "")) : (pct + "%");
     return '<div><span class="t">' + (t.state === "done" ? "✓" : t.state === "failed" ? "✕" : "↓") + '</span>' +
-      '<span class="grow">' + esc(t.name) + '</span><span class="t">' + humanSize(t.received) + ' / ' +
+      '<span class="grow nm">' + nameHtml(t.name) + '</span><span class="t">' + humanSize(t.received) + ' / ' +
       humanSize(t.size) + ' · ' + esc(stateText) + '</span></div>';
   }).join("") : '<div class="empty">لسه مفيش ملفات نزلت</div>';
 }
@@ -5304,8 +5322,8 @@ async function loadDirs(path) {
     dirDirs = res.dirs || [];
     document.getElementById("dirPath").textContent = dirPath;
     document.getElementById("dirList").innerHTML = dirDirs.length
-      ? dirDirs.map(d => '<div class="fileitem" data-dir="' + esc(d.path) + '"><span>▸</span><span class="grow">' +
-          esc(d.name) + '</span></div>').join("")
+      ? dirDirs.map(d => '<div class="fileitem" data-dir="' + esc(d.path) + '"><span>▸</span><span class="grow nm">' +
+          nameHtml(d.name) + '</span></div>').join("")
       : '<div class="empty">مفيش مجلدات جوه ده</div>';
     document.getElementById("dirList").querySelectorAll("[data-dir]").forEach(row =>
       row.onclick = () => loadDirs(row.dataset.dir));
@@ -5440,13 +5458,12 @@ async function loadFtpFiles(path) {
   files.forEach(f => {
     // A folder is marked with a triangle, not an emoji: the emoji font is not on
     // every Linux install and a missing one draws an empty box instead.
-    const label = f.dir ? "▸ " + f.name : f.name;
     const size = f.dir ? "" : `<span class="hint">${core_human(f.size || 0)}</span>`;
     const action = f.dir
       ? `<button class="open">${esc(t("admin.files.enter"))}</button>`
       : `<button class="dl">${esc(t("admin.files.download"))}</button>`;
     rows.push(`<div class="fileitem" data-path="${esc(f.path || f.name)}" data-dir="${f.dir ? "1" : ""}">
-      <span class="grow">${esc(label)} ${size}</span>${action}</div>`);
+      <span class="grow"><span class="nm">${f.dir ? "▸ " : ""}${nameHtml(f.name)}</span> ${size}</span>${action}</div>`);
   });
   box.innerHTML = rows.length ? rows.join("")
     : `<div class="empty">${esc(t("admin.files.empty"))}</div>`;

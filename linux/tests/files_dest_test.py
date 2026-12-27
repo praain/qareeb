@@ -119,7 +119,9 @@ try:
     landed = []
     while time.time() < deadline and not landed:
         if os.path.isdir(chosen):
-            landed = sorted(os.listdir(chosen))
+            # the pull writes into <name>.part and renames when the bytes are in,
+            # so a bare listdir can catch the half-written file and call it a miss
+            landed = sorted(n for n in os.listdir(chosen) if not n.endswith(".part"))
         time.sleep(0.3)
     check("the file lands in the folder he chose, not the default one", bool(landed), landed)
     check("and it is the file that was picked",
