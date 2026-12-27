@@ -53,7 +53,9 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
@@ -85,14 +87,13 @@ private val EndRed = Color(0xFFEF4444)
 private val AcceptGreen = Color(0xFF22C55E)
 private val LabelGrey = Color(0xFFC6CEDA)
 private val WordmarkGrey = Color(0xFF3E4856)
-private val PulseTeal = Color(0xFF78DEEE)
 
 /**
  * The call screen.
  *
  * One system for both states: a deep gradient, a soft glow and a disc with the call icon on it, the
  * name under the disc, and the buttons at the bottom. While a call is ringing the disc breathes with
- * three rings going outward; once it is connected the disc shrinks to the top, the rings stop, and
+ * three chevrons rising over each button; once it is connected the disc shrinks to the top, they stop, and
  * the timer runs under the name.
  *
  * Everything is measured from the screen width, so the same numbers hold on a small phone and a big
@@ -210,27 +211,6 @@ fun CallScreen(
                 center = centre
             )
 
-            // The rings are born at the edge of the disc and drift upward as they grow, fading out:
-            // the screen breathes with the ring instead of sitting still.
-            if (ringing) {
-                val rings = listOf(
-                    0.14f to 0.0f,
-                    0.18f to 0.34f,
-                    0.22f to 0.67f
-                )
-                rings.forEach { (alpha, phase) ->
-                    val t = ((pulse + phase) % 1f)
-                    val ringRadius = radius * (1f + 0.75f * t)
-                    val rise = size.height * 0.11f * t
-                    drawCircle(
-                        color = PulseTeal.copy(alpha = alpha * (1f - t)),
-                        radius = ringRadius,
-                        center = Offset(cx, cy - rise),
-                        style = Stroke(width = 3f, cap = StrokeCap.Round)
-                    )
-                }
-            }
-
             // The disc itself, or just its rim when a picture takes its place.
             if (avatar == null) {
                 drawCircle(color = DiscFill, radius = radius, center = centre)
@@ -327,6 +307,38 @@ fun CallScreen(
         val rowY = if (ringing) h * 0.79f else h * 0.68f
 
         if (ringing) {
+            val chevronW = w * 0.072f
+            val chevronStroke = w * 0.0097f
+            val chevronGap = w * 0.0333f
+            val chevronTravel = w * 0.039f
+            val chevronH = chevronW * 0.55f
+            val stackH = chevronH * 3 + chevronGap * 2 + chevronTravel
+            // Three chevrons rising over each button, in the button's own colour: green over accept,
+            // red over decline, staggered so the stack reads 100, 60 and 30 per cent.
+            PulseChevrons(
+                color = EndRed,
+                chevronWidth = chevronW,
+                stroke = chevronStroke,
+                gap = chevronGap,
+                travel = chevronTravel,
+                progress = pulse,
+                modifier = Modifier.offset(
+                    x = w * 0.298f - chevronW / 2,
+                    y = rowY - bigButton / 2 - bigButton * 0.40f - stackH
+                )
+            )
+            PulseChevrons(
+                color = AcceptGreen,
+                chevronWidth = chevronW,
+                stroke = chevronStroke,
+                gap = chevronGap,
+                travel = chevronTravel,
+                progress = pulse,
+                modifier = Modifier.offset(
+                    x = w * 0.702f - chevronW / 2,
+                    y = rowY - bigButton / 2 - bigButton * 0.40f - stackH
+                )
+            )
             CallButton(
                 icon = Icons.Rounded.CallEnd,
                 label = stringResource(R.string.call_decline),
@@ -433,7 +445,7 @@ fun CallScreen(
     }
 }
 
-/** A slow, even pulse: the rings move with the sound rather than spinning. */
+/** A steady pulse, in step with the ring: the chevrons ride it, nothing spins. */
 @Composable
 private fun pulseProgress(): androidx.compose.runtime.State<Float> {
     val transition = rememberInfiniteTransition(label = "ringing")
@@ -441,10 +453,50 @@ private fun pulseProgress(): androidx.compose.runtime.State<Float> {
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1800, easing = LinearEasing)
+            animation = tween(durationMillis = 1400, easing = LinearEasing)
         ),
         label = "pulse"
     )
+}
+
+/**
+ * Three chevrons above a ringing button.
+ *
+ * Each one drifts up and fades, then comes back at the foot of the stack; three of them a third of
+ * a cycle apart, so the stack always reads as a wave going upward and never as a still shape.
+ */
+@Composable
+private fun PulseChevrons(
+    color: Color,
+    chevronWidth: Dp,
+    stroke: Dp,
+    gap: Dp,
+    travel: Dp,
+    progress: Float,
+    modifier: Modifier = Modifier
+) {
+    val height = chevronWidth * 0.55f * 3 + gap * 2 + travel
+    Canvas(modifier = modifier.size(width = chevronWidth, height = height)) {
+        val cw = size.width
+        val ch = cw * 0.55f
+        val gapPx = gap.toPx()
+        val travelPx = travel.toPx()
+        val strokePx = stroke.toPx()
+        for (index in 0..2) {
+            val t = (progress + index / 3f) % 1f
+            val baseY = size.height - ch - index * (ch + gapPx) - t * travelPx
+            val path = Path().apply {
+                moveTo(strokePx / 2f, baseY + ch * 0.62f)
+                lineTo(cw / 2f, baseY)
+                lineTo(cw - strokePx / 2f, baseY + ch * 0.62f)
+            }
+            drawPath(
+                path = path,
+                color = color.copy(alpha = 1f - t),
+                style = Stroke(width = strokePx, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            )
+        }
+    }
 }
 
 /** One round button with its label under it, and the soft glow of its own colour behind it. */
