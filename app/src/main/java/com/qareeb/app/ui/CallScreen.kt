@@ -137,6 +137,12 @@ fun CallScreen(
         else -> stringResource(R.string.call_connecting)
     }
 
+    // The receiving side says nothing between «رد» and the moment audio actually flows. Only the
+    // side that dialled announces that it is connecting; the side that answered just waits, and
+    // then the timer appears. A failure still speaks.
+    val quietWhileConnecting =
+        call.state == CallState.Active && !call.connected && !call.failed && !call.noAnswer
+
     val ringing = call.state == CallState.Incoming
     val showRemote = call.video && call.state == CallState.Active && call.connected && rtc != null
 
@@ -290,16 +296,18 @@ fun CallScreen(
                 .fillMaxWidth()
                 .padding(horizontal = w * 0.06f)
         )
-        Text(
-            text = stateLine,
-            fontSize = (subSize.value / density.fontScale).sp,
-            color = SubGrey,
-            textAlign = TextAlign.Center,
-            modifier = Modifier
-                .offset(y = h * (if (ringing) 0.525f else 0.30f) + subSize * 0.55f)
-                .fillMaxWidth()
-                .padding(horizontal = w * 0.06f)
-        )
+        if (!quietWhileConnecting) {
+            Text(
+                text = stateLine,
+                fontSize = (subSize.value / density.fontScale).sp,
+                color = SubGrey,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .offset(y = h * (if (ringing) 0.525f else 0.30f) + subSize * 0.55f)
+                    .fillMaxWidth()
+                    .padding(horizontal = w * 0.06f)
+            )
+        }
 
         // Buttons.
         val bigButton = w * 0.178f
