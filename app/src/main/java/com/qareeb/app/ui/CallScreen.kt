@@ -8,6 +8,7 @@ import androidx.compose.animation.core.tween
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -213,9 +214,9 @@ fun CallScreen(
             // the screen breathes with the ring instead of sitting still.
             if (ringing) {
                 val rings = listOf(
-                    0.055f to 0.0f,
-                    0.085f to 0.34f,
-                    0.12f to 0.67f
+                    0.14f to 0.0f,
+                    0.18f to 0.34f,
+                    0.22f to 0.67f
                 )
                 rings.forEach { (alpha, phase) ->
                     val t = ((pulse + phase) % 1f)
@@ -284,9 +285,10 @@ fun CallScreen(
         if (showRemote && rtc != null && call.videoEnabled && rtc.hasLocalVideo) {
             Box(
                 modifier = Modifier
-                    .offset(x = w - w * 0.30f - w * 0.04f, y = discY + discDiameter * 0.55f)
-                    .size(width = w * 0.30f, height = w * 0.42f)
-                    .clip(RoundedCornerShape(16.dp))
+                    .offset(x = w - w * 0.26f - w * 0.04f, y = h * 0.045f)
+                    .size(width = w * 0.26f, height = w * 0.36f)
+                    .clip(RoundedCornerShape(14.dp))
+                    .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(14.dp))
             ) {
                 VideoView(rtc = rtc, local = true, modifier = Modifier.fillMaxSize())
             }
@@ -373,21 +375,22 @@ fun CallScreen(
                 onClick = onToggleSpeaker,
                 modifier = Modifier.offset(x = w * xs[1] - smallButton / 2, y = rowY - smallButton / 2)
             )
-            if (call.video) {
-                CallButton(
-                    icon = if (call.videoEnabled) Icons.Rounded.Videocam else Icons.Rounded.VideocamOff,
-                    label = stringResource(R.string.call_video_toggle),
-                    fill = if (call.videoEnabled) Color.White else DiscFill,
-                    tint = if (call.videoEnabled) Color.Black else Color.White,
-                    diameter = smallButton,
-                    iconSize = w * 0.062f,
-                    onClick = onToggleVideo,
-                    modifier = Modifier.offset(
-                        x = w * xs[2] - smallButton / 2,
-                        y = rowY - smallButton / 2
-                    )
+            // White only when the camera is really on: on a voice call it is the same grey as the
+            // rest, so it never claims a camera that is not running.
+            val cameraOn = call.video && call.videoEnabled
+            CallButton(
+                icon = if (cameraOn) Icons.Rounded.Videocam else Icons.Rounded.VideocamOff,
+                label = stringResource(R.string.call_video_toggle),
+                fill = if (cameraOn) Color.White else DiscFill,
+                tint = if (cameraOn) Color.Black else Color.White,
+                diameter = smallButton,
+                iconSize = w * 0.062f,
+                onClick = onToggleVideo,
+                modifier = Modifier.offset(
+                    x = w * xs[2] - smallButton / 2,
+                    y = rowY - smallButton / 2
                 )
-            }
+            )
             if (call.video && call.videoEnabled && rtc?.hasLocalVideo == true) {
                 CallButton(
                     icon = Icons.Rounded.Cameraswitch,
