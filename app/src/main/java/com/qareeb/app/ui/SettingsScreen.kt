@@ -55,6 +55,8 @@ import com.qareeb.app.R
 import com.qareeb.app.core.TrustedDevice
 import com.qareeb.app.data.Accent
 import com.qareeb.app.data.AppSettings
+import com.qareeb.app.data.Ringtone
+import com.qareeb.app.notify.Ringer
 import com.qareeb.app.data.ThemeMode
 import com.qareeb.app.data.WinterScene
 
@@ -221,6 +223,24 @@ fun SettingsScreen(
                     checked = settings.notificationVibration,
                     enabled = settings.notificationsEnabled
                 ) { onChange(settings.copy(notificationVibration = it)) }
+            }
+
+            SettingsSection(stringResource(R.string.settings_ringtone)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ThemeChip(stringResource(R.string.ringtone_one), settings.ringtone == Ringtone.One) {
+                        onChange(settings.copy(ringtone = Ringtone.One))
+                    }
+                    ThemeChip(stringResource(R.string.ringtone_two), settings.ringtone == Ringtone.Two) {
+                        onChange(settings.copy(ringtone = Ringtone.Two))
+                    }
+                    ThemeChip(stringResource(R.string.ringtone_three), settings.ringtone == Ringtone.Three) {
+                        onChange(settings.copy(ringtone = Ringtone.Three))
+                    }
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                TextButton(onClick = { Ringer.preview(context, settings.ringtone) }) {
+                    Text(stringResource(R.string.ringtone_preview), fontSize = 13.sp)
+                }
             }
 
             SettingsSection(stringResource(R.string.settings_chats)) {

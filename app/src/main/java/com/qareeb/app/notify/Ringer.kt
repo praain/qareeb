@@ -9,6 +9,7 @@ import android.os.Vibrator
 import android.os.VibratorManager
 import android.util.Log
 import com.qareeb.app.R
+import com.qareeb.app.data.Ringtone
 
 /**
  * The ring that plays while a call is coming in.
@@ -24,10 +25,37 @@ object Ringer {
     private var player: MediaPlayer? = null
     private var vibrator: Vibrator? = null
 
-    fun start(context: Context) {
+    /** Which file a choice plays. */
+    private fun soundOf(ringtone: Ringtone): Int = when (ringtone) {
+        Ringtone.One -> R.raw.qareeb_ring_v5
+        Ringtone.Two -> R.raw.qareeb_ring_v6
+        Ringtone.Three -> R.raw.qareeb_ring_v7
+    }
+
+    /** Plays one tone once, for the settings preview. Nothing loops and nothing vibrates. */
+    fun preview(context: Context, ringtone: Ringtone) {
         stop()
         try {
-            player = MediaPlayer.create(context, R.raw.qareeb_ring)?.apply {
+            player = MediaPlayer.create(context, soundOf(ringtone))?.apply {
+                isLooping = false
+                setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build()
+                )
+                setOnCompletionListener { stop() }
+                start()
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "could not preview the ring", e)
+        }
+    }
+
+    fun start(context: Context, ringtone: Ringtone = Ringtone.Three) {
+        stop()
+        try {
+            player = MediaPlayer.create(context, soundOf(ringtone))?.apply {
                 isLooping = true
                 setAudioAttributes(
                     AudioAttributes.Builder()

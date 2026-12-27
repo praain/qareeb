@@ -7,6 +7,9 @@ enum class ThemeMode { System, Light, Dark, Space, Snow }
 /** Which photograph stands behind the snow theme. Both are shipped; the owner picks in Settings. */
 enum class WinterScene { Forest, Sunset }
 
+/** The ring tones shipped in the app; the owner picks one and it is remembered. */
+enum class Ringtone { One, Two, Three }
+
 enum class Accent { Teal, Blue, Purple, Amber, Rose }
 
 data class AppSettings(
@@ -27,7 +30,8 @@ data class AppSettings(
      * Whether conversations are kept on the phone. On by default. Off means nothing is written to
      * disk and whatever was written before is removed, so closing the app closes the conversation.
      */
-    val saveHistory: Boolean = true
+    val saveHistory: Boolean = true,
+    val ringtone: Ringtone = Ringtone.Three
 ) {
     val maxFileSizeBytes: Long get() = maxFileSizeMb.toLong() * 1024L * 1024L
 }
@@ -61,7 +65,8 @@ class SettingsStore(context: Context) {
             ftpEnabled = prefs.getBoolean(KEY_FTP, defaults.ftpEnabled),
             adminMode = prefs.getBoolean(KEY_ADMIN, defaults.adminMode),
             ftpAllowDelete = prefs.getBoolean(KEY_FTP_DELETE, defaults.ftpAllowDelete),
-            saveHistory = prefs.getBoolean(KEY_SAVE_HISTORY, defaults.saveHistory)
+            saveHistory = prefs.getBoolean(KEY_SAVE_HISTORY, defaults.saveHistory),
+            ringtone = readEnum(KEY_RINGTONE, defaults.ringtone)
         )
     }
 
@@ -80,6 +85,7 @@ class SettingsStore(context: Context) {
             .putBoolean(KEY_ADMIN, settings.adminMode)
             .putBoolean(KEY_FTP_DELETE, settings.ftpAllowDelete)
             .putBoolean(KEY_SAVE_HISTORY, settings.saveHistory)
+            .putString(KEY_RINGTONE, settings.ringtone.name)
             .apply()
     }
 
@@ -114,5 +120,6 @@ class SettingsStore(context: Context) {
         const val KEY_ADMIN = "admin_mode"
         const val KEY_FTP_DELETE = "ftp_allow_delete"
         const val KEY_SAVE_HISTORY = "save_history"
+        const val KEY_RINGTONE = "ringtone"
     }
 }

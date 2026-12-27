@@ -31,7 +31,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,14 +42,12 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.qareeb.app.R
-import com.qareeb.app.core.CallLog
 import com.qareeb.app.core.WebRtcCall
 import kotlinx.coroutines.delay
 import org.webrtc.RendererCommon
@@ -102,11 +99,10 @@ fun CallScreen(
     val stateLine = when {
         call.noAnswer -> stringResource(R.string.call_no_answer)
         call.failed -> stringResource(R.string.call_ended)
-        call.state == CallState.Incoming ->
-            stringResource(
-                if (call.video) R.string.call_video_incoming_from else R.string.call_incoming_from,
-                call.peerName
-            )
+        call.state == CallState.Incoming -> stringResource(
+            R.string.call_incoming_state,
+            stringResource(if (call.video) R.string.call_kind_video else R.string.call_kind_voice)
+        )
 
         call.connected -> stringResource(R.string.call_state_connected, formatDuration(elapsed))
         else -> stringResource(R.string.call_connecting)
@@ -172,12 +168,6 @@ fun CallScreen(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                // The call's own trace, dim, just above the buttons: it is what turns "no sound"
-                // into a line that says where the call stopped.
-                if (call.state != CallState.Incoming) {
-                    CallTrace()
-                    Spacer(modifier = Modifier.height(18.dp))
-                }
                 when (call.state) {
                     CallState.Incoming -> Row(
                         horizontalArrangement = Arrangement.spacedBy(48.dp),
@@ -291,31 +281,6 @@ private fun RoundButton(
             fontSize = 11.sp,
             color = Color.White.copy(alpha = 0.75f)
         )
-    }
-}
-
-/** The call's own trace, on screen: the only honest account of where a silent call stopped. */
-@Composable
-private fun CallTrace() {
-    val lines by CallLog.recent.collectAsState()
-    if (lines.isEmpty()) return
-    Spacer(modifier = Modifier.height(16.dp))
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Text(
-            text = stringResource(R.string.call_trace_title),
-            fontSize = 10.sp,
-            color = Color.White.copy(alpha = 0.35f)
-        )
-        lines.takeLast(6).forEach { line ->
-            Text(
-                text = line,
-                fontSize = 9.sp,
-                fontFamily = FontFamily.Monospace,
-                color = Color.White.copy(alpha = 0.42f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
     }
 }
 

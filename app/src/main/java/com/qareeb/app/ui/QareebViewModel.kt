@@ -960,7 +960,7 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
                     )
                     // The notification is the notice; this is the ring. It loops until the call is
                     // answered, declined or abandoned.
-                    Ringer.start(getApplication<Application>())
+                    Ringer.start(getApplication<Application>(), settings.ringtone)
                     startRingTimeout(event.peerId)
                 }
             }
