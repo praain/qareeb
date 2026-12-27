@@ -266,7 +266,7 @@ fun CallScreen(
         val subSize = w * 0.044f
         Text(
             text = call.peerName,
-            fontSize = with(density) { nameSize.toSp() },
+            fontSize = (nameSize.value / density.fontScale).sp,
             fontWeight = FontWeight.Bold,
             color = Color.White,
             maxLines = 1,
@@ -279,7 +279,7 @@ fun CallScreen(
         )
         Text(
             text = stateLine,
-            fontSize = with(density) { subSize.toSp() },
+            fontSize = (subSize.value / density.fontScale).sp,
             color = SubGrey,
             textAlign = TextAlign.Center,
             modifier = Modifier
@@ -299,7 +299,7 @@ fun CallScreen(
         // Buttons.
         val bigButton = w * 0.178f
         val smallButton = w * 0.150f
-        val rowY = if (ringing) h * 0.79f else h * 0.72f
+        val rowY = if (ringing) h * 0.79f else h * 0.68f
 
         if (ringing) {
             CallButton(
@@ -388,7 +388,7 @@ fun CallScreen(
                 onClick = onHangup,
                 modifier = Modifier.offset(
                     x = w / 2 - bigButton / 2,
-                    y = h * 0.855f - bigButton / 2
+                    y = h * 0.80f - bigButton / 2
                 )
             )
         }
@@ -396,12 +396,12 @@ fun CallScreen(
         // The wordmark, quiet, at the foot of the screen.
         Text(
             text = "QareeB",
-            fontSize = with(density) { (w * 0.0333f).toSp() },
+            fontSize = ((w * 0.0333f).value / density.fontScale).sp,
             fontWeight = FontWeight.Bold,
             color = WordmarkGrey,
             textAlign = TextAlign.Center,
             modifier = Modifier
-                .offset(y = h * 0.92f)
+                .offset(y = h * 0.93f)
                 .fillMaxWidth()
         )
     }
