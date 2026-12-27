@@ -1444,11 +1444,16 @@ class App:
         with self.call_cond:
             peer_id = self.call["peer"]
         conn = self.client.conns.get(peer_id) if peer_id else None
-        if conn is not None and not conn.closed:
+        alive = conn is not None and not conn.closed
+        quiet = int(time.time() - conn.last_rx) if alive and conn.last_rx else None
+        if alive:
             self.client.send_control(conn, frame, {})
         self._call_reset(message)
         self.push_signal("failed", reason=message)
-        self.log_event(log_text)
+        # Whether the phone's link was still up when we gave up is the one fact
+        # that separates "it never rang" from "it rang and nobody answered".
+        self.log_event(log_text, "log.call.giveup.link",
+                       link="واصل" if alive else "واقع", quiet=quiet or 0)
 
     def call_snapshot(self):
         with self.call_cond:
@@ -1507,6 +1512,9 @@ class App:
         conn = self.ensure_conn(peer_id)
         peer = self.find_peer(peer_id)
         name = peer.get("name") or conn.peer_name
+        quiet = int(time.time() - conn.last_rx) if conn.last_rx else None
+        self.log_event("الرابط بالموبايل", "log.call.link",
+                       host=conn.host, port=conn.port, quiet=quiet or 0)
         with self.call_cond:
             now = int(time.time() * 1000)
             self.call.update({"state": "outgoing", "peer": peer_id, "name": name,
@@ -1560,7 +1568,11 @@ class App:
         kind = "answer" if str(kind) == "answer" else "offer"
         if not sdp:
             raise ValueError("SDP فاضي")
-        self.client.send_control(conn, core.CALL_SDP, {"type": kind, "sdp": str(sdp)})
+        # A description that never left the laptop used to be reported as sent, so
+        # the call sat in "connecting" with nothing to show for it.
+        if not self.client.send_control(conn, core.CALL_SDP, {"type": kind, "sdp": str(sdp)}):
+            self.log_event("وصف الوسائط ما اتبعتش للموبايل: الرابط واقع", "log.call.sdp.failed")
+            raise ValueError("مش قادر أبعت وصف الوسائط، الرابط بالجهاز وقع")
         with self.call_cond:
             if kind == "offer":
                 self.call["offer_sent"] = time.time()
@@ -1575,9 +1587,14 @@ class App:
         peer_id, conn = self._call_peer_conn()
         if not candidate:
             return {"ok": True}
-        self.client.send_control(conn, core.CALL_ICE, {
+        sent = self.client.send_control(conn, core.CALL_ICE, {
             "mid": str(mid or ""), "index": int(index or 0), "candidate": str(candidate)})
-        return {"ok": True}
+        if not sent and not self.call.get("ice_failed"):
+            # One line for the whole call: forty candidates failing is one fact.
+            with self.call_cond:
+                self.call["ice_failed"] = True
+            self.log_event("المرشحات ما اتبعتش للموبايل: الرابط واقع", "log.call.ice.failed")
+        return {"ok": bool(sent)}
 
     def call_media_state(self, state, error=""):
         """The window reports what the media side is doing: connected, failed, muted, camera."""
@@ -3680,6 +3697,22 @@ const I18N = {
   "ar": "المكالمة فشلت: {error}",
   "en": "The call failed: {error}"
  },
+ "log.call.link": {
+  "ar": "الرابط بالموبايل {host}:{port} · آخر كلام منه قبل {quiet} ثانية",
+  "en": "Link to the phone at {host}:{port}, last word from it {quiet}s ago"
+ },
+ "log.call.sdp.failed": {
+  "ar": "وصف الوسائط ما اتبعتش للموبايل: الرابط واقع",
+  "en": "The media description never reached the phone: the link is down"
+ },
+ "log.call.ice.failed": {
+  "ar": "المرشحات ما اتبعتش للموبايل: الرابط واقع",
+  "en": "The network candidates never reached the phone: the link is down"
+ },
+ "log.call.giveup.link": {
+  "ar": "المكالمة اتقفلت والرابط كان {link} · آخر كلام من الموبايل قبل {quiet} ثانية",
+  "en": "Gave up; the link was {link}, last word from the phone {quiet}s earlier"
+ },
  "log.offer.resent": {
   "ar": "عدت إرسال العرض للموبايل",
   "en": "Sent the offer to the phone again"
@@ -3763,6 +3796,10 @@ const I18N = {
  "toast.offer.failed": {
   "ar": "فشل تجهيز العرض: {error}",
   "en": "Could not prepare the offer: {error}"
+ },
+ "toast.media.no.camera": {
+  "ar": "الكاميرا مش بتفتح، فالمكالمة صوت بس: {error}",
+  "en": "The camera would not open, so this call is voice only: {error}"
  },
  "toast.theme.failed": {
   "ar": "مش قادر أحفظ المظهر: {error}",
@@ -4838,6 +4875,100 @@ function renderFtp() {
 let call = {state: "idle", peer: "", name: "", video: false, muted: false, camera: false, error: ""};
 let pc = null, localStream = null, signalSeq = 0, pollerOn = false;
 let pendingIce = [], pendingSdp = null, micId = "", camId = "";
+let acceptedEarly = false;
+/* What the call is doing, in one place, so a real call reports itself in the log
+   tab instead of leaving a guess behind: which devices are open, which tracks
+   arrived, the ICE and connection states, and the counters that show whether
+   media is actually moving. Everything here is read back through the log tab and
+   through window.qareebCallDiag(). */
+let diag = {candOut: 0, candIn: 0, candKinds: {}, remoteAudio: false, remoteVideo: false,
+            playing: false, timer: null, lastKey: "", ticks: 0, stats: {}};
+function resetDiag() {
+  diag = {candOut: 0, candIn: 0, candKinds: {}, remoteAudio: false, remoteVideo: false,
+          playing: false, timer: null, lastKey: "", ticks: 0, stats: {}};
+}
+function trackLine(track, what) {
+  if (!track) return what + ": مفيش";
+  let settings = {};
+  try { settings = track.getSettings() || {}; } catch (e) {}
+  return what + ": " + (track.label || settings.deviceId || "?") +
+    " · " + track.readyState + (track.enabled ? "" : " · مقفول") +
+    (track.muted ? " · مكتوم" : "") +
+    (settings.sampleRate ? " · " + settings.sampleRate + "Hz" : "") +
+    (settings.width ? " · " + settings.width + "x" + settings.height : "") +
+    (settings.frameRate ? "@" + Math.round(settings.frameRate) : "");
+}
+/** One line naming the microphone and camera that are really open. */
+function logDevices() {
+  const mic = localStream && localStream.getAudioTracks()[0];
+  const cam = localStream && localStream.getVideoTracks()[0];
+  logCall("الأجهزة: " + trackLine(mic, "مايك") + " | " + trackLine(cam, "كاميرا"));
+}
+async function diagLine(force) {
+  if (!pc) return;
+  let stats;
+  try { stats = await pc.getStats(); } catch (e) { return; }
+  let inPkts = 0, inBytes = 0, inFrames = 0, outAudio = 0, outVideo = 0, rtt = null;
+  stats.forEach(r => {
+    if (r.type === "inbound-rtp" && r.kind === "audio") {
+      inPkts = r.packetsReceived || 0; inBytes = r.bytesReceived || 0;
+    }
+    if (r.type === "inbound-rtp" && r.kind === "video") inFrames = r.framesDecoded || 0;
+    if (r.type === "outbound-rtp" && r.kind === "audio") outAudio = r.bytesSent || 0;
+    if (r.type === "outbound-rtp" && r.kind === "video") outVideo = r.bytesSent || 0;
+    if (r.type === "candidate-pair" && r.state === "succeeded" && r.currentRoundTripTime) {
+      rtt = Math.round(r.currentRoundTripTime * 1000);
+    }
+  });
+  diag.stats = {inPkts: inPkts, inBytes: inBytes, inFrames: inFrames,
+                outAudio: outAudio, outVideo: outVideo, rtt: rtt};
+  const remote = document.getElementById("remoteVideo");
+  diag.playing = !!(remote && !remote.paused && !remote.ended);
+  const speaker = remote ? (diag.playing ? "شغالة" : "واقفة") +
+        (remote.muted ? " ومكتومة" : "") + " · مستوى " + Math.round((remote.volume || 0) * 100) + "%"
+        : "مفيش عنصر صوت";
+  const key = [pc.iceConnectionState, pc.connectionState, diag.remoteAudio, diag.remoteVideo,
+               inPkts > 0, inFrames > 0, diag.playing].join("/");
+  diag.ticks += 1;
+  if (!force && key === diag.lastKey && diag.ticks % 3 !== 0) return;
+  diag.lastKey = key;
+  logCall("الحالة: ICE " + pc.iceConnectionState + " · الوسائط " + pc.connectionState +
+          (rtt !== null ? " · " + rtt + "ms" : "") +
+          " · مرشحات " + diag.candOut + " خارج / " + diag.candIn + " داخل" +
+          " · صوت داخل " + inPkts + " باكت" + (inBytes ? " (" + inBytes + " بايت)" : "") +
+          " · صوت خارج " + outAudio + " بايت" +
+          " · فيديو داخل " + inFrames + " فريم · فيديو خارج " + outVideo + " بايت" +
+          " · السماعة " + speaker +
+          " · " + (diag.remoteAudio ? "وصل صوت" : "مفيش صوت من الطرف التاني") +
+          (call.video ? (diag.remoteVideo ? " · وصل فيديو" : " · مفيش فيديو من الطرف التاني") : ""));
+}
+function startDiag() {
+  stopDiag();
+  if (!pc) return;
+  diag.lastKey = ""; diag.ticks = 0;
+  diagLine(true);
+  diag.timer = setInterval(() => { diagLine(false).catch(() => {}); }, 3000);
+}
+function stopDiag() { if (diag.timer) { clearInterval(diag.timer); diag.timer = null; } }
+window.qareebCallDiag = () => JSON.stringify({
+  state: call.state, video: call.video, muted: call.muted,
+  ice: pc ? pc.iceConnectionState : "", conn: pc ? pc.connectionState : "",
+  candOut: diag.candOut, candIn: diag.candIn, candKinds: diag.candKinds,
+  remoteAudio: diag.remoteAudio, remoteVideo: diag.remoteVideo,
+  mic: localStream && localStream.getAudioTracks()[0]
+        ? {label: localStream.getAudioTracks()[0].label, ready: localStream.getAudioTracks()[0].readyState,
+           enabled: localStream.getAudioTracks()[0].enabled, muted: localStream.getAudioTracks()[0].muted,
+           settings: localStream.getAudioTracks()[0].getSettings()} : null,
+  cam: localStream && localStream.getVideoTracks()[0]
+        ? {label: localStream.getVideoTracks()[0].label, ready: localStream.getVideoTracks()[0].readyState,
+           enabled: localStream.getVideoTracks()[0].enabled,
+           settings: localStream.getVideoTracks()[0].getSettings()} : null,
+  playing: diag.playing,
+  speaker: (() => { const r = document.getElementById("remoteVideo");
+                    return r ? {paused: r.paused, muted: r.muted, volume: r.volume,
+                                hasStream: !!r.srcObject} : null; })(),
+  stats: diag.stats
+});
 let callTicker = null, ringTimer = null, audioCtx = null, connectedAt = 0;
 // ICE restart bookkeeping, mirroring the phone's 0.2.12 rules: at most one every
 // 4 seconds, at most 4 in a call, and only the side that made the offer restarts
@@ -4910,6 +5041,21 @@ async function grabMedia(video) {
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
     throw new Error("المتصفح مش بيدعم المايك والكاميرا");
   }
+  try {
+    return await openMedia(video);
+  } catch (e) {
+    // A camera that is busy, unplugged or refused used to end the whole call, so a
+    // video call with a broken camera had no sound either. The microphone is what
+    // makes a call a call: open it alone and say plainly that the picture is off.
+    if (!video) throw e;
+    logCall("الكاميرا مش بتفتح (" + (e && e.message) + ") - بحاول صوت بس");
+    const stream = await openMedia(false);
+    stream.qareebNoCamera = (e && e.message) || "الكاميرا مش بتفتح";
+    return stream;
+  }
+}
+
+async function openMedia(video) {
   const audio = {echoCancellation: true, noiseSuppression: true, autoGainControl: true};
   if (micId) audio.deviceId = {exact: micId};
   const constraints = {audio};
@@ -4927,9 +5073,17 @@ async function grabMedia(video) {
 function buildPeer() {
   const conn = new RTCPeerConnection({iceServers: []});
   conn.onicecandidate = e => {
-    if (!e.candidate) return;
+    if (!e.candidate) { logCall("خلصت جمع المرشحات: " + diag.candOut + " مرشح من عندي"); return; }
+    const kind = (e.candidate.candidate.split(" typ ")[1] || "?").split(" ")[0];
+    diag.candOut += 1; diag.candKinds[kind] = (diag.candKinds[kind] || 0) + 1;
+    if (diag.candOut <= 6) logCall("مرشح للطرف التاني: " + kind + " · " + e.candidate.candidate);
     api("/api/call/ice", {mid: e.candidate.sdpMid || "", index: e.candidate.sdpMLineIndex || 0,
-                          candidate: e.candidate.candidate}).catch(() => {});
+                          candidate: e.candidate.candidate})
+      .catch(e2 => logCall("المرشح ما اتبعتش: " + (e2 && e2.message)));
+  };
+  conn.onicecandidateerror = e => {
+    if (e && e.errorCode === 701) return;      // no hostname to resolve: not a fault
+    logCall("مرشح فشل: " + (e && e.errorText) + " " + (e && e.address) + ":" + (e && e.port));
   };
   conn.ontrack = e => attachRemoteTrack(e);
   conn.oniceconnectionstatechange = () => {
@@ -4939,6 +5093,7 @@ function buildPeer() {
   };
   conn.onconnectionstatechange = () => {
     const now = conn.connectionState;
+    logCall("حالة الوسائط بقت " + now + " · ICE " + conn.iceConnectionState);
     if (now === "connected") {
       connectedAt = Date.now();
       // the encoding is live now, which is when Chrome keeps a bitrate cap
@@ -5006,10 +5161,17 @@ function attachRemoteTrack(e) {
     const box = document.getElementById("callVideos");
     if (box) box.classList.remove("voice");
     remote.style.display = "block";
+    diag.remoteVideo = true;
     logCall("وصل فيديو من الطرف التاني");
+  } else {
+    diag.remoteAudio = true;
+    logCall("وصل صوت من الطرف التاني");
   }
   remote.srcObject = e.streams && e.streams[0] ? e.streams[0] : new MediaStream([track]);
-  remote.play().catch(() => {});
+  // A refused play() is silence with no explanation, which is the worst thing a
+  // call can be: say it, and say it again in the state line.
+  remote.play().then(() => { diag.playing = true; })
+        .catch(err => { diag.playing = false; logCall("الصوت ما اشتغلش: " + (err && err.message)); });
   remote.onloadedmetadata = () => { if (remote.videoWidth) renderCall(); };
   renderCall();
 }
@@ -5098,7 +5260,7 @@ function startRing() {
 function stopRing() { if (ringTimer) { clearInterval(ringTimer); ringTimer = null; } }
 
 function teardown(tellServer) {
-  stopRing(); stopTicker();
+  stopRing(); stopTicker(); stopDiag(); resetDiag();
   if (pc) { try { pc.close(); } catch (e) {} pc = null; }
   if (localStream) { localStream.getTracks().forEach(t => t.stop()); localStream = null; }
   const remote = document.getElementById("remoteVideo");
@@ -5121,12 +5283,21 @@ async function startCall(video) {
   call = {state: "outgoing", peer: selected, name: peerName(selected), video: !!video,
           muted: false, camera: !!video, error: ""};
   callVisible(true); renderCall();
+  // The media first: the phone answers an invite it can see media for, and an
+  // offer built before the tracks exist would be an audio call by accident.
   try { localStream = await grabMedia(!!video); }
   catch (e) {
     teardown(false);
     return toast(t("toast.media.failed", {error: e.message}));
   }
+  if (localStream.qareebNoCamera) {
+    // A video call whose camera will not open is still a call: audio only, said out loud.
+    call.video = false; call.camera = false;
+    logCall("المكالمة صوت بس: " + localStream.qareebNoCamera);
+    toast(t("toast.media.no.camera", {error: localStream.qareebNoCamera}));
+  }
   pc = buildPeer(); attachLocalMedia(); await refreshDevices();
+  logDevices();
   try { await api("/api/call/start", {peer: selected, video: !!video}); }
   catch (e) { teardown(false); return toast(t("toast.call.start.failed", {error: e.message})); }
   startPolling();
@@ -5146,6 +5317,8 @@ async function answerCall() {
   try { await api("/api/call/accept", {}); }
   catch (e) { teardown(false); return toast(t("toast.call.accept.failed", {error: e.message})); }
   if (pendingSdp) { const held = pendingSdp; pendingSdp = null; await applyRemote(held); }
+  logDevices();
+  startDiag();
   startPolling();
 }
 
@@ -5236,6 +5409,10 @@ async function applyRemote(sig) {
   for (const candidate of pendingIce.splice(0)) {
     try { await pc.addIceCandidate(candidate); } catch (e) {}
   }
+  if (description.type === "answer") {
+    logCall("رد الموبايل فيه " + describeSdp(sig.sdp) +
+            (call.video && !/^m=video/m.test(sig.sdp) ? " - من غير فيديو" : ""));
+  }
   if (description.type === "offer") {
     const answer = await pc.createAnswer();
     await pc.setLocalDescription(answer);
@@ -5243,8 +5420,24 @@ async function applyRemote(sig) {
     logCall(wasActive ? t("call.ice.answer", {ufrag: remoteUfrag || "-"}) : t("call.answer.sent"));
   }
   await tuneSenders();
-  // Answering a restart does not turn a working call back into "connecting".
-  if (!wasActive) setCallState("connecting", "");
+  // Answering a restart does not turn a working call back into "connecting", and
+  // neither does an answer that lands after the media already connected: the state
+  // only moves forward from "outgoing", never back from "active".
+  if (!wasActive && call.state === "outgoing") setCallState("connecting", "");
+}
+
+/** Our side of the call: build the offer, send it, and say what it contains. */
+async function sendOffer() {
+  if (!pc) return;
+  try {
+    const offer = await pc.createOffer();
+    await pc.setLocalDescription(offer);
+    await api("/api/call/sdp", {type: "offer", sdp: pc.localDescription.sdp});
+    logCall("بعت العرض (offer) · " + describeSdp(pc.localDescription.sdp));
+    await tuneSenders();
+    setCallState("connecting", "");
+    startDiag();
+  } catch (e) { toast(t("toast.offer.failed", {error: e.message})); logCall("فشل العرض: " + e.message); }
 }
 
 async function handleSignal(sig) {
@@ -5257,19 +5450,21 @@ async function handleSignal(sig) {
     return;
   }
   if (sig.type === "accepted") {
-    if (!pc || call.state !== "outgoing") return;
-    try {
-      const offer = await pc.createOffer();
-      await pc.setLocalDescription(offer);
-      await api("/api/call/sdp", {type: "offer", sdp: pc.localDescription.sdp});
-      logCall("بعت العرض (offer) · " + describeSdp(pc.localDescription.sdp));
-      await tuneSenders();
-      setCallState("connecting", "");
-    } catch (e) { toast(t("toast.offer.failed", {error: e.message})); logCall("فشل العرض: " + e.message); }
+    if (call.state !== "outgoing") return;
+    if (!pc) {
+      // The phone answered while the camera was still opening. Its accept is not
+      // lost: the offer goes out as soon as there is something to send.
+      acceptedEarly = true;
+      logCall("الموبايل رد قبل ما الوسائط تجهز - هستنى لحد ما تجهز وأبعت العرض");
+      return;
+    }
+    await sendOffer();
     return;
   }
   if (sig.type === "sdp") { pendingSdp = sig; if (pc) { const held = pendingSdp; pendingSdp = null; await applyRemote(held); } return; }
   if (sig.type === "ice") {
+    diag.candIn += 1;
+    if (diag.candIn <= 6) logCall("مرشح من الموبايل: " + (sig.candidate || ""));
     const candidate = {candidate: sig.candidate, sdpMid: sig.mid || null, sdpMLineIndex: sig.index || 0};
     if (!pc || !pc.remoteDescription) { pendingIce.push(candidate); return; }
     try { await pc.addIceCandidate(candidate); } catch (e) {}

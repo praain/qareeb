@@ -143,7 +143,14 @@ class Relay:
                 kind = {CALL_INVITE: "invite", CALL_ACCEPT: "accepted", CALL_DECLINE: "declined",
                         CALL_END: "ended", CALL_SDP: "sdp", CALL_ICE: "ice"}.get(code)
                 if kind:
-                    self.push(kind, **body)
+                    # A CALL_SDP frame carries its own "type" (offer/answer), which would
+                    # overwrite the signal's kind if the body were merged as it is. The
+                    # harness reads it as sdpType instead, so "sdp" stays the kind.
+                    if kind == "sdp":
+                        self.push(kind, sdpType=body.get("type") or "offer",
+                                  sdp=body.get("sdp") or "")
+                    else:
+                        self.push(kind, **body)
         except (OSError, ValueError):
             pass
 
@@ -165,8 +172,8 @@ class Relay:
             return {"seq": self.seq, "signals": [i for i in items if i["seq"] > since]}
 
     def send(self, kind, **fields):
-        code = {"accept": CALL_ACCEPT, "decline": CALL_DECLINE, "end": CALL_END,
-                "sdp": CALL_SDP, "ice": CALL_ICE}.get(kind)
+        code = {"invite": CALL_INVITE, "accept": CALL_ACCEPT, "decline": CALL_DECLINE,
+                "end": CALL_END, "sdp": CALL_SDP, "ice": CALL_ICE}.get(kind)
         if kind == "sdp":
             fields["type"] = fields.pop("sdpType", "offer")
         with self.lock:
@@ -606,6 +613,18 @@ def main():
     check("the window shows the call as active", status.get("state") == "active", status)
     server_call = get(base + "/api/state").get("call", {})
     check("the window's own state says the call is active", server_call.get("state") == "active", server_call)
+
+    # The call reports itself in the log tab: devices, tracks, ICE, counters.
+    entries = [e.get("text") or "" for e in (get(base + "/api/state").get("log") or [])]
+    check("the log names the microphone and camera that are open",
+          any(line.startswith("مكالمة: الأجهزة:") for line in entries),
+          [line for line in entries if "مكالمة" in line][-6:])
+    check("the log carries the call's ICE, track and counter state",
+          any(line.startswith("مكالمة: الحالة:") and "صوت داخل" in line for line in entries),
+          [line for line in entries if "الحالة" in line][-3:])
+    check("the log says sound arrived from the phone",
+          any("وصل صوت من الطرف التاني" in line for line in entries),
+          [line for line in entries if "وصل" in line][-3:])
 
     shot_call = os.path.join(shots, "call-window.png")
     check("a screenshot of the live call is captured", desktop_page.screenshot(shot_call), shot_call)
