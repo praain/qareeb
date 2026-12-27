@@ -2,6 +2,7 @@ package com.qareeb.app.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,20 +22,16 @@ import androidx.compose.material.icons.rounded.CallEnd
 import androidx.compose.material.icons.rounded.Cameraswitch
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MicOff
-import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material.icons.rounded.VideocamOff
 import androidx.compose.material.icons.rounded.VolumeDown
 import androidx.compose.material.icons.rounded.VolumeUp
-import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,7 +39,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -58,6 +57,22 @@ import org.webrtc.RendererCommon
 import org.webrtc.SurfaceViewRenderer
 import java.util.Locale
 
+private val ScreenBlack = Color(0xFF000000)
+private val ButtonFill = Color(0xFF2A2A2E)
+private val EndRed = Color(0xFFFF3B30)
+private val AcceptGreen = Color(0xFF34C759)
+
+/**
+ * The call screen: black, quiet, and only what the call can actually do.
+ *
+ * The name and the state sit at the top, aligned to the reading direction, so in Arabic they are on
+ * the right and in English on the left without a second layout. Under them the buttons the app
+ * really has: mute, speaker, camera, and end. Anything the phone cannot do is not shown as a
+ * button that does nothing.
+ *
+ * A video call puts the other side's picture over the whole screen and this phone's camera small in
+ * the corner, with the same buttons over the picture.
+ */
 @Composable
 fun CallScreen(
     call: CallUi,
@@ -84,7 +99,7 @@ fun CallScreen(
         0L
     }
 
-    val status = when {
+    val stateLine = when {
         call.failed -> stringResource(R.string.call_ended)
         call.state == CallState.Incoming ->
             stringResource(
@@ -92,180 +107,209 @@ fun CallScreen(
                 call.peerName
             )
 
-        call.state == CallState.Outgoing || (call.state == CallState.Active && !call.connected) ->
-            stringResource(R.string.call_connecting)
-
-        else -> formatDuration(elapsed)
+        call.connected -> stringResource(R.string.call_state_connected, formatDuration(elapsed))
+        else -> stringResource(R.string.call_connecting)
     }
 
-    val showVideo = call.video && call.state == CallState.Active && rtc != null
-    val remoteVisible = showVideo && call.connected
+    val showRemote = call.video && call.state == CallState.Active && call.connected && rtc != null
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        if (showVideo && rtc != null && remoteVisible) {
-            // The other phone fills the screen once media flows.
+    Box(modifier = Modifier.fillMaxSize().background(ScreenBlack)) {
+        if (showRemote && rtc != null) {
             VideoView(rtc = rtc, local = false, modifier = Modifier.fillMaxSize())
+            // A soft floor under the buttons so white icons stay readable over a bright picture.
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            0.55f to Color.Transparent,
+                            1f to Color.Black.copy(alpha = 0.82f)
+                        )
+                    )
+            )
         }
 
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 24.dp, vertical = 28.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+                .padding(horizontal = 24.dp, vertical = 40.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Spacer(modifier = Modifier.height(28.dp))
-                if (!showVideo || !remoteVisible) {
-                    Box(
-                        modifier = Modifier
-                            .size(112.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Person,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(56.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(20.dp))
-                }
+            // Top block, at the reading edge.
+            Column(modifier = Modifier.fillMaxWidth()) {
                 Text(
                     text = call.peerName,
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Ink
+                    fontSize = 30.sp,
+                    fontWeight = FontWeight.Light,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = status,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = Ink.copy(alpha = 0.75f)
+                    text = stateLine,
+                    fontSize = 15.sp,
+                    color = Color.White.copy(alpha = 0.72f)
                 )
-                // What the call is doing, on the screen, while it does it. A call that rings and
-                // then goes quiet leaves these lines as the only honest account of where it
-                // stopped: invite in, answer out, tracks arrived, connection state.
                 if (call.state != CallState.Incoming) {
                     CallTrace()
                 }
             }
 
-            if (showVideo && rtc != null && call.videoEnabled && rtc.hasLocalVideo) {
-                // Own camera, small and mirrored, so he can see what the other side sees.
+            // Own camera, small, in the corner the reading direction ends at.
+            if (showRemote && rtc != null && call.videoEnabled && rtc.hasLocalVideo) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.End)
-                        .size(width = 104.dp, height = 148.dp)
-                        .clip(RoundedCornerShape(18.dp))
-                        .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f), RoundedCornerShape(18.dp))
+                        .size(width = 96.dp, height = 136.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(16.dp))
                 ) {
                     VideoView(rtc = rtc, local = true, modifier = Modifier.fillMaxSize())
                 }
             }
 
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 when (call.state) {
-                    CallState.Incoming -> {
-                        CallButton(
+                    CallState.Incoming -> Row(
+                        horizontalArrangement = Arrangement.spacedBy(48.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RoundButton(
                             icon = Icons.Rounded.CallEnd,
                             label = stringResource(R.string.call_decline),
-                            background = MaterialTheme.colorScheme.error,
+                            fill = EndRed,
                             onClick = onDecline
                         )
-                        CallButton(
+                        RoundButton(
                             icon = Icons.Rounded.Call,
                             label = stringResource(R.string.call_accept),
-                            background = OnlineGreen,
+                            fill = AcceptGreen,
                             onClick = onAccept
                         )
                     }
 
-                    CallState.Active -> {
-                        CallButton(
-                            icon = if (call.muted) Icons.Rounded.MicOff else Icons.Rounded.Mic,
-                            label = stringResource(R.string.call_mute),
-                            background = Ink.copy(alpha = 0.12f),
-                            tint = Ink,
-                            onClick = onToggleMute
-                        )
-                        CallButton(
-                            icon = if (call.speaker) {
-                                Icons.Rounded.VolumeUp
-                            } else {
-                                Icons.Rounded.VolumeDown
-                            },
-                            label = stringResource(
-                                if (call.speaker) R.string.call_speaker else R.string.call_earpiece
-                            ),
-                            background = Ink.copy(alpha = 0.12f),
-                            tint = if (call.speaker) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                Ink
-                            },
-                            onClick = onToggleSpeaker
-                        )
-                        if (call.video && rtc?.hasLocalVideo == true) {
-                            CallButton(
-                                icon = if (call.videoEnabled) Icons.Rounded.Videocam else Icons.Rounded.VideocamOff,
-                                label = stringResource(R.string.call_video_toggle),
-                                background = Ink.copy(alpha = 0.12f),
-                                tint = Ink,
-                                onClick = onToggleVideo
+                    else -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(28.dp),
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            RoundButton(
+                                icon = if (call.muted) Icons.Rounded.MicOff else Icons.Rounded.Mic,
+                                label = stringResource(R.string.call_mute),
+                                fill = if (call.muted) Color.White else ButtonFill,
+                                tint = if (call.muted) Color.Black else Color.White,
+                                onClick = onToggleMute
                             )
-                            if (call.videoEnabled) {
-                                CallButton(
-                                    icon = Icons.Rounded.Cameraswitch,
-                                    label = stringResource(R.string.call_camera_flip),
-                                    background = Ink.copy(alpha = 0.12f),
-                                    tint = Ink,
-                                    onClick = onSwitchCamera
+                            RoundButton(
+                                icon = if (call.speaker) {
+                                    Icons.Rounded.VolumeUp
+                                } else {
+                                    Icons.Rounded.VolumeDown
+                                },
+                                label = stringResource(
+                                    if (call.speaker) R.string.call_speaker else R.string.call_earpiece
+                                ),
+                                fill = if (call.speaker) Color.White else ButtonFill,
+                                tint = if (call.speaker) Color.Black else Color.White,
+                                onClick = onToggleSpeaker
+                            )
+                            if (call.video) {
+                                RoundButton(
+                                    icon = if (call.videoEnabled) {
+                                        Icons.Rounded.Videocam
+                                    } else {
+                                        Icons.Rounded.VideocamOff
+                                    },
+                                    label = stringResource(R.string.call_video_toggle),
+                                    fill = if (call.videoEnabled) Color.White else ButtonFill,
+                                    tint = if (call.videoEnabled) Color.Black else Color.White,
+                                    onClick = onToggleVideo
                                 )
                             }
                         }
-                        CallButton(
-                            icon = Icons.Rounded.CallEnd,
-                            label = stringResource(R.string.call_hangup),
-                            background = MaterialTheme.colorScheme.error,
-                            onClick = onHangup
-                        )
+                        Spacer(modifier = Modifier.height(24.dp))
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(28.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (call.video && call.videoEnabled && rtc?.hasLocalVideo == true) {
+                                RoundButton(
+                                    icon = Icons.Rounded.Cameraswitch,
+                                    label = stringResource(R.string.call_camera_flip),
+                                    fill = ButtonFill,
+                                    onClick = onSwitchCamera
+                                )
+                            }
+                            RoundButton(
+                                icon = Icons.Rounded.CallEnd,
+                                label = stringResource(R.string.call_hangup),
+                                fill = EndRed,
+                                onClick = onHangup
+                            )
+                        }
                     }
-
-                    else -> CallButton(
-                        icon = Icons.Rounded.CallEnd,
-                        label = stringResource(R.string.call_hangup),
-                        background = MaterialTheme.colorScheme.error,
-                        onClick = onHangup
-                    )
                 }
             }
         }
     }
 }
 
+/** One round button with its label under it: the shape every call app uses, and it reads at a glance. */
+@Composable
+private fun RoundButton(
+    icon: ImageVector,
+    label: String,
+    fill: Color,
+    tint: Color = Color.White,
+    onClick: () -> Unit
+) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(
+            modifier = Modifier
+                .size(66.dp)
+                .clip(CircleShape)
+                .background(fill)
+                .clickable(onClick = onClick),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = tint,
+                modifier = Modifier.size(28.dp)
+            )
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = label,
+            fontSize = 11.sp,
+            color = Color.White.copy(alpha = 0.75f)
+        )
+    }
+}
+
+/** The call's own trace, on screen: the only honest account of where a silent call stopped. */
 @Composable
 private fun CallTrace() {
     val lines by CallLog.recent.collectAsState()
     if (lines.isEmpty()) return
-    Spacer(modifier = Modifier.height(14.dp))
+    Spacer(modifier = Modifier.height(16.dp))
     Column(modifier = Modifier.fillMaxWidth()) {
         Text(
             text = stringResource(R.string.call_trace_title),
-            style = MaterialTheme.typography.labelSmall,
-            color = Ink.copy(alpha = 0.45f)
+            fontSize = 10.sp,
+            color = Color.White.copy(alpha = 0.35f)
         )
         lines.takeLast(6).forEach { line ->
             Text(
                 text = line,
-                fontSize = 10.sp,
+                fontSize = 9.sp,
                 fontFamily = FontFamily.Monospace,
-                color = Ink.copy(alpha = 0.55f),
+                color = Color.White.copy(alpha = 0.42f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -291,26 +335,6 @@ private fun VideoView(rtc: WebRtcCall, local: Boolean, modifier: Modifier) {
             view.release()
         }
     )
-}
-
-@Composable
-private fun CallButton(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    label: String,
-    background: Color,
-    tint: Color = Ink,
-    onClick: () -> Unit
-) {
-    FilledIconButton(
-        onClick = onClick,
-        modifier = Modifier.size(52.dp),
-        colors = IconButtonDefaults.filledIconButtonColors(
-            containerColor = background,
-            contentColor = tint
-        )
-    ) {
-        Icon(imageVector = icon, contentDescription = label, modifier = Modifier.size(24.dp))
-    }
 }
 
 private fun formatDuration(seconds: Long): String {
