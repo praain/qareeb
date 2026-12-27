@@ -1,7 +1,11 @@
 package com.qareeb.app.core
 
 import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioDeviceInfo
+import android.media.AudioFocusRequest
 import android.media.AudioManager
+import android.os.Build
 import android.util.Log
 
 /** Where a call's sound comes out. */
@@ -32,14 +36,46 @@ class AudioRouter(context: Context) {
     }
 
     fun apply(route: CallAudioRoute) {
-        val audio = manager ?: return
+        val audio = manager ?: run {
+            CallLog.add("audio: no AudioManager on this phone")
+            return
+        }
         try {
-            // The module WebRTC uses already puts the phone in communication mode; setting it here
-            // as well keeps the routing correct if that ever changes.
+            // A call takes the sound away from whatever was playing, and asks the system to treat
+            // this as a conversation: without the focus some phones keep the call silent.
+            if (focus == null) {
+                val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+                    .setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                            .build()
+                    )
+                    .setWillPauseWhenDucked(false)
+                    .build()
+                focus = request
+                val granted = audio.requestAudioFocus(request)
+                CallLog.add("audio focus: $granted")
+            }
             audio.mode = AudioManager.MODE_IN_COMMUNICATION
-            audio.isSpeakerphoneOn = route == CallAudioRoute.Speaker
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val wanted = if (route == CallAudioRoute.Speaker) {
+                    AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+                } else {
+                    AudioDeviceInfo.TYPE_BUILTIN_EARPIECE
+                }
+                val device = audio.availableCommunicationDevices.firstOrNull { it.type == wanted }
+                val switched = device != null && audio.setCommunicationDevice(device)
+                CallLog.add("audio route " + route + ", device switched=" + switched + ", mode=" + audio.mode)
+            } else {
+                @Suppress("DEPRECATION")
+                audio.isSpeakerphoneOn = route == CallAudioRoute.Speaker
+                @Suppress("DEPRECATION")
+                CallLog.add("audio route " + route + ", speakerphone=" + audio.isSpeakerphoneOn + ", mode=" + audio.mode)
+            }
         } catch (e: Exception) {
             Log.w(TAG, "could not route the call audio", e)
+            CallLog.add("audio route failed: " + e.javaClass.simpleName + ": " + e.message)
         }
     }
 
@@ -47,12 +83,21 @@ class AudioRouter(context: Context) {
     fun restore() {
         val audio = manager ?: return
         try {
-            audio.isSpeakerphoneOn = false
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                audio.clearCommunicationDevice()
+            } else {
+                @Suppress("DEPRECATION")
+                audio.isSpeakerphoneOn = false
+            }
             audio.mode = AudioManager.MODE_NORMAL
+            focus?.let { audio.abandonAudioFocusRequest(it) }
+            focus = null
         } catch (e: Exception) {
             Log.w(TAG, "could not restore the audio route", e)
         }
     }
+
+    private var focus: AudioFocusRequest? = null
 
     private companion object {
         const val TAG = "AudioRouter"

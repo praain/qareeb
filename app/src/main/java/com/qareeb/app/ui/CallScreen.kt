@@ -33,6 +33,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,10 +44,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.qareeb.app.R
+import com.qareeb.app.core.CallLog
 import com.qareeb.app.core.WebRtcCall
 import kotlinx.coroutines.delay
 import org.webrtc.RendererCommon
@@ -140,6 +145,12 @@ fun CallScreen(
                     style = MaterialTheme.typography.bodyMedium,
                     color = Ink.copy(alpha = 0.75f)
                 )
+                // What the call is doing, on the screen, while it does it. A call that rings and
+                // then goes quiet leaves these lines as the only honest account of where it
+                // stopped: invite in, answer out, tracks arrived, connection state.
+                if (call.state != CallState.Incoming) {
+                    CallTrace()
+                }
             }
 
             if (showVideo && rtc != null && call.videoEnabled && rtc.hasLocalVideo) {
@@ -234,6 +245,30 @@ fun CallScreen(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun CallTrace() {
+    val lines by CallLog.recent.collectAsState()
+    if (lines.isEmpty()) return
+    Spacer(modifier = Modifier.height(14.dp))
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = stringResource(R.string.call_trace_title),
+            style = MaterialTheme.typography.labelSmall,
+            color = Ink.copy(alpha = 0.45f)
+        )
+        lines.takeLast(6).forEach { line ->
+            Text(
+                text = line,
+                fontSize = 10.sp,
+                fontFamily = FontFamily.Monospace,
+                color = Ink.copy(alpha = 0.55f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }

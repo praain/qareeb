@@ -79,6 +79,19 @@ class WebRtcCall(
     private var localRenderer: SurfaceViewRenderer? = null
     private var remoteRenderer: SurfaceViewRenderer? = null
     private var remoteVideo: VideoTrack? = null
+
+    /** What the other side has actually sent us, for the call screen's status lines. */
+    @Volatile
+    var remoteAudioArrived: Boolean = false
+        private set
+
+    @Volatile
+    var remoteVideoArrived: Boolean = false
+        private set
+
+    @Volatile
+    var connectionState: String = "new"
+        private set
     private val queuedIce = mutableListOf<IceCandidate>()
     private var remoteDescriptionSet = false
     private var localCandidates = 0
@@ -175,6 +188,7 @@ class WebRtcCall(
             val track = built.createAudioTrack("qareeb-audio", source)
             audioTrack = track
             connection.addTrack(track, listOf(STREAM_ID))
+            CallLog.add("local audio track added")
             applyAudioQuality()
 
             if (video) startCamera(built, connection)
@@ -629,7 +643,26 @@ class WebRtcCall(
         }
 
         override fun onStandardizedIceConnectionChange(state: PeerConnection.IceConnectionState?) = Unit
-        override fun onConnectionChange(state: PeerConnection.PeerConnectionState?) = Unit
+        /**
+         * The peer connection's own state, which is the one that means media can flow.
+         *
+         * ICE can report CONNECTED while DTLS is still failing; this does not. It used to be
+         * ignored, so a call that never carried a packet could still look alive.
+         */
+        override fun onConnectionChange(state: PeerConnection.PeerConnectionState?) {
+            connectionState = state?.name ?: "unknown"
+            CallLog.add("connection $connectionState")
+            when (state) {
+                PeerConnection.PeerConnectionState.CONNECTED -> {
+                    applyVideoQuality()
+                    applyAudioQuality()
+                    onState(RtcState.Connected)
+                }
+                PeerConnection.PeerConnectionState.FAILED -> onState(RtcState.Failed)
+                PeerConnection.PeerConnectionState.DISCONNECTED -> onState(RtcState.Disconnected)
+                else -> Unit
+            }
+        }
         override fun onIceConnectionReceivingChange(receiving: Boolean) = Unit
         override fun onIceGatheringChange(state: PeerConnection.IceGatheringState?) = Unit
 
@@ -658,9 +691,15 @@ class WebRtcCall(
             val track = transceiver?.receiver?.track()
             if (track is VideoTrack) {
                 CallLog.add("remote video track arrived")
+                remoteVideoArrived = true
                 remoteVideo = track
                 remoteRenderer?.let { track.addSink(it) }
                 onRemoteVideo()
+            } else if (track != null) {
+                // Audio needs no sink: the audio device module plays whatever arrives. It is
+                // logged because "no sound" and "no audio track" are different problems.
+                CallLog.add("remote " + track.kind() + " track arrived")
+                if (track.kind() == "audio") remoteAudioArrived = true
             }
         }
     }

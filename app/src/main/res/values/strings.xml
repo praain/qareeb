@@ -246,6 +246,7 @@
     <string name="wifi_info_connected">متصل</string>
     <string name="wifi_info_disconnected">غير متصل</string>
     <string name="wifi_info_refresh">تحديث</string>
+    <string name="call_trace_title">سجل المكالمة</string>
     <string name="probe_open">تشخيص اسم الشبكة</string>
     <string name="probe_title">تشخيص اسم الشبكة</string>
     <string name="probe_intro">الشاشة دي بتطلب إذن الأجهزة القريبة بس، من غير الموقع خالص، وبعدها بتطبع القيم اللي أندرويد بيرجّعها لاسم الشبكة زي ما هي بالحرف. مفيش أي تخمين ولا تفسير.</string>
