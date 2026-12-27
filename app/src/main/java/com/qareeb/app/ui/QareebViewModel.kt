@@ -157,7 +157,9 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
         UiState(
             profile = profile,
             settings = settings,
-            chats = chatStore.loadAll(),
+            // Nothing is loaded when the owner turned saving off: the conversation starts empty
+            // and ends when the app does.
+            chats = if (settings.saveHistory) chatStore.loadAll() else emptyMap(),
             trustedDevices = trustStore.all(),
             sharedFolders = sharedFolders.load()
         )
@@ -335,7 +337,7 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
         val delivered = target.copy(pending = false, error = null)
         chats[peerId] = list.map { if (it.id == itemId) delivered else it }
         _state.value = _state.value.copy(chats = chats)
-        chatStore.append(peerId, delivered)
+        persist(peerId, delivered)
     }
 
     fun sendAttachment(uri: Uri) {
@@ -726,7 +728,7 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
         }
         chats[peerId] = updated
         _state.value = _state.value.copy(chats = chats)
-        chatStore.save(peerId, updated)
+        if (_state.value.settings.saveHistory) chatStore.save(peerId, updated)
     }
 
     fun declineFile(peerId: String, itemId: String) {
@@ -745,7 +747,7 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
         }
         chats[peerId] = updated
         _state.value = _state.value.copy(chats = chats)
-        chatStore.save(peerId, updated)
+        if (_state.value.settings.saveHistory) chatStore.save(peerId, updated)
     }
 
     fun openSettings() {
@@ -762,6 +764,7 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun updateSettings(updated: AppSettings) {
+        if (updated.saveHistory != settings.saveHistory) applyHistorySetting(updated.saveHistory)
         val ftpRuleChanged = updated.adminMode != settings.adminMode
         settings = updated
         settingsStore.save(updated)
@@ -971,7 +974,22 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
         val list = (chats[peerId] ?: emptyList()) + item
         chats[peerId] = list
         _state.value = _state.value.copy(chats = chats)
-        if (!item.pending) chatStore.append(peerId, item)
+        if (!item.pending) persist(peerId, item)
+    }
+
+    /**
+     * One gate for everything written to disk. With saving off, nothing is written at all, so there
+     * is nothing left behind to find later.
+     */
+    private fun persist(peerId: String, item: ChatItem) {
+        if (!_state.value.settings.saveHistory) return
+        chatStore.append(peerId, item)
+    }
+
+    /** Turning saving off also removes what was already written, so the promise is complete. */
+    private fun applyHistorySetting(save: Boolean) {
+        if (save) return
+        chatStore.clear()
     }
 
     private fun updateProgress(peerId: String, transferId: String, transferred: Long, total: Long) {
@@ -995,7 +1013,7 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
         }
         chats[peerId] = updated
         _state.value = _state.value.copy(chats = chats)
-        chatStore.save(peerId, updated)
+        if (_state.value.settings.saveHistory) chatStore.save(peerId, updated)
     }
 
     private fun markPendingFailed(peerId: String) {
@@ -1006,7 +1024,7 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
         }
         chats[peerId] = updated
         _state.value = _state.value.copy(chats = chats, notice = "send_failed")
-        chatStore.save(peerId, updated)
+        if (_state.value.settings.saveHistory) chatStore.save(peerId, updated)
     }
 
     private fun markFailed(peerId: String, itemId: String) {
@@ -1017,7 +1035,7 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
         }
         chats[peerId] = updated
         _state.value = _state.value.copy(chats = chats, notice = "send_failed")
-        chatStore.save(peerId, updated)
+        if (_state.value.settings.saveHistory) chatStore.save(peerId, updated)
     }
 
     private fun displayName(uri: Uri): String? {

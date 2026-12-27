@@ -22,7 +22,12 @@ data class AppSettings(
     val ftpEnabled: Boolean = true,
     val adminMode: Boolean = true,
     /** Off by default: a delete over FTP has no undo, so the owner turns it on deliberately. */
-    val ftpAllowDelete: Boolean = false
+    val ftpAllowDelete: Boolean = false,
+    /**
+     * Whether conversations are kept on the phone. On by default. Off means nothing is written to
+     * disk and whatever was written before is removed, so closing the app closes the conversation.
+     */
+    val saveHistory: Boolean = true
 ) {
     val maxFileSizeBytes: Long get() = maxFileSizeMb.toLong() * 1024L * 1024L
 }
@@ -55,7 +60,8 @@ class SettingsStore(context: Context) {
             showNameToDevices = prefs.getBoolean(KEY_SHOW_NAME, defaults.showNameToDevices),
             ftpEnabled = prefs.getBoolean(KEY_FTP, defaults.ftpEnabled),
             adminMode = prefs.getBoolean(KEY_ADMIN, defaults.adminMode),
-            ftpAllowDelete = prefs.getBoolean(KEY_FTP_DELETE, defaults.ftpAllowDelete)
+            ftpAllowDelete = prefs.getBoolean(KEY_FTP_DELETE, defaults.ftpAllowDelete),
+            saveHistory = prefs.getBoolean(KEY_SAVE_HISTORY, defaults.saveHistory)
         )
     }
 
@@ -73,6 +79,7 @@ class SettingsStore(context: Context) {
             .putBoolean(KEY_FTP, settings.ftpEnabled)
             .putBoolean(KEY_ADMIN, settings.adminMode)
             .putBoolean(KEY_FTP_DELETE, settings.ftpAllowDelete)
+            .putBoolean(KEY_SAVE_HISTORY, settings.saveHistory)
             .apply()
     }
 
@@ -106,5 +113,6 @@ class SettingsStore(context: Context) {
         const val KEY_FTP_ON_BY_DEFAULT = "ftp_on_by_default"
         const val KEY_ADMIN = "admin_mode"
         const val KEY_FTP_DELETE = "ftp_allow_delete"
+        const val KEY_SAVE_HISTORY = "save_history"
     }
 }

@@ -20,6 +20,7 @@ object Notifications {
     // has the old channel would keep the phone's default tone for ever otherwise.
     private const val CHANNEL_MESSAGES = "qareeb_messages_v2"
     private const val CHANNEL_CALLS = "qareeb_calls_v2"
+    private const val CHANNEL_BACKGROUND = "qareeb_background_v1"
 
     fun ensureChannels(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
@@ -51,7 +52,18 @@ object Notifications {
             enableVibration(false)
             setShowBadge(false)
         }
-        manager.createNotificationChannels(listOf(messages, calls))
+        // The one Android requires for a foreground service: as quiet as the system allows.
+        val background = NotificationChannel(
+            CHANNEL_BACKGROUND,
+            context.getString(R.string.channel_background),
+            NotificationManager.IMPORTANCE_MIN
+        ).apply {
+            description = context.getString(R.string.channel_background_desc)
+            setSound(null, null)
+            enableVibration(false)
+            setShowBadge(false)
+        }
+        manager.createNotificationChannels(listOf(messages, calls, background))
     }
 
     /** A file inside the app, as something the notification system can play. */
@@ -110,6 +122,20 @@ object Notifications {
         if (!vibrate) builder.setVibrate(longArrayOf(0L))
         post(context, peerId.hashCode() + 1, builder.build())
     }
+
+    /** The quiet line that keeps the app alive in the background. */
+    fun background(context: Context): Notification =
+        NotificationCompat.Builder(context, CHANNEL_BACKGROUND)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(context.getString(R.string.background_title))
+            .setContentText(context.getString(R.string.background_text))
+            .setOngoing(true)
+            .setShowWhen(false)
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
+            .setPriority(NotificationCompat.PRIORITY_MIN)
+            .setContentIntent(openApp(context, 99))
+            .build()
 
     fun cancel(context: Context, id: Int) {
         try {

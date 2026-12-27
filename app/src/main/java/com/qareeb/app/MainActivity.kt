@@ -48,6 +48,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import com.qareeb.app.data.ThemeMode
 import com.qareeb.app.ui.CallScreen
 import com.qareeb.app.ui.CallState
+import com.qareeb.app.notify.KeepAlive
 import com.qareeb.app.notify.Notifications
 import com.qareeb.app.ui.ChatScreen
 import com.qareeb.app.ui.ChatsScreen
@@ -82,6 +83,9 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Notifications.ensureChannels(this)
+        // The app stays reachable while it is in the background; the quiet notification that comes
+        // with that is the cost, and it is the only way Android allows it.
+        KeepAlive.start(this)
         setContent {
             val state by viewModel.state.collectAsState()
             QareebTheme(

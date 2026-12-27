@@ -223,6 +223,14 @@ fun SettingsScreen(
                 ) { onChange(settings.copy(notificationVibration = it)) }
             }
 
+            SettingsSection(stringResource(R.string.settings_chats)) {
+                SwitchRow(
+                    title = stringResource(R.string.settings_save_history),
+                    description = stringResource(R.string.settings_save_history_desc),
+                    checked = settings.saveHistory
+                ) { onChange(settings.copy(saveHistory = it)) }
+            }
+
             SettingsSection(stringResource(R.string.settings_files)) {
                 SwitchRow(
                     title = stringResource(R.string.settings_auto_accept),

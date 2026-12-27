@@ -121,6 +121,13 @@
     <string name="settings_notifications_enabled">تشغيل الإشعارات</string>
     <string name="settings_sound">الصوت</string>
     <string name="settings_vibration">الاهتزاز</string>
+    <string name="channel_background">شغال في الخلفية</string>
+    <string name="channel_background_desc">إشعار ثابت عشان الرسايل والمكالمات توصلك والتطبيق مقفول.</string>
+    <string name="background_title">قريب شغال</string>
+    <string name="background_text">بيستقبل الرسايل والمكالمات من الأجهزة المقترنة.</string>
+    <string name="settings_chats">المحادثات</string>
+    <string name="settings_save_history">احفظ المحادثات</string>
+    <string name="settings_save_history_desc">لما تقفلها، الرسايل مش بتتكتب على الموبايل وبتتمسح أول ما تقفل التطبيق.</string>
     <string name="settings_files">الملفات</string>
     <string name="settings_auto_accept">استقبال الملفات تلقائيًا</string>
     <string name="settings_auto_accept_desc">عند الإيقاف تُرفض الملفات الواردة ويُبلَّغ المرسل.</string>
