@@ -773,7 +773,9 @@ def main():
           and any(line.startswith("مكالمة: الحالة:") for line in entries),
           [line for line in entries if "مكالمة" in line][-4:])
 
-    page.evaluate("document.getElementById('endCall').click(); true;")
+    # The call may already have ended on its own in this container, and then the
+    # button is not on the page at all: hanging up is best effort, not a step.
+    page.evaluate("(function(){const b=document.getElementById('endCall'); if(b) b.click(); return !!b;})()")
     time.sleep(1.5)
     check("the window is idle again after hanging up",
           get(base + "/api/state").get("call", {}).get("state") == "idle",
@@ -817,7 +819,9 @@ def main():
         observe("media flows from the phone to the window",
                 int(status.get("videoFrames", 0)) > 0, status)
         page.screenshot(os.path.join(shots, "native-answered.png"))
-        page.evaluate("document.getElementById('endCall').click(); true;")
+        # The call may already have ended on its own in this container, and then the
+        # button is not on the page at all: hanging up is best effort, not a step.
+        page.evaluate("(function(){const b=document.getElementById('endCall'); if(b) b.click(); return !!b;})()")
         time.sleep(1.0)
 
     page.close()
