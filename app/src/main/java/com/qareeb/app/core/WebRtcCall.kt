@@ -256,21 +256,17 @@ class WebRtcCall(
         }
     }
 
-    private fun RTCStats.memberText(name: String): String? {
-        val member = members[name] ?: return null
-        if (!member.isDefined) return null
-        return member.value?.toString()
-    }
+    // The stats map holds plain values in this build of the WebRTC library, not the
+    // wrapped member type the older API had, so read them as they come.
+    private fun RTCStats.memberText(name: String): String? = members[name]?.toString()
 
-    private fun RTCStats.memberNumber(name: String): String {
-        val member = members[name] ?: return "?"
-        if (!member.isDefined) return "?"
-        val value = member.value ?: return "?"
-        return when (value) {
+    private fun RTCStats.memberNumber(name: String): String =
+        when (val value = members[name]) {
+            null -> "?"
             is Double -> String.format(Locale.US, "%.1f", value)
+            is Float -> String.format(Locale.US, "%.1f", value)
             else -> value.toString()
         }
-    }
 
     /** What the audio pipeline is asked to do with the microphone and the speaker. */
     private fun audioConstraints(): MediaConstraints = MediaConstraints().apply {
