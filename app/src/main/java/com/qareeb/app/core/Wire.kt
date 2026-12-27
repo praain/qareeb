@@ -71,7 +71,10 @@ enum class FrameType(val code: Int) {
     PULL(19),
 
     /** A live call turning into video or back: {"on": true}. */
-    CALL_VIDEO(20);
+    CALL_VIDEO(20),
+
+    /** The call hit its one and a half hour limit and was ended by the app, not by the network. */
+    CALL_LIMIT(21);
 
     companion object {
         fun fromCode(code: Int): FrameType? = entries.firstOrNull { it.code == code }

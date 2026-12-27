@@ -130,6 +130,7 @@ fun CallScreen(
     }
 
     val stateLine = when {
+        call.limitReached -> stringResource(R.string.call_limit_reached)
         call.noAnswer -> stringResource(R.string.call_no_answer)
         call.failed -> stringResource(R.string.call_ended)
         call.state == CallState.Incoming -> stringResource(
@@ -144,8 +145,8 @@ fun CallScreen(
     // The receiving side says nothing between «رد» and the moment audio actually flows. Only the
     // side that dialled announces that it is connecting; the side that answered just waits, and
     // then the timer appears. A failure still speaks.
-    val quietWhileConnecting =
-        call.state == CallState.Active && !call.connected && !call.failed && !call.noAnswer
+    val quietWhileConnecting = call.state == CallState.Active && !call.connected &&
+        !call.failed && !call.noAnswer && !call.limitReached
 
     val ringing = call.state == CallState.Incoming
     val showRemote = call.video && call.state == CallState.Active && call.connected &&
@@ -341,12 +342,39 @@ fun CallScreen(
             )
         }
 
+        // The last minute of a call says so, and counts down to zero.
+        val remaining = CALL_MAX_SECONDS - elapsed.toInt()
+        if (call.connected && !call.limitReached && remaining in 0..60) {
+            Text(
+                text = stringResource(R.string.call_limit_warning, formatDuration(remaining.toLong())),
+                fontSize = (subSize * 0.85f).value.sp,
+                color = BadgeGrey,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .offset(y = h * 0.30f + subSize * 1.85f)
+                    .fillMaxWidth()
+            )
+        }
+
         // Buttons.
         val bigButton = w * 0.178f
         val smallButton = w * 0.150f
         val rowY = if (ringing) h * 0.79f else h * 0.68f
 
-        if (ringing) {
+        if (call.limitReached) {
+            CallButton(
+                icon = Icons.Rounded.CallEnd,
+                label = stringResource(R.string.call_hangup),
+                fill = EndRed,
+                diameter = bigButton,
+                iconSize = w * 0.085f,
+                onClick = onHangup,
+                modifier = Modifier.offset(
+                    x = w / 2 - bigButton / 2,
+                    y = rowY - bigButton / 2
+                )
+            )
+        } else if (ringing) {
             val chevronW = w * 0.072f
             val chevronStroke = w * 0.0097f
             val chevronGap = w * 0.0333f

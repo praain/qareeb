@@ -125,6 +125,8 @@
     <string name="call_no_answer">لم يتم الرد</string>
     <string name="call_state_connected">متصل %1$s</string>
     <string name="call_ended">انتهت المكالمة</string>
+    <string name="call_limit_reached">انتهت المكالمة — الحد الأقصى ساعة ونص</string>
+    <string name="call_limit_warning">هتقفل بعد %1$s</string>
     <string name="call_accept">رد</string>
     <string name="call_decline">رفض</string>
     <string name="call_hangup">إنهاء</string>

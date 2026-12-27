@@ -61,6 +61,9 @@ data class DeviceRow(
 
 enum class CallState { Idle, Outgoing, Incoming, Active }
 
+/** A call never runs longer than this, voice or video: ninety minutes, then the app ends it. */
+const val CALL_MAX_SECONDS = 90 * 60
+
 data class CallUi(
     val state: CallState = CallState.Idle,
     val peerId: String? = null,
@@ -78,7 +81,9 @@ data class CallUi(
     /** The other device's picture on disk, when there is one to show. */
     val avatarPath: String? = null,
     /** How many cameras this phone has; with one, the flip button is disabled. */
-    val cameras: Int = 1
+    val cameras: Int = 1,
+    /** The call was ended by the ninety-minute limit, not by the network. */
+    val limitReached: Boolean = false
 )
 
 data class UiState(
@@ -132,6 +137,7 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The one timer that ends an unanswered call, whichever side started it. */
     private var ringTimeout: Job? = null
+    private var durationLimit: Job? = null
 
     /**
      * Texts typed while the link to that device was down, waiting for it to come back.
@@ -481,6 +487,51 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /**
+     * Ninety minutes and the call ends, on both phones, whatever the connection is doing.
+     *
+     * It is the same shape as the ring timer: one job, cancelled when the call ends for any other
+     * reason. The other side is told with its own frame, so both screens say the same thing
+     * instead of one of them reporting a dropped connection.
+     */
+    private fun startDurationLimit(peerId: String) {
+        durationLimit?.cancel()
+        durationLimit = viewModelScope.launch {
+            delay(CALL_MAX_SECONDS * 1000L)
+            val current = _state.value.call
+            if (current.peerId != peerId || !current.connected) return@launch
+            lan.sendControl(peerId, FrameType.CALL_LIMIT)
+            endAtLimit(peerId)
+        }
+    }
+
+    private fun stopDurationLimit() {
+        durationLimit?.cancel()
+        durationLimit = null
+    }
+
+    /** The call is over, but the screen keeps the reason instead of reporting a failure. */
+    private fun endAtLimit(peerId: String) {
+        val current = _state.value.call
+        if (current.peerId != peerId) return
+        CallLog.add("the call reached its ninety minute limit")
+        stopRingTimeout()
+        stopDurationLimit()
+        Ringer.stop()
+        Notifications.cancel(getApplication<Application>(), peerId.hashCode() + 1)
+        val engine = rtc
+        rtc = null
+        _state.value = _state.value.copy(
+            call = current.copy(
+                connected = false,
+                failed = false,
+                noAnswer = false,
+                limitReached = true
+            )
+        )
+        mainHandler.postDelayed({ engine?.release() }, 500L)
+    }
+
     private fun stopRingTimeout() {
         ringTimeout?.cancel()
         ringTimeout = null
@@ -592,6 +643,7 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
                             startedAt = System.currentTimeMillis()
                         )
                     )
+                    startDurationLimit(peerId)
                 }
             }
 
@@ -613,6 +665,7 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
     private fun finishCall(peerId: String) {
         CallLog.add("call with $peerId finished")
         stopRingTimeout()
+        stopDurationLimit()
         Ringer.stop()
         val engine = rtc
         rtc = null
@@ -1039,6 +1092,8 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
             is LanEvent.CallDeclined -> finishCall(event.peerId)
 
             is LanEvent.CallEnded -> finishCall(event.peerId)
+
+            is LanEvent.CallLimitReached -> endAtLimit(event.peerId)
         }
     }
 
