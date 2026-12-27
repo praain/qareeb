@@ -293,6 +293,11 @@ class App:
         self.chats = {}
         self.peer_names = {}
         self.log = []
+        # Every text that reached the window, newest last: its id from the phone,
+        # whether it was stored, and when. A real test can read this back instead of
+        # guessing whether the message arrived.
+        self.text_log = []
+        self.seen_texts = set()
         # Calls: the browser window owns the audio and video; this side owns the
         # signalling that rides the Qareeb link, plus the call state both sides see.
         self.client.calls_enabled = True
@@ -938,10 +943,31 @@ class App:
             if event.get("name"):
                 self.peer_names[peer] = event["name"]
             if kind == "text":
-                self.add(peer, {"mine": False, "kind": "text", "text": event.get("text", ""),
-                                "ts": event.get("ts") or int(time.time() * 1000)})
-                self.log_event("رسالة من %s" % event.get("name", peer),
-                              "log.msg.in", name=event.get("name", peer))
+                msg_id = str(event.get("id") or "")
+                text = event.get("text", "")
+                # The same id twice is one message: the phone resends what it was not
+                # sure about, and a second bubble for it would be a lie about the chat.
+                duplicate = bool(msg_id) and (peer, msg_id) in self.seen_texts
+                if msg_id:
+                    self.seen_texts.add((peer, msg_id))
+                    if len(self.seen_texts) > 400:
+                        self.seen_texts.clear()
+                        self.seen_texts.add((peer, msg_id))
+                if not duplicate:
+                    self.add(peer, {"mine": False, "kind": "text", "text": text, "id": msg_id,
+                                    "ts": event.get("ts") or int(time.time() * 1000)})
+                self.text_log.append({"id": msg_id, "peer": peer,
+                                      "name": event.get("name", peer),
+                                      "ts": int(time.time() * 1000),
+                                      "chars": len(text), "stored": not duplicate})
+                del self.text_log[:-40]
+                if duplicate:
+                    self.log_event("رسالة مكررة من %s (%s)" % (event.get("name", peer), msg_id),
+                                   "log.msg.dup", name=event.get("name", peer), id=msg_id)
+                else:
+                    self.log_event("رسالة من %s%s" % (event.get("name", peer),
+                                                      (" (%s)" % msg_id) if msg_id else ""),
+                                   "log.msg.in", name=event.get("name", peer), id=msg_id)
             elif kind == "file-start":
                 self.add(peer, {"mine": False, "kind": "file", "pending": True,
                                 "name": event.get("name", "file"), "size": event.get("size", 0),
@@ -1850,6 +1876,7 @@ class App:
             "peers": self.peers(),
             "devices": self.devices_snapshot()["devices"],
             "chats": chats,
+            "texts": list(self.text_log),
             "protocol": "QRB1 v1",
             "call": self.call_snapshot(),
             "files": self.files_state(),
@@ -3475,6 +3502,10 @@ const I18N = {
   "ar": "رسالة من {name}",
   "en": "Message from {name}"
  },
+ "log.msg.dup": {
+  "ar": "رسالة مكررة من {name} ({id}) — ما اتضافتش تاني",
+  "en": "Duplicate message from {name} ({id}) - not added twice"
+ },
  "log.msg.out": {
   "ar": "رسالة لـ {name}",
   "en": "Message to {name}"
@@ -4441,8 +4472,13 @@ function renderChat() {
   const hint = document.getElementById("peerHint");
   if (hint) hint.textContent = peer ? (peer.name + (peer.connected ? " · " + t("devices.online") : ""))
       : t("chat.pick.device");
-  if (!selected || !peer) { box.innerHTML = `<div class="empty">${esc(t("chat.pick.device"))}</div>`; return; }
   const items = (state.chats || {})[selected] || [];
+  // A message that arrived is shown even when the phone has dropped off the device
+  // list since: the chat used to fall back to "pick a device" with the messages
+  // sitting right there in the state.
+  if (!selected || (!peer && !items.length)) {
+    box.innerHTML = `<div class="empty">${esc(t("chat.pick.device"))}</div>`; return;
+  }
   if (!items.length) { box.innerHTML = `<div class="empty">${esc(t("chat.empty"))}</div>`; return; }
   box.innerHTML = items.map(m => {
     if (m.kind === "system") return `<div class="bubble system">${esc(m.key ? t(m.key, m.args || {}) : m.text)} · ${clock(m.ts)}</div>`;

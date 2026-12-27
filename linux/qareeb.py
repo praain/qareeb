@@ -752,6 +752,10 @@ class Client:
         # Off during the transition: an unsigned administrative command is acted
         # on and recorded. Turned on, it is refused.
         self.require_sig = False
+        # Events the window could not take, and the last reason. A silent drop here is
+        # what makes "the message never arrived" impossible to diagnose.
+        self.event_errors = 0
+        self.last_event_error = ""
         self.sign_stats = {"signed": 0, "unsigned": 0, "refused": 0, "unchecked": 0}
         self.admin_peers = {}
 
@@ -903,8 +907,13 @@ class Client:
         if listener is not None:
             try:
                 listener(event)
-            except Exception:
-                pass
+            except Exception as exc:
+                # A message that the window fails to take used to disappear without a
+                # trace - the socket had it, the chat list never showed it, and nothing
+                # said why. Count it and say it out loud instead.
+                self.event_errors += 1
+                self.last_event_error = "%s: %s" % (event.get("kind"), exc)
+                warn("the window could not take %s: %s" % (event.get("kind"), exc))
 
     # -- server ------------------------------------------------------------
 
@@ -1067,8 +1076,13 @@ class Client:
                     except ValueError:
                         body = {}
                     text = str(body.get("text") or "")
-                    say("[%s] %s" % (conn.peer_name, text))
+                    # The phone stamps every message with an id (m1, m2, ...). It was
+                    # being thrown away here, so a resend after a reconnect looked like
+                    # a new message and the desktop could not say what it had received.
+                    msg_id = str(body.get("id") or "")
+                    say("[%s] %s%s" % (conn.peer_name, text, (" (%s)" % msg_id) if msg_id else ""))
                     self.notify({"kind": "text", "peer": conn.peer_id, "name": conn.peer_name,
+                                 "id": msg_id,
                                  "text": text, "ts": int(body.get("ts") or time.time() * 1000)})
                 elif ftype == FILE_START:
                     try:
@@ -1279,9 +1293,9 @@ class Client:
 
     # -- outgoing ----------------------------------------------------------
 
-    def send_text(self, conn, text):
+    def send_text(self, conn, text, msg_id=None):
         conn.send_json(TEXT, {
-            "id": "m%d" % int(time.time() * 1000),
+            "id": msg_id or "m%d" % int(time.time() * 1000),
             "text": text,
             "ts": int(time.time() * 1000),
         })
