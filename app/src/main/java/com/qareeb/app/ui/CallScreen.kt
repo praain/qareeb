@@ -5,6 +5,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import android.graphics.BitmapFactory
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -44,10 +46,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -160,6 +164,10 @@ fun CallScreen(
             )
         }
 
+        // The other device's picture, when it sent one: it takes the place of the disc.
+        val avatar = remember(call.avatarPath) {
+            call.avatarPath?.let { path -> runCatching { BitmapFactory.decodeFile(path) }.getOrNull() }
+        }
         // The disc: big and breathing while it rings, small at the top once the call is up.
         val discDiameter = if (ringing) w * 0.52f else w * 0.26f
         val discY = if (ringing) h * 0.317f else h * 0.175f
@@ -201,33 +209,44 @@ fun CallScreen(
                 center = centre
             )
 
-            // The three rings, going outward and fading, in step with the sound.
+            // The rings are born at the edge of the disc and drift upward as they grow, fading out:
+            // the screen breathes with the ring instead of sitting still.
             if (ringing) {
                 val rings = listOf(
-                    Triple(0.52f, 0.07f, 0.0f),
-                    Triple(0.68f, 0.11f, 0.33f),
-                    Triple(0.80f, 0.16f, 0.66f)
+                    Triple(0.055f, 0.0f),
+                    Triple(0.085f, 0.34f),
+                    Triple(0.12f, 0.67f)
                 )
-                rings.forEach { (fraction, alpha, phase) ->
+                rings.forEach { (alpha, phase) ->
                     val t = ((pulse + phase) % 1f)
-                    val grow = 0.85f + 0.30f * t
+                    val ringRadius = radius * (1f + 0.75f * t)
+                    val rise = size.height * 0.11f * t
                     drawCircle(
                         color = PulseTeal.copy(alpha = alpha * (1f - t)),
-                        radius = size.width * fraction / 2f * grow,
-                        center = centre,
+                        radius = ringRadius,
+                        center = Offset(cx, cy - rise),
                         style = Stroke(width = 3f, cap = StrokeCap.Round)
                     )
                 }
             }
 
-            // The disc itself.
-            drawCircle(color = DiscFill, radius = radius, center = centre)
-            drawCircle(
-                color = DiscRing.copy(alpha = 0.43f),
-                radius = radius,
-                center = centre,
-                style = Stroke(width = 3f)
-            )
+            // The disc itself, or just its rim when a picture takes its place.
+            if (avatar == null) {
+                drawCircle(color = DiscFill, radius = radius, center = centre)
+                drawCircle(
+                    color = DiscRing.copy(alpha = 0.43f),
+                    radius = radius,
+                    center = centre,
+                    style = Stroke(width = 3f)
+                )
+            } else {
+                drawCircle(
+                    color = DiscRing.copy(alpha = 0.25f),
+                    radius = radius,
+                    center = centre,
+                    style = Stroke(width = 3f)
+                )
+            }
             // A thin highlight along the top edge, the way light catches a glass disc.
             drawArc(
                 color = Color.White.copy(alpha = 0.20f),
@@ -240,14 +259,26 @@ fun CallScreen(
             )
         }
 
-        Icon(
-            imageVector = if (call.video) Icons.Rounded.Videocam else Icons.Rounded.Call,
-            contentDescription = null,
-            tint = IconWhite,
-            modifier = Modifier
-                .offset(x = w / 2 - iconSize / 2, y = discY - iconSize / 2)
-                .size(iconSize)
-        )
+        if (avatar != null) {
+            Image(
+                bitmap = avatar.asImageBitmap(),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .offset(x = w / 2 - discDiameter / 2, y = discY - discDiameter / 2)
+                    .size(discDiameter)
+                    .clip(CircleShape)
+            )
+        } else {
+            Icon(
+                imageVector = if (call.video) Icons.Rounded.Videocam else Icons.Rounded.Call,
+                contentDescription = null,
+                tint = IconWhite,
+                modifier = Modifier
+                    .offset(x = w / 2 - iconSize / 2, y = discY - iconSize / 2)
+                    .size(iconSize)
+            )
+        }
 
         // Own camera, small, in the corner the reading direction ends at.
         if (showRemote && rtc != null && call.videoEnabled && rtc.hasLocalVideo) {
@@ -287,14 +318,6 @@ fun CallScreen(
                 .fillMaxWidth()
                 .padding(horizontal = w * 0.06f)
         )
-
-        if (ringing) {
-            SameNetworkBadge(
-                modifier = Modifier
-                    .offset(y = h * 0.525f + subSize * 1.9f)
-                    .align(Alignment.TopCenter)
-            )
-        }
 
         // Buttons.
         val bigButton = w * 0.178f
@@ -419,31 +442,6 @@ private fun pulseProgress(): androidx.compose.runtime.State<Float> {
         ),
         label = "pulse"
     )
-}
-
-/** «نفس شبكة الواي فاي»: the one thing that is true of every call this app can make. */
-@Composable
-private fun SameNetworkBadge(modifier: Modifier = Modifier) {
-    Row(
-        modifier = modifier
-            .clip(RoundedCornerShape(33.dp))
-            .background(Color.White.copy(alpha = 0.055f))
-            .padding(horizontal = 18.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Box(
-            modifier = Modifier
-                .size(5.dp)
-                .clip(CircleShape)
-                .background(DotGreen)
-        )
-        Text(
-            text = stringResource(R.string.call_same_network),
-            fontSize = with(LocalDensity.current) { 11.sp },
-            color = BadgeGrey
-        )
-    }
 }
 
 /** One round button with its label under it, and the soft glow of its own colour behind it. */

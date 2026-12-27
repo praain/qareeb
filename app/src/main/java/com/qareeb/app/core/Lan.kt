@@ -49,7 +49,13 @@ sealed interface LanEvent {
         val mime: String
     ) : LanEvent
     data class Failed(val peerId: String, val reason: String) : LanEvent
-    data class CallInvite(val peerId: String, val udpPort: Int, val video: Boolean = false) : LanEvent
+    data class CallInvite(
+        val peerId: String,
+        val udpPort: Int,
+        val video: Boolean = false,
+        /** A 256 px square JPEG of the caller's device picture, base64, or empty. */
+        val avatar: String = ""
+    ) : LanEvent
     data class CallSdp(val peerId: String, val type: String, val sdp: String) : LanEvent
     data class CallIce(val peerId: String, val sdpMid: String, val sdpMLineIndex: Int, val candidate: String) : LanEvent
     data class CallAccepted(val peerId: String, val udpPort: Int) : LanEvent
@@ -494,7 +500,8 @@ class Lan(
                                 LanEvent.CallInvite(
                                     session.peerId,
                                     json.optInt("port", 0),
-                                    json.optBoolean("video", false)
+                                    json.optBoolean("video", false),
+                                    json.optString("avatar", "")
                                 )
                             )
                         }

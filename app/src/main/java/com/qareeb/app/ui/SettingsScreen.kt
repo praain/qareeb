@@ -1,7 +1,10 @@
 package com.qareeb.app.ui
 
 import android.content.Intent
+import android.graphics.Bitmap
 import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -40,12 +43,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.FileProvider
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -55,11 +60,16 @@ import androidx.compose.ui.unit.sp
 import com.qareeb.app.R
 import com.qareeb.app.core.TrustedDevice
 import com.qareeb.app.data.Accent
+import com.qareeb.app.data.DevicePhoto
 import com.qareeb.app.data.AppSettings
 import com.qareeb.app.data.Ringtone
 import com.qareeb.app.notify.Ringer
 import com.qareeb.app.data.ThemeMode
 import com.qareeb.app.data.WinterScene
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 
 private const val REPO_URL = "https://github.com/praain/qareeb"
 
@@ -86,6 +96,64 @@ fun SettingsScreen(
     val context = LocalContext.current
     var confirmClear by remember { mutableStateOf(false) }
     val version = remember { appVersion(context) }
+
+    // The device picture: pick one from the phone, crop it square, keep it for calls.
+    var pickingPhoto by remember { mutableStateOf(false) }
+    var croppingPhoto by remember { mutableStateOf<Bitmap?>(null) }
+    var cameraTarget by remember { mutableStateOf<android.net.Uri?>(null) }
+    var hasPhoto by remember { mutableStateOf(DevicePhoto.hasOwn(context)) }
+    val photoScope = rememberCoroutineScope()
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { taken ->
+        val target = cameraTarget
+        if (taken && target != null) {
+            photoScope.launch {
+                val loaded = withContext(Dispatchers.IO) { DevicePhoto.loadFrom(context, target) }
+                if (loaded != null) croppingPhoto = loaded
+            }
+        }
+    }
+
+    if (pickingPhoto) {
+        PhotoGridScreen(
+            onPick = { uri ->
+                pickingPhoto = false
+                photoScope.launch {
+                    val loaded = withContext(Dispatchers.IO) { DevicePhoto.loadFrom(context, uri) }
+                    if (loaded != null) croppingPhoto = loaded
+                }
+            },
+            onCamera = {
+                pickingPhoto = false
+                runCatching {
+                    val dir = File(context.cacheDir, "captures").apply { mkdirs() }
+                    val file = File(dir, "device-${System.currentTimeMillis()}.jpg")
+                    val uri = FileProvider.getUriForFile(
+                        context,
+                        context.packageName + ".fileprovider",
+                        file
+                    )
+                    cameraTarget = uri
+                    camera.launch(uri)
+                }
+            },
+            onClose = { pickingPhoto = false }
+        )
+        return
+    }
+
+    val cropping = croppingPhoto
+    if (cropping != null) {
+        PhotoCropScreen(
+            bitmap = cropping,
+            onCancel = { croppingPhoto = null },
+            onDone = { result ->
+                DevicePhoto.saveOwn(context, result)
+                hasPhoto = true
+                croppingPhoto = null
+            }
+        )
+        return
+    }
 
     Scaffold(
         containerColor = Color.Transparent,
@@ -242,6 +310,28 @@ fun SettingsScreen(
                 TextButton(onClick = { Ringer.preview(context, settings.ringtone) }) {
                     Text(stringResource(R.string.ringtone_preview), fontSize = 13.sp)
                 }
+            }
+
+            SettingsSection(stringResource(R.string.settings_device_photo)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { pickingPhoto = true }
+                        .padding(vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = stringResource(
+                            if (hasPhoto) R.string.device_photo_change else R.string.device_photo_pick
+                        ),
+                        fontSize = 14.sp
+                    )
+                }
+                Text(
+                    text = stringResource(R.string.settings_device_photo_desc),
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
 
             SettingsSection(stringResource(R.string.settings_chats)) {

@@ -30,6 +30,7 @@ import com.qareeb.app.core.fingerprintOf
 import com.qareeb.app.data.AppSettings
 import com.qareeb.app.data.ChatItem
 import com.qareeb.app.data.ChatStore
+import com.qareeb.app.data.DevicePhoto
 import com.qareeb.app.data.Profile
 import com.qareeb.app.data.ProfileStore
 import com.qareeb.app.data.SettingsStore
@@ -72,7 +73,9 @@ data class CallUi(
     val speaker: Boolean = false,
     val connected: Boolean = false,
     /** The other side never answered inside the thirty seconds. */
-    val noAnswer: Boolean = false
+    val noAnswer: Boolean = false,
+    /** The other device's picture on disk, when there is one to show. */
+    val avatarPath: String? = null
 )
 
 data class UiState(
@@ -414,12 +417,15 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
                 peerId = peerId,
                 peerName = peer?.name ?: "",
                 video = video,
-                speaker = defaultRouteFor(video) == CallAudioRoute.Speaker
+                speaker = defaultRouteFor(video) == CallAudioRoute.Speaker,
+                avatarPath = DevicePhoto.cachedPath(getApplication(), peerId)
             )
         )
         viewModelScope.launch(Dispatchers.IO) {
             if (!lan.isConnected(peerId) && peer != null) lan.connect(peer)
-            val sent = lan.sendControl(peerId, FrameType.CALL_INVITE, JSONObject().put("video", video))
+            val invite = JSONObject().put("video", video)
+            DevicePhoto.ownPayload(getApplication())?.let { invite.put("avatar", it) }
+            val sent = lan.sendControl(peerId, FrameType.CALL_INVITE, invite)
             if (!sent) withContext(Dispatchers.Main) { failCall(peerId) }
         }
     }
@@ -944,13 +950,17 @@ class QareebViewModel(app: Application) : AndroidViewModel(app) {
                     lan.sendControl(event.peerId, FrameType.CALL_DECLINE)
                 } else {
                     val name = peers[event.peerId]?.name ?: ""
+                    if (event.avatar.isNotEmpty()) {
+                        DevicePhoto.cacheRemote(getApplication(), event.peerId, event.avatar)
+                    }
                     _state.value = _state.value.copy(
                         call = CallUi(
                             state = CallState.Incoming,
                             peerId = event.peerId,
                             peerName = name,
                             video = event.video,
-                            speaker = defaultRouteFor(event.video) == CallAudioRoute.Speaker
+                            speaker = defaultRouteFor(event.video) == CallAudioRoute.Speaker,
+                            avatarPath = DevicePhoto.cachedPath(getApplication(), event.peerId)
                         )
                     )
                     Notifications.incomingCall(
