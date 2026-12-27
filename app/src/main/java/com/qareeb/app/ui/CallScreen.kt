@@ -1,5 +1,11 @@
 package com.qareeb.app.ui
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -30,6 +36,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -40,10 +47,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -164,27 +175,44 @@ fun CallScreen(
                 )
             }
 
+            // While it rings, the middle of the screen says what is happening without words.
+            if (call.state == CallState.Incoming) {
+                Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    RingingBadge(video = call.video)
+                }
+            }
+
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 when (call.state) {
-                    CallState.Incoming -> Row(
-                        horizontalArrangement = Arrangement.spacedBy(48.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                    // Decline on the left, accept on the right, wherever the reading direction
+                    // would otherwise put them: this order is the one people expect on a phone.
+                    CallState.Incoming -> CompositionLocalProvider(
+                        LocalLayoutDirection provides LayoutDirection.Ltr
                     ) {
-                        RoundButton(
-                            icon = Icons.Rounded.CallEnd,
-                            label = stringResource(R.string.call_decline),
-                            fill = EndRed,
-                            onClick = onDecline
-                        )
-                        RoundButton(
-                            icon = Icons.Rounded.Call,
-                            label = stringResource(R.string.call_accept),
-                            fill = AcceptGreen,
-                            onClick = onAccept
-                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(72.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RoundButton(
+                                icon = Icons.Rounded.CallEnd,
+                                label = stringResource(R.string.call_decline),
+                                fill = EndRed,
+                                diameter = 72.dp,
+                                iconSize = 30.dp,
+                                onClick = onDecline
+                            )
+                            RoundButton(
+                                icon = Icons.Rounded.Call,
+                                label = stringResource(R.string.call_accept),
+                                fill = AcceptGreen,
+                                diameter = 72.dp,
+                                iconSize = 30.dp,
+                                onClick = onAccept
+                            )
+                        }
                     }
 
                     else -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -250,6 +278,54 @@ fun CallScreen(
     }
 }
 
+/**
+ * The ringing circle in the middle of an incoming call.
+ *
+ * A still ring with a soft glow that grows out of it and fades, once every one and a half seconds,
+ * so the screen breathes with the sound instead of sitting there dead. A handset for a voice call,
+ * a camera for a video one.
+ */
+@Composable
+private fun RingingBadge(video: Boolean) {
+    val transition = rememberInfiniteTransition(label = "ringing")
+    val pulse by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1500, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "pulse"
+    )
+    Box(modifier = Modifier.size(300.dp), contentAlignment = Alignment.Center) {
+        // The glow: same circle, scaled out and faded as it goes.
+        Box(
+            modifier = Modifier
+                .size(180.dp)
+                .graphicsLayer {
+                    val grow = 1f + 0.62f * pulse
+                    scaleX = grow
+                    scaleY = grow
+                    alpha = (1f - pulse) * 0.55f
+                }
+                .background(Color.White.copy(alpha = 0.30f), CircleShape)
+        )
+        Box(
+            modifier = Modifier
+                .size(180.dp)
+                .background(ButtonFill, CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = if (video) Icons.Rounded.Videocam else Icons.Rounded.Call,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(74.dp)
+            )
+        }
+    }
+}
+
 /** One round button with its label under it: the shape every call app uses, and it reads at a glance. */
 @Composable
 private fun RoundButton(
@@ -257,12 +333,14 @@ private fun RoundButton(
     label: String,
     fill: Color,
     tint: Color = Color.White,
+    diameter: Dp = 66.dp,
+    iconSize: Dp = 28.dp,
     onClick: () -> Unit
 ) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
             modifier = Modifier
-                .size(66.dp)
+                .size(diameter)
                 .clip(CircleShape)
                 .background(fill)
                 .clickable(onClick = onClick),
@@ -272,7 +350,7 @@ private fun RoundButton(
                 imageVector = icon,
                 contentDescription = label,
                 tint = tint,
-                modifier = Modifier.size(28.dp)
+                modifier = Modifier.size(iconSize)
             )
         }
         Spacer(modifier = Modifier.height(8.dp))
