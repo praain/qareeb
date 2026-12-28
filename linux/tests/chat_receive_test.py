@@ -164,6 +164,42 @@ try:
           "أول رسالة" in shown and "بعد ما رجع" in shown, shown[:200])
     page.screenshot(os.path.join("/downloads", "qareeb-chat-received.png"))
 
+    # 4b. a link is a left to right block, an Arabic message stays right to left.
+    long_url = "https://example.com/" + "a" * 200 + "/path?query=1"
+    phone.send_text(conn, long_url, msg_id="m4")
+    time.sleep(1.5)
+    # The page holds its own copy of the state: pull it once, then draw.
+    deadline = time.time() + 8
+    while time.time() < deadline:
+        page.evaluate("refresh().then(() => { render(); return true; })")
+        if page.evaluate("document.querySelectorAll('#messages .txt').length") >= 5:
+            break
+        time.sleep(0.5)
+    shape = page.evaluate("""(function(){
+      const boxes=[...document.querySelectorAll('#messages .bubble .txt')];
+      const url=boxes.find(b=>b.textContent.indexOf('https://')===0);
+      const ar=boxes.find(b=>/[\u0600-\u06FF]/.test(b.textContent));
+      if(!url) return null;
+      const range=document.createRange(); range.selectNodeContents(url);
+      const box=url.getBoundingClientRect();
+      const lines=[...range.getClientRects()].map(x=>Math.round(x.left));
+      return {urlDir:getComputedStyle(url).direction, urlAlign:getComputedStyle(url).textAlign,
+              arDir:ar?getComputedStyle(ar).direction:null,
+              left:Math.round(box.left), lines:lines,
+              overflow:document.getElementById('messages').scrollWidth
+                       > document.getElementById('messages').clientWidth};
+    })()""")
+    check("a link is laid out left to right, not ragged inside the Arabic page",
+          bool(shape) and shape["urlDir"] == "ltr"
+          and shape["urlAlign"] in ("start", "left"), shape)
+    check("and every line of it starts at the same edge",
+          bool(shape) and len(set(shape["lines"])) == 1, shape and shape["lines"])
+    check("an Arabic message is still right to left",
+          bool(shape) and shape["arDir"] == "rtl", shape)
+    check("a long link does not push the chat sideways",
+          bool(shape) and not shape["overflow"], shape)
+    page.screenshot(os.path.join("/downloads", "qareeb-chat-received.png"))
+
     # 5. the phone drops off the device list: the chat must still show its messages
     page.evaluate("""(function(){
       state.peers = (state.peers || []).filter(p => p.id !== selected);

@@ -2505,6 +2505,9 @@ PAGE = r"""<!doctype html>
   .bubble:not(.mine):not(.system) { align-self: flex-end; }
   .bubble.system { align-self: center; background: transparent; border: none; color: var(--muted); font-size: 12px; }
   .bubble .time { display: block; font-size: 11px; color: var(--muted); margin-top: 4px; }
+  /* A message is laid out in the direction it was written: a link stays a left to
+     right block instead of wrapping ragged inside the Arabic page. */
+  .bubble .txt { display: block; text-align: start; }
   .bubble .fname { font-weight: 600; }
   .bubble button { padding: 4px 10px; font-size: 12px; margin-top: 6px; }
   .composer { display: flex; gap: 8px; align-items: center; }
@@ -4620,7 +4623,7 @@ function renderChat() {
         <div class="fname">ملف: <span class="nm">${nameHtml(m.name)}</span></div>
         <div class="hint">${size(m.size)} ${extra}</div>${open}<span class="time">${clock(m.ts)}</span></div>`;
     }
-    return `<div class="bubble ${m.mine ? "mine" : ""}">${esc(m.text)}<span class="time">${clock(m.ts)}</span></div>`;
+    return `<div class="bubble ${m.mine ? "mine" : ""}"><span class="txt" dir="auto">${esc(m.text)}</span><span class="time">${clock(m.ts)}</span></div>`;
   }).join("");
   box.querySelectorAll(".open").forEach(b => b.onclick = async () => {
     try { await api("/api/open", {path: b.dataset.path}); toast(t("toast.opened")); }
