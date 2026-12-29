@@ -341,6 +341,8 @@ class App:
         self.pull_records = {}
         self.pull_dest = ""
         self.pull_queue = []
+        self.pull_paths = []
+        self.pull_sent = []
         self.downloads = {}
         self.transfer_seq = 0
         self.files_dest = os.path.abspath(os.path.expanduser(
@@ -1735,6 +1737,7 @@ class App:
             "dest": self.files_dest,
             "home": os.path.expanduser("~"),
             "transfers": transfers,
+            "asked": list(self.pull_sent),
             "demo": bool(getattr(self.files, "demo", False)),
         }
 
@@ -1906,6 +1909,11 @@ class App:
 
     def begin_pull(self, dest, paths):
         self.pull_dest = dest
+        # The phone starts a stream the moment a PULL arrives, with no queue of its
+        # own: two requests at once means two FILE_STARTs on one socket, and the
+        # receiver keeps one open file at a time. So the desktop asks for the next
+        # file only when the one before it has ended.
+        self.pull_paths = [str(p) for p in paths]
         self.pull_queue = [os.path.basename(p) for p in paths]
         with self.lock:
             for path in paths:
@@ -1916,6 +1924,30 @@ class App:
 
     def _pull_record(self, name):
         return self.pull_records.get(core.local_name(name))
+
+    def _pull_next(self):
+        """Ask the phone for the next file in the list, one at a time."""
+        if not self.pull_paths:
+            return False
+        path = self.pull_paths.pop(0)
+        name = os.path.basename(path)
+        try:
+            peer_id, conn = self.files_peer()
+        except LookupError as exc:
+            self._pull_rest_failed(str(exc))
+            return False
+        if not self.client.send_control(conn, core.PULL, {"path": path}):
+            self._pull_rest_failed("الرابط انقطع قبل ما أطلب %s" % name)
+            return False
+        self.pull_sent.append(name)
+        del self.pull_sent[:-20]
+        return True
+
+    def _pull_rest_failed(self, why):
+        """Whatever is left in the list will not arrive: say so instead of waiting."""
+        for path in self.pull_paths:
+            self._pull_failed(os.path.basename(path), why)
+        self.pull_paths = []
 
     def _pull_sink(self, peer_id, name, size):
         """The phone is sending a file we asked for: write it where he picked."""
@@ -1941,9 +1973,11 @@ class App:
                            "path": path})
         if self.pull_queue and self.pull_queue[0] == core.local_name(name):
             self.pull_queue.pop(0)
+        self._pull_next()
 
     def _pull_interrupted(self, name, have, size):
         """The link dropped mid-file: the partial stays and the next try resumes it."""
+        self._pull_rest_failed("انقطع النقل")
         record = self._pull_record(name)
         if record is not None:
             record.update({"state": "paused", "received": int(have or 0),
@@ -1958,6 +1992,7 @@ class App:
             record.update({"state": "failed", "error": str(error or "فشل")})
         if self.pull_queue:
             self.pull_queue.pop(0)
+        self._pull_next()
 
     def _pull_rejected(self, path, error):
         name = os.path.basename(str(path or "")) or (self.pull_queue[0] if self.pull_queue else "")
@@ -2306,9 +2341,8 @@ class LivePhoneFiles:
         if not self.app.tokens.get(peer_id):
             raise LookupError("الموبايل لسه مش واثق في اللابتوب، اضغط وثّق الأول")
         self.app.begin_pull(dest, [str(p) for p in paths])
-        for path in paths:
-            if not self.app.client.send_control(conn, core.PULL, {"path": str(path)}):
-                raise LookupError("الرابط انقطع قبل ما أطلب الملف")
+        if not self.app._pull_next():
+            raise LookupError("الرابط انقطع قبل ما أطلب الملف")
         return {"ok": True, "count": len(paths)}
 
 
