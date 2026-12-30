@@ -705,9 +705,10 @@ class App:
         (REST). A server that refuses REST starts the file over instead of
         failing it.
         """
-        os.makedirs(self.recv, exist_ok=True)
         name = os.path.basename(job.remote_path.rstrip("/")) or job.name
-        local = os.path.join(self.recv, name)
+        folder = os.path.dirname(job.path) or self.recv
+        os.makedirs(folder, exist_ok=True)
+        local = os.path.join(folder, name)
         part = local + ".part"
         # A file of that name already here is not overwritten: the same size means
         # it is the same file and the job is already done, and a different size
@@ -877,7 +878,19 @@ class App:
             if not remote:
                 return {"error": "no file"}
             name = os.path.basename(remote.rstrip("/")) or remote
-            job = self.queue.add(name, os.path.join(self.recv, name),
+            # The Files panel says where a file should land ("هينزل فين"). The queue
+            # used to ignore it and drop everything in the receive folder, so a queued
+            # pull landed somewhere other than the folder he chose.
+            folder = str(payload.get("dest") or "").strip()
+            if folder:
+                folder = os.path.abspath(os.path.expanduser(folder))
+                try:
+                    os.makedirs(folder, exist_ok=True)
+                except OSError as exc:
+                    return {"error": "مش قادر أعمل المجلد: %s" % exc}
+            else:
+                folder = self.recv
+            job = self.queue.add(name, os.path.join(folder, name),
                                  size=int(payload.get("size") or 0), direction="in",
                                  remote_path=remote, peer=peer_id)
             self.log_event("حطيت %s في طابور النقل" % name, "log.transfer.queued", name=name)
@@ -4884,6 +4897,7 @@ function queueSelectedFiles() {
   if (!picked.length) return toast(t("toast.pick.file"));
   picked.forEach(el => {
     api("/api/transfers", {action: "add", peer: selected, remote: el.dataset.path,
+                            dest: document.getElementById("filesDest").value.trim(),
                             size: Number(el.dataset.size) || 0}).catch(e => toast(t("toast.failed", {error: e.message})));
   });
   toast(t("transfer.queued", {n: picked.length}));
