@@ -279,8 +279,12 @@ def main():
 
     pulled = post_json(url + "/api/files/pull",
                        {"paths": ["تقرير.pdf", "صور/شاطئ.jpg"], "dest": dest})
-    check("pulling asks the phone for both files", pulled.get("count") == 2
-          and phone.requests.count(PULL) >= 2, pulled)
+    # One at a time on purpose: the phone starts a stream the moment a PULL arrives
+    # and keeps no queue of its own, so a second request now would interleave two
+    # files on one socket and the receiver keeps one open file at a time.
+    check("pulling accepts the whole list", pulled.get("count") == 2, pulled)
+    check("and asks the phone for the first file only",
+          phone.requests.count(PULL) == 1, phone.requests)
     deadline = time.time() + 20
     landed = {}
     while time.time() < deadline:
@@ -290,6 +294,8 @@ def main():
             break
         time.sleep(0.2)
     check("both files land in the folder he picked", len(landed) == 2, landed)
+    check("and the second was asked for only after the first ended",
+          phone.requests.count(PULL) == 2, phone.requests)
     same = open(os.path.join(dest, "تقرير.pdf"), "rb").read() == phone_files["تقرير.pdf"]
     check("the bytes are the phone's bytes", same)
     check("the transfer record shows the destination",
