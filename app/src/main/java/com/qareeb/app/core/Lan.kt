@@ -690,9 +690,41 @@ class Lan(
                     .put("size", size)
                     .put("mime", mime)
                 session.writer.write(FrameType.FILE_START, start.toString().toByteArray(Charsets.UTF_8))
+
+                // A pull is the same handshake as a push, only the other way round: the first
+                // FILE_START declares zero, the laptop answers with what it already holds of this
+                // file, and a second FILE_START declares that offset before the bytes start. An
+                // interrupted pull of a big file then carries on instead of starting again.
+                var offset = 0L
+                if (size > RESUMABLE_MIN_BYTES) {
+                    val deadline = System.currentTimeMillis() + RESUME_WAIT_MS
+                    while (System.currentTimeMillis() < deadline) {
+                        val answer = resumeOffsets.remove(id)
+                        if (answer != null) {
+                            offset = clampHave(answer, size)
+                            break
+                        }
+                        delay(25L)
+                    }
+                    if (offset > 0L) {
+                        session.writer.write(
+                            FrameType.FILE_START,
+                            start.put("have", offset).toString().toByteArray(Charsets.UTF_8)
+                        )
+                    }
+                }
+
                 val opened = store.openRead(segments) ?: return@launch refuse("not_found")
                 opened.use { input ->
+                    // Skipping through a stream that may be a SAF document: read past the part the
+                    // laptop already has rather than trusting skip() to jump.
+                    var toSkip = offset
                     val buffer = ByteArray(Wire.CHUNK_SIZE)
+                    while (toSkip > 0L && isActive) {
+                        val read = input.read(buffer, 0, minOf(buffer.size.toLong(), toSkip).toInt())
+                        if (read <= 0) break
+                        toSkip -= read
+                    }
                     while (isActive) {
                         val read = input.read(buffer)
                         if (read <= 0) break
