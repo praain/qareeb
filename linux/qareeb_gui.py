@@ -1272,9 +1272,29 @@ class App:
 
     # -- actions -----------------------------------------------------------
 
+    def _renew_link(self, peer_id, conn):
+        """Throw away a link that went quiet, so the next send opens a fresh one."""
+        try:
+            conn.close()
+        except OSError:
+            pass
+        with self.client.lock:
+            if self.client.conns.get(peer_id) is conn:
+                del self.client.conns[peer_id]
+        self.log_event("الرابط كان واقع، قفلته وفتحت واحد جديد", "log.link.renewed",
+                       name=getattr(conn, "peer_name", "") or peer_id)
+
     def send_text(self, peer_id, text):
         conn = self.ensure_conn(peer_id)
-        self.client.send_text(conn, text)
+        try:
+            self.client.send_text(conn, text)
+        except (OSError, core.ProtocolError):
+            # A phone that went to sleep or moved to another Wi-Fi leaves a socket
+            # that still looks open: nothing tells until something is written to it.
+            # One fresh link, one retry, instead of handing him a failed message.
+            self._renew_link(peer_id, conn)
+            conn = self.ensure_conn(peer_id)
+            self.client.send_text(conn, text)
         self.log_event("رسالة لـ %s" % conn.peer_name, "log.msg.out", name=conn.peer_name)
         with self.lock:
             self.add(peer_id, {"mine": True, "kind": "text", "text": text,
@@ -3658,6 +3678,10 @@ const I18N = {
  "log.msg.in": {
   "ar": "رسالة من {name}",
   "en": "Message from {name}"
+ },
+ "log.link.renewed": {
+  "ar": "الرابط كان واقع، قفلته وفتحت واحد جديد",
+  "en": "The link was dead: closed it and opened a new one"
  },
  "log.keepalive": {
   "ar": "فتحت جلسة مع {name}",
