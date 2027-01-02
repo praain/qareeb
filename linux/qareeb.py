@@ -1031,6 +1031,22 @@ class Client:
         same = False
         pending = False
 
+        progress_at = [0.0]
+
+        def report_progress():
+            """Say how much has arrived, without drowning the window in events.
+
+            A video pulled from the phone used to show 0% for a minute and then
+            "done": the count only changed at the end, so the panel looked stuck.
+            """
+            now = time.time()
+            if now - progress_at[0] < 0.25:
+                return
+            progress_at[0] = now
+            self.notify({"kind": "file-progress", "peer": conn.peer_id,
+                         "name": incoming_name, "received": received,
+                         "size": incoming_size})
+
         def begin_stream():
             """Cut the partial to the declared offset at the first byte, not before.
 
@@ -1165,6 +1181,7 @@ class Client:
                         if data:
                             handle.write(data)
                             received += len(data)
+                            report_progress()
                 elif ftype == FILE_END:
                     if pending:
                         begin_stream()

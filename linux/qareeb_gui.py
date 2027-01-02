@@ -1063,6 +1063,13 @@ class App:
                     self.log_event("رسالة من %s%s" % (event.get("name", peer),
                                                       (" (%s)" % msg_id) if msg_id else ""),
                                    "log.msg.in", name=event.get("name", peer), id=msg_id)
+            elif kind == "file-progress":
+                # The bytes that have arrived so far, while the file is still coming.
+                record = self._pull_record(event.get("name") or "")
+                if record is not None:
+                    record["received"] = int(event.get("received") or 0)
+                    if event.get("size"):
+                        record["size"] = int(event["size"])
             elif kind == "file-start":
                 self.add(peer, {"mine": False, "kind": "file", "pending": True,
                                 "name": event.get("name", "file"), "size": event.get("size", 0),
